@@ -16,6 +16,8 @@ offline mode runs existing projects and nothing else).
     POST /dev/api/projects/<n>/camera/<c>/adjust       {exposure_ms | auto_exposure, white_balance: auto|hold} → done, settings
     POST /dev/api/projects/<n>/camera/<c>/roi          {detection, corners, inv, crop, size} → roi written into vision/<detection>.yaml
     GET  /dev/api/projects/<n>/calibration/plan        the calibration plan (gui/calibration/plan.py)
+    GET  /dev/api/projects/<n>/calibration/rail        is the rail homed — the robot's homed output (gui/calibration/rail.py)
+    POST /dev/api/projects/<n>/calibration/rail        home the rail now (Core.home_rail); refused while the project is launched
     GET  /dev/api/projects/<n>/workflow                the workflow: steps (actions), stations (recipes), charts (flow/)
     GET  /dev/api/projects/<n>/flowchart?name=         one chart (flow/<name>.json) and its checks
     POST /dev/api/projects/<n>/flowchart               {name, doc} → checked; saved only when it checks out
@@ -47,6 +49,7 @@ WEB_DIR = os.path.join(DEV_DIR, "web")
 GUI_DIR = os.path.dirname(DEV_DIR)
 WS_ROOT = os.path.dirname(GUI_DIR)
 PLAN_PY = os.path.join(GUI_DIR, "calibration", "plan.py")
+RAIL_PY = os.path.join(GUI_DIR, "calibration", "rail.py")
 
 LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -702,6 +705,53 @@ class CalibrationPlanHandler(_Base):
         self.finish(res)
 
 
+# ── the rail: homed or not, and Home rail ──────────────────────────
+_rail_lock = asyncio.Lock()
+
+
+async def _rail(main, cmd, timeout):
+    env = dict(os.environ, PYTHONPATH=WS_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, RAIL_PY, main, cmd, cwd=os.path.dirname(main), env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return {"ok": False, "error": f"no answer in {timeout} s"}
+    try:
+        return json.loads(out.decode().strip().splitlines()[-1])
+    except Exception:
+        tail = err.decode(errors="replace").strip().splitlines()[-4:]
+        return {"ok": False, "error": " / ".join(tail) or "the rail tool printed nothing"}
+
+
+class CalibrationRailHandler(_Base):
+    async def get(self, name):
+        p = self.project(name)
+        if not p:
+            return
+        ws, _d = p
+        if _rail_lock.locked():
+            return self.finish({"ok": True, "known": False, "busy": True, "why": "Homing the rail…"})
+        self.finish(await _rail(ws.path_to_file, "status", 20))
+
+    async def post(self, name):
+        p = self.project(name)
+        if not p:
+            return
+        ws, _d = p
+        if self.orch.is_launched(name):
+            return self.fail(409, "The project is launched — home the rail from its operator controls, or stop it first.")
+        if _rail_lock.locked():
+            return self.fail(409, "The rail is already homing.")
+        async with _rail_lock:
+            res = await _rail(ws.path_to_file, "home", 240)
+        if not res.get("ok"):
+            return self.fail(500, res.get("error") or "homing failed")
+        self.finish(res)
+
+
 def routes(orch):
     o = dict(orch=orch)
     P = r"/dev/api/projects/([^/]+)"
@@ -719,6 +769,7 @@ def routes(orch):
         (P + r"/camera/([^/]+)/adjust", CameraAdjustHandler, o),
         (P + r"/camera/([^/]+)/roi", CameraRoiHandler, o),
         (P + r"/calibration/plan", CalibrationPlanHandler, o),
+        (P + r"/calibration/rail", CalibrationRailHandler, o),
         (P + r"/workflow", WorkflowHandler, o),
         (P + r"/flowchart", FlowchartHandler, o),
         (P + r"/part", PartHandler, o),

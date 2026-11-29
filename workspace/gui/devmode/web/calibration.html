@@ -210,7 +210,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
           </div>
         </div>
         <div class="panel">
-          <div class="section-label">Rail</div>
+          <div class="row"><div class="section-label">Rail</div><div class="spacer"></div>
+            <button class="btn btn-ghost btn-sm" id="railRefresh" title="Read the robot again">Refresh</button>
+            <button class="btn btn-sm" id="railHome" title="Home the rail now — it crawls into its end stop and backs off">Home rail</button></div>
           <div class="row" id="railState"></div>
         </div>
       </div>
@@ -296,6 +298,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 
 
 <script src="/vendor/theme.js"></script>
+<script src="/vendor/confirm.js"></script>
 <script>
 "use strict";
 let P = null, ST = {};
@@ -344,7 +347,8 @@ function openProject(p) {
   $("#railSet").textContent = `Open ${p.robot}'s Settings`;
   $("#railSet").hidden = !window.parent.__dvOpenSettings;
   $("#railSet").onclick = () => window.parent.__dvOpenSettings(p.robot);
-  railHomed = !p.rail_axis;            // read from the robot once the runner exists; until then the dry run homes
+  railHomed = !p.rail_axis;            // until the robot answers (readRail)
+  readRail();
   $("#projTitle").textContent = p.project;
   $("#runTitle").textContent = `Calibrating ${p.project}`;
   $("#projPath").textContent = p.main;
@@ -476,12 +480,51 @@ $$("[data-in7]").forEach(l => { l.onpointerdown = () => setIn7(true); l.onpointe
 
 /* ── the run: steps from the plan, in the project's order ── */
 let steps = [], cur = 0, results = {}, dry = false, toolOn = null, busy = false, halted = false;
-let railHomed = true;                  // the robot's is_homed(rail axis), read when the project opens
+let railHomed = true;                  // the robot's is_homed(rail axis): its homed output, read when the project opens
+let railInfo = null;                   // the last answer: {known, homed, why, busy} (gui/calibration/rail.py)
+const RAIL_API = () => `/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/rail`;
 function renderRail() {
-  $("#railState").innerHTML = railHomed
-    ? `<span class="mark ok">✓</span><span>Homed. Calibration starts without homing.</span>`
-    : `<span class="mark warn">!</span><span>Not homed. Calibration homes it first.</span>`;
+  const st = $("#railState"), info = railInfo;
+  $("#railHome").hidden = $("#railRefresh").hidden = P && !P.rail_axis;
+  if (P && !P.rail_axis) { st.innerHTML = `<span class="muted">This robot has no rail.</span>`; return; }
+  if (!info) { st.innerHTML = `<span class="muted">Reading the robot…</span>`; return; }
+  if (info.busy) { st.innerHTML = `<span class="muted">Homing the rail… it crawls into its end stop, then backs off.</span>`; return; }
+  if (!info.known) {
+    st.innerHTML = `<span class="mark off"></span><span>Not known — ${esc(info.why || info.error || "the robot didn't answer")}</span>`;
+    return;
+  }
+  st.innerHTML = info.homed
+    ? `<span class="mark ok">✓</span><span>Homed (the robot's homed output is on). Calibration starts without homing.</span>`
+    : `<span class="mark warn">!</span><span>Not homed (the robot's homed output is off). Home it before calibrating.</span>`;
 }
+async function readRail() {
+  railInfo = null; renderRail();
+  try {
+    const r = await fetch(RAIL_API(), { cache: "no-store" });
+    railInfo = await r.json();
+  } catch (e) { railInfo = { known: false, why: "the Workspace didn't answer" }; }
+  if (railInfo.known) railHomed = !!railInfo.homed;
+  renderRail();
+}
+async function homeRail() {
+  if (!await confirmDialog({ title: "Home the rail?", icon: "warning", confirm: "Home rail",
+      message: "The rail crawls slowly into its end stop, stalls (the robot's alarm is expected), then backs off. Make sure nothing is in the robot's way along the rail." })) return;
+  const btn = $("#railHome"); btn.disabled = true; btn.textContent = "Homing…";
+  railInfo = { busy: true }; renderRail();
+  try {
+    const r = await fetch(RAIL_API(), { method: "POST" });
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || r.statusText);
+  } catch (e) {
+    railInfo = { known: false, why: `homing failed: ${e.message}` }; renderRail();
+    btn.disabled = false; btn.textContent = "Home rail";
+    return;
+  }
+  btn.disabled = false; btn.textContent = "Home rail";
+  await readRail();                    // what the robot says now, not what the command said
+}
+$("#railHome").onclick = homeRail;
+$("#railRefresh").onclick = readRail;
 function buildSteps() {
   const out = [{ kind: "prepare", group: "Get ready" }, ...(railHomed ? [] : [{ kind: "home", group: "Get ready" }])];
   let tool = null;
