@@ -18,6 +18,9 @@ and is scrubbed from every message.
     pull(dir, name, email)       its main fetched and merged — or, when both sides
                                  changed the same lines, nothing changed and the
                                  files named
+    ensure_repo(dir, name, email) the repository made and given the project's
+                                 versions, once, with no click (kick(): every local
+                                 project, in the background, while logged in)
 
 The project's own remotes (origin — where it was imported from) are never
 touched: the repository is reached by URL and fetched into
@@ -335,6 +338,100 @@ def pull(d: str, name: str, email: str = "") -> dict:
         return {"pulled": behind, "merged": not ff, "conflicts": []}
 
 
+# ── Every project gets its repository, with no click ────────────────────
+def ensure_repo(d: str, name: str, email: str = "") -> str:
+    """The project's repository made (the account server makes it on the first
+    token) and given the project's versions — as the website does for each new
+    project. Never overwrites: a repository that already holds a main (the
+    website's history of the same project, or pushes from elsewhere) is only
+    fetched, and push / pull stay the person's. Unsaved edits are never
+    committed; a project with no history yet gets one, its first version."""
+    with _lock(d):
+        own = _own(d)
+        if own and _rev(d, REF):
+            return "on GitHub"
+        repo = _repo(name)
+        auth = _Auth(repo)
+        rc, out, err = auth.git(d, "ls-remote", auth.remote, "refs/heads/main", check=False)
+        if rc:
+            raise GitError(f"couldn't read the project's GitHub repository: {auth.scrub(err).strip()[-300:]}")
+        there = bool(out.strip())
+        if own:
+            if there:
+                _fetch(d, auth)
+                return "already on GitHub (fetched; push and pull are yours)"
+            if not _rev(d, "HEAD"):
+                return "no version saved yet"
+    if there:
+        return "already on GitHub from elsewhere (left as it is)"
+    if not own:
+        save(d, "First version", email)
+    r = push(d, name)
+    return f"pushed {r['short']}"
+
+
+_auto = {"orch": None, "thread": None, "again": False, "done": set()}
+_auto_lock = threading.Lock()
+AUTO_DELAY_S = 20
+
+
+def kick(orch=None, delay: float = AUTO_DELAY_S) -> None:
+    """A background pass soon: each local project not yet on GitHub gets its
+    repository (ensure_repo). Called at start, at login, and when a project is
+    made, imported or copied; a pass running now runs once more after."""
+    with _auto_lock:
+        if orch is not None:
+            _auto["orch"] = orch
+        if _auto["orch"] is None:
+            return
+        t = _auto["thread"]
+        if t and t.is_alive():
+            _auto["again"] = True
+            return
+        _auto["thread"] = threading.Thread(target=_auto_loop, args=(delay,), name="github-auto", daemon=True)
+        _auto["thread"].start()
+
+
+def _auto_loop(delay: float) -> None:
+    import time
+    time.sleep(delay)
+    while True:
+        try:
+            _auto_pass(_auto["orch"])
+        except Exception as e:                   # noqa: BLE001 — never takes the server down
+            print(f"[github] automatic repositories: {e}")
+        with _auto_lock:
+            if not _auto["again"]:
+                _auto["thread"] = None
+                return
+            _auto["again"] = False
+
+
+def _auto_pass(orch) -> None:
+    from gui.account import account
+    from gui.home import projects as P
+    if not account.logged_in():
+        return
+    st = account.status() or {}
+    acct, email = st.get("account") or "", st.get("email") or ""
+    for name, ws in sorted(list(orch.workspaces.items())):
+        key = (acct, name)
+        if key in _auto["done"] or ws.is_remote():
+            continue
+        try:
+            said = ensure_repo(P.project_dir(ws), name, email)
+        except GitError as e:
+            msg = str(e)
+            if any(w in msg for w in ("Log in", "logged in", "can't be reached", "isn't connected")):
+                print(f"[github] automatic repositories paused: {msg}")
+                return                           # the next kick tries again
+            said = f"skipped: {msg}"
+        except (ValueError, OSError) as e:
+            said = f"skipped: {e}"
+        _auto["done"].add(key)
+        print(f"[github] {name}: {said}")
+
+
 # ── the routes: /home/api/projects/<n>/github ───────────────────────────
 class GitHubHandler(AuthedHandler):
     """``GET  …/github?fetch=1``  the project against its repository (state())
@@ -414,5 +511,10 @@ class GitHubHandler(AuthedHandler):
 
 
 def github_routes(orch):
-    """The GitHub panel's routes, for gui/server.py make_app()."""
+    """The GitHub panel's routes, for gui/server.py make_app() — and, logged in,
+    the first automatic pass (kick)."""
+    from gui.account import account
+    _auto["orch"] = orch
+    if account.logged_in():
+        kick(orch, delay=60)
     return [(r"/home/api/projects/([^/]+)/github", GitHubHandler, dict(orch=orch))]

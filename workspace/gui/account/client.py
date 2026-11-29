@@ -192,6 +192,8 @@ class Account:
                             "is_admin": bool(j.get("is_admin")), "server": server_url(), "at": time.time()})
                 self._pending = None
             self.report_projects_soon()      # outside the lock: it takes it
+            from gui.home import github      # every project gets its repository (no click)
+            github.kick()
             return {"status": "ok", "email": j.get("email")}
         if code == 428:
             return {"status": "pending"}

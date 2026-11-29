@@ -104,6 +104,9 @@ class _Base(AuthedHandler):
                 args = args[0]()
             out = await asyncio.get_running_loop().run_in_executor(None, fn, self.orch, *args)
             self.write(out)
+            if fn in (P.new_project, P.import_git, P.import_zip, P.import_path, P.copy_project):
+                from gui.home import github           # the new project gets its repository
+                github.kick(self.orch)
         except (P.ProjectError, ValueError, RuntimeError, FileNotFoundError, OSError) as e:
             self.set_status(400)
             self.write({"error": str(e)})
