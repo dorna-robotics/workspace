@@ -62,6 +62,7 @@ The two-line ownership test (component-guide.md §7):
 - **Calling raw driver methods directly from a recipe** (`self.component.driver.write(...)`) — bypasses both the component's safe-read error handling AND `rt.*` pause-awareness. Always go through the component's public API.
 - **Inlining IK / kinematic math in a recipe** — recipes coordinate, they don't compute. Defer to `core.dorna.kinematic.inv(...)` or similar.
 - **Recipe stores per-run state** that should live in workspace state — recipes are per-instance/per-component, not per-run. Use BT facts or workspace state for run state.
+- **Hotel approach settings guessed or solved instead of copied from a proven project** — for a 100 mm SBS hotel (`hotel_sbs_100h_*`, opening toward the rail, offset `c: 270`) with the SBS-width plate gripper, use `left_approach: false, base_distance: 200, rail_step: 20, rail_span: 5` and `ref_joints: [111.25, 41.99, -119.77, 0.0, -12.24, 111.25]` on the +y side (fixture_plate_3), or its mirror `[-111.25, 41.99, -119.77, 0.0, -12.24, -111.25]` on the −y side (fixture_plate_1). Keep the default `padding` (15). Proven on every level of veracyte's two 4-level hotels (2026-11-29); the solver's values put the forearm through the shelves. Never move the gripper's `tcp` to dodge a shelf — plates are held centred. A passing simulation doesn't check the arm against the station during the slide in/out: watch the deepest point of the lowest level.
 
 ## After this
 
