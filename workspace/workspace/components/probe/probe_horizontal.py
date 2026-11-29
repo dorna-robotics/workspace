@@ -8,19 +8,22 @@ from workspace.components.probe.probe import Probe
 
 @register("probe_horizontal")
 class ProbeHorizontal(Probe):
-    # The sideways rod: it runs along +Y to its tip 70 mm out, 4.5 mm above the
-    # tool changer face (mesh static/CAD/probe_horizontal.glb, 2026-11). tcp abc =
-    # Rx(90): its +Z points back along the rod (-Y), into a pocket that opens
-    # horizontally, as the vertical probes' +Z points back up their rod. One
-    # anchor, tcp_0 — named like the vertical probes' so calibrate(tool_anchor=
-    # "tcp_0") reads the same — and no tcp_<deg> family: spinning about a level
-    # probing axis would tilt the flange off vertical. tcp_0 hangs the tool
-    # flange-down, as the gripper is when it slides into a hotel.
+    # tcp abc = 120 deg about [1,1,1] (tool +X -> pocket +Z): the sideways rod
+    # meets a pocket that opens horizontally. Orientation lives in the anchor.
+    # The rod runs along -X to its tip 72 mm out (the rod on the bench; the mesh
+    # still draws the earlier 70.7 mm one). One anchor, tcp_0 — named like
+    # probe_vertical's so calibrate(tool_anchor="tcp_0") reads the same — and no
+    # tcp_<deg> family: theirs spin about the probing axis, which for a vertical
+    # rod is the flange axis (a wrist angle). Here the probing axis is the level
+    # rod, so a spin would tilt the flange off vertical (tcp_180 hangs the robot
+    # upside down), and a wrist turn would swing the rod off the pocket. tcp_0
+    # hangs the tool flange-down, as the gripper is when it slides into a hotel.
+
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 70, 4.5, 90, 0, 0], "tip": [0, 70, 4.5, 90, 0, 0]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-72, 0, 3, 69.28203230275508, 69.28203230275508, 69.28203230275508], "tip": [-72, 0, 3, 69.28203230275508, 69.28203230275508, 69.28203230275508]}},
         collision_box=
             {"body": [
-                {"pose": [0.0, 25.5, 9 / 2, 0.0, 0.0, 0.0], "scale": [38, 89, 9]},
+                {"pose": [-26.5, 0.0, ((6)/2), 0.0, 0.0, 0.0], "scale": [90, 38, (6)]},
             ]},
         has_tool_changer=True,
         output_enable=[[None, None, 0]],

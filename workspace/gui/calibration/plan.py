@@ -44,14 +44,7 @@ from dorna2.pose import xyzabc_to_T
 from workspace.j2 import render_text
 
 MAX_POINTS = 8          # a station with more (an SBS adapter has 24) gets its corners and middle
-PROBE = {"simple": "probe_vertical_50", "precise": "probe_vertical_offset", "sideways": "probe_horizontal"}
-# A station a long tool works at (a pipettor or a needle reaches lower than a
-# gripper) is probed with the long rod instead of probe_vertical_50 — when the
-# scene holds such a tool: its dip / dosing / pH sites and its tip racks. A
-# project names others in calibration.py (station["probe"] = LONG_PROBE).
-LONG_PROBE = "probe_vertical_150"
-LONG_TOOLS = ("pipettor", "needle")
-LONG_RECIPES = ("DipSite", "DosingSite", "PhMeterSite", "PhMeter")
+PROBE = {"simple": "probe_rod", "precise": "probe_vertical", "sideways": "probe_horizontal"}
 
 
 def _merged(paths):
@@ -222,7 +215,6 @@ def build(main_py, port=5997):
             stored = {}
 
     stations, seen, shares = {}, {}, {}
-    long_tool = any(any(t in str(getattr(c, "type", "")) for t in LONG_TOOLS) for c in ws.components.values())
     for alias, r in rcp.items():
         comp = getattr(r, "component", None)
         if comp is None:
@@ -250,7 +242,6 @@ def build(main_py, port=5997):
             mode, probe, extra = "precise", [a for a in up if a == "clb_0"] or up[:1], []
         else:
             mode = "simple"
-        simple = LONG_PROBE if long_tool and (cls in LONG_RECIPES or "tip" in str(getattr(comp, "type", ""))) else PROBE["simple"]
         points = []
         for a in probe + side:
             p = world_xyz[a]
@@ -258,7 +249,7 @@ def build(main_py, port=5997):
             points.append(dict(clb=a, plate=pl or under(p[:2]), hole=hole, xyz=[round(v, 1) for v in p[:3]],
                                height=round(p[2] - plates[pl]["top"], 1) if pl else None,
                                mode="precise" if a in side else mode,
-                               probe=PROBE["sideways"] if a in side else (simple if mode == "simple" else PROBE[mode])))
+                               probe=PROBE["sideways"] if a in side else PROBE[mode]))
         on = [k for k in _tree(ws, comp.name)            # real things only: a collision_box is a keep-out
               if getattr(ws.components[k], "type", None) != "collision_box"]
         counts = {}
@@ -276,7 +267,7 @@ def build(main_py, port=5997):
         stations[alias] = dict(
             handle=alias, title=alias.replace("_", " "), recipe=cls, component=comp.name,
             component_type=getattr(comp, "type", None), mode=mode,
-            probe=points[0]["probe"] if points else (simple if mode == "simple" else PROBE[mode]),
+            probe=points[0]["probe"] if points else PROBE[mode],
             calibration_name=cname, stored=len(stored.get(cname) or []),
             points=points, more=extra, footprint=fp,
             remove=[f"{n} × {t}" if n > 1 else t for t, n in counts.items()], remove_components=on,
@@ -287,8 +278,8 @@ def build(main_py, port=5997):
     for alias, also in shares.items():
         stations[alias]["shares"] = also
 
-    # simple stations first (the 50 mm rod, then the long one), then the tool racks (the offset probe), then sideways points
-    rank = {"probe_vertical_50": 0, LONG_PROBE: 1, "probe_vertical_offset": 2, "probe_horizontal": 3}
+    # simple stations first (one probe rod), then the tool racks (the vertical probe), then sideways points
+    rank = {"probe_rod": 0, "probe_vertical": 1, "probe_horizontal": 2}
     order = sorted(stations, key=lambda h: rank.get(stations[h]["probe"], 3))
     rail = getattr(core, "rail_cfg", None) or {}
     out = dict(ok=True, project=launch.get("project_name") or os.path.basename(project_dir),
