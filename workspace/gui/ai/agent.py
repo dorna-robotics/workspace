@@ -19,7 +19,10 @@ import time
 import traceback
 import uuid
 
-import anthropic
+try:
+    import anthropic
+except ImportError:          # the Workspace runs without it; the assistant says what's missing
+    anthropic = None
 
 from gui.account import account
 from gui.account.client import server_url
@@ -45,9 +48,19 @@ class NotLoggedIn(Exception):
     pass
 
 
+class AIUnavailable(Exception):
+    """This robot's Python has no ``anthropic`` package (pyproject lists it)."""
+
+
+NO_SDK = ("The assistant needs the anthropic Python package on this robot: "
+          "sudo pip3 install anthropic --break-system-packages, then restart the Workspace.")
+
+
 def client():
     """The SDK client for the current login (rebuilt when the token changes)."""
     global _CLIENT
+    if anthropic is None:
+        raise AIUnavailable(NO_SDK)
     token, server = account.token(), server_url()
     if not token:
         raise NotLoggedIn()
@@ -439,6 +452,8 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             await emit({"t": "text", "d": "\n\n(stopped)"})
     except NotLoggedIn:
         await _fail(session, emit, reply, "This robot is no longer logged in. Log in again (top right) to use the assistant.")
+    except AIUnavailable:
+        await _fail(session, emit, reply, NO_SDK)
     except anthropic.AuthenticationError:
         # a 401 here can be the robot's sign-in OR the Dorna server's own AI key:
         # only the account server says which (status() forgets a revoked token itself)

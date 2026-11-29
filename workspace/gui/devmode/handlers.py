@@ -637,12 +637,14 @@ class ComponentAIHandler(_Base):
     """The assistant reaches the model through the account's relay
     (gui/ai/agent.client) — metered there; nothing here counts cost."""
     async def post(self):
-        import anthropic
         from gui.ai import agent
+        anthropic = agent.anthropic
         try:
             return self.finish({"ok": True, **await component_ai.design(self.body())})
         except agent.NotLoggedIn:
             msg = "Log in (top right) to use the assistant — everything else here works without it."
+        except agent.AIUnavailable:
+            msg = agent.NO_SDK
         except anthropic.PermissionDeniedError:
             msg = agent.OUT_OF_CREDITS
         except anthropic.RateLimitError:
