@@ -33,7 +33,7 @@
     try { const t = (localStorage.getItem("orch_token") || "").trim(); if (t) h["X-Orch-Token"] = t; } catch (_) {}
     return h;
   };
-  const OPEN_KEY = "ws_ai_open", FACE_KEY = "ws_ai_face", SID_KEY = "ws_ai_session", W_KEY = "ws_ai_width";
+  const OPEN_KEY = "ws_ai_open", SID_KEY = "ws_ai_session", W_KEY = "ws_ai_width";
 
   function css(href) {
     if (document.querySelector(`link[href="${href}"]`)) return;
@@ -70,12 +70,8 @@
   const HISTORY_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 103-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/></svg>`;
 
   const NEW_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>`;
-  // the top-bar button's icon: a chat bubble on a colour tile; Dorna admins
-  // (the account's is_admin, from the builder's login) may switch to the face
-  // picture in the account menu (off by default)
+  // the top-bar button's icon: a chat bubble on a colour tile
   const TILE_ICON = `<span class="ai-tile" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path fill="#fff" d="M5 5h14a2 2 0 012 2v8a2 2 0 01-2 2h-7l-4 3.5V17H5a2 2 0 01-2-2V7a2 2 0 012-2z"/><circle cx="8.5" cy="11" r="1.3" fill="#5856d6"/><circle cx="12" cy="11" r="1.3" fill="#007aff"/><circle cx="15.5" cy="11" r="1.3" fill="#34c759"/></svg></span>`;
-  const FACE_ICON = `<img class="ai-face" src="/vendor/ai-face.png" alt="" aria-hidden="true" draggable="false"/>`;
-  let isAdmin = false;
   const MIC_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0"/><line x1="12" y1="17" x2="12" y2="22"/></svg>`;
   const SPEAKER_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg>`;
   const PEN_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>`;
@@ -91,6 +87,7 @@
       if (bar.querySelector(".ai-toggle")) continue;
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn btn-ghost btn-sm btn-icon ai-toggle"; b.hidden = true;
+      b.innerHTML = TILE_ICON;
       b.title = "Dorna Robotics AI"; b.setAttribute("aria-label", "Dorna Robotics AI");
       b.onclick = () => setOpen(root.hidden);
       bar.append(b);
@@ -98,12 +95,9 @@
     }
     syncToggles();
   }
-  window.addEventListener("ws-ai-icon", () => syncToggles());
   function syncToggles() {
     const open = enabled && !root.hidden;
     for (const b of toggles) {
-      const icon = isAdmin && ls.get(FACE_KEY) === "1" ? "face" : "tile";
-      if (b.dataset.icon !== icon) { b.innerHTML = icon === "face" ? FACE_ICON : TILE_ICON; b.dataset.icon = icon; }
       b.hidden = !enabled;
       b.setAttribute("aria-pressed", String(open));
       b.title = open ? "Collapse Dorna Robotics AI (Esc)" : "Open Dorna Robotics AI";
@@ -617,7 +611,6 @@
   }
   function setEnabled(st) {
     setOut(st);
-    isAdmin = !!(st && st.logged_in && st.is_admin);
     syncToggles();
     const on = !!(st && st.logged_in);
     if (on === enabled) return;

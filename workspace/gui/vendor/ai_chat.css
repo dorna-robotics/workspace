@@ -10,7 +10,6 @@
 .ai-toggle[aria-pressed="true"] { color: var(--accent); background: var(--accent-dim); box-shadow: inset 0 0 0 2px var(--accent); }
 /* its icon: the assistant's face, at the icon height, never stretched or tinted */
 .ai-toggle { display: inline-flex; align-items: center; justify-content: center; }
-.ai-toggle .ai-face { display: block; height: 22px; width: auto; max-width: 22px; object-fit: contain; pointer-events: none; }
 /* the customers' icon: a white chat bubble on a colour tile. The gradient is
    a deliberate exception to the no-gradients rule (design-system §6) — the
    user's explicit choice for this one button. Same tile in both themes. */
