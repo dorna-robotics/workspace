@@ -41,10 +41,29 @@ reference of the good state and flag whatever does not match it.
   pins the height: forcing the camera 20 mm lower costs over 20 px.
 - A photo from a later session is refitted for position only, on its own
   holes. Between two days the camera had moved 3.7 px.
-- **Exposure is pinned, not automatic.** On this bench the automatic exposure
-  settles on a very dark picture. Used so far: 30 ms, ISO 540, 3500 K. About
-  5 % of that picture is burnt out to pure white, which is too much (see
-  sections 9 and 11).
+- **Exposure and white balance are automatic: the camera's own defaults**
+  (`camera_add` with no `exposure`, `iso` or `wb`). Nothing is chosen by hand;
+  a setting changes only after it is measured on the bench.
+  Measured 2026-11-24 on the emptied 2 ml rack with the doors open (daylight):
+
+  | Setting | White rack burnt out to pure white |
+  |---|---|
+  | auto exposure, auto white balance (settled) | 0.2 % |
+  | 30 ms, ISO 540, 3500 K (the old hand-picked pin) | 73 % |
+  | 30 ms, ISO 400, 3500 K | 50 % |
+  | 30 ms, ISO 300, 3500 K | 4 % |
+
+  Auto exposure keeps 30 ms and lowers the ISO itself. A fixed colour
+  temperature fits one kind of light only: at 3500 K daylight turns blue.
+  The old pin burnt the rack and the lit side of every hole to white, leaving
+  a small grey crescent; that is what made the empty corner place A1 read as a
+  vial with a cap (section 3). The 13 test photos and the check-B recording
+  were taken with that pin.
+- **Skip the first 5 s after the camera starts.** Exposure and white balance
+  settle over a few frames: the shot 4 s after `camera_add` was 17 % burnt
+  out, the next one 0.4 %. Once settled, two shots of a still bench differ by
+  about 4 grey levels of 255 (sensor noise), the same as with white balance
+  measured once and held.
 
 Why the factory lens matters: an earlier lens fitted on the plate holes alone
 had a focal length 8 % too short. It still aligned the plate, but put the
@@ -83,6 +102,10 @@ One input takes 5.9 ms on the Jetson Orin Nano.
 
 ## 3. Check A: the place check
 
+> **Current direction (2026-11-24): section 14; the design for a real setup and the vision server: section 15.** A classifier trained on CAD renders only, plus a small adapter
+> trained on a few labelled photos per site. The reference-photo method below still works, but needs real
+> reference photos of every place and state.
+
 **How it decides.** For one place and the state the plan expects there:
 
 1. Cut the plain box from the photo. Nothing is drawn on it or blanked out.
@@ -120,7 +143,7 @@ weakest real change above 0.88.
 
 | Tried | Result |
 |---|---|
-| A CAD render as the reference instead of a real photo | 5.1 % of good cases flagged against 0.4 % (one crop, pasted fakes included). The gap is how CAD looks, not alignment. |
+| A CAD render as the reference instead of a real photo | On the chosen method (box x 1.4, outline patches; 2026-11-23, `shadow_ref.py REF=real/cad/mat/skin`), every real change caught in all four. Good cases flagged: real 0, plain CAD 56, CAD with measured materials 163, photo skins on the 2 ml parts 175 (of 6,384), most of them in the tip rack. Shifted 1.2 mm: 0 / 364 / 603 / 133. The 2 ml rack and both cap holders stay at 0 with plain CAD. Pasted objects caught by the untrained distance: real 94 %, renders 4-14 %, because a render differs from a photo in every patch. More realistic renders did not help: materials and skins narrowed the margins on the 2 ml rack. (The first experiment's 5.1 % against 0.4 % came from the retired single-feature pipeline.) |
 | Greying out the neighbours in the picture | Worse than leaving the picture alone and selecting patches. |
 | A margin around the outline (1, 2, 4 mm) | Only hurts: at 4 mm, 40 good cases flagged. |
 | Box = shadow + 10 % | Too tight: under a 1.2 mm shift the tip-rack gap almost closes. |
@@ -132,6 +155,33 @@ from hand-arranged photos, with corrections by eye (7 tip labels were wrong
 at first: an empty hole next to a seated tip is half covered by that tip's
 rim). In a real run the plan gives the label of every place at every step,
 and the reference photos come from one good run of the same project.
+
+**Testing a change to check A.** These rules come from real mistakes; the
+reason is given with each.
+
+1. **Measure on the chosen method only:** `shadow_check.py` with
+   `SHADOW_PAD=1.4` (box, outline, patches, head and altered copies as
+   above). The first experiment's scripts (`build_train.py`,
+   `compare_ref.py`, `build_mat.py`, `build_group.py`) cut a box with no
+   margin and turn the whole crop into one feature, so neighbours count as
+   much as the item. On 2026-11-23 the materials and skin references were
+   first measured there by mistake, and those numbers said nothing about the
+   chosen method. The old scripts now say "RETIRED" at the top.
+2. **Reproduce before changing.** Rerun the unchanged method and check that
+   it gives the stored result (`out/shadow_p1.4.json`) before trusting a
+   variant.
+3. **Change one thing.** Add a switch to a copy of the script (for example
+   `REF=real|cad|mat|skin`), give every output its own name, and never
+   overwrite a stored result.
+4. **Look before trusting a number.** Draw the box and the outline on a few
+   photo crops and reference crops and look at them at full size. The
+   zero-margin crop above would have been seen at once.
+5. **Compare like with like.** A photo and a render are compared only in the
+   same bench state, with the photo carried into the reference camera's
+   pixels (`pairlib.to_photo`). A colour fit once measured a render with
+   every slot filled against a photo of another state.
+6. **Name the method next to every number** in a report, such as "chosen
+   method, real reference", so no number is read against the wrong method.
 
 ## 4. Check B: the difference sweep
 
@@ -410,7 +460,7 @@ network.
 
 | Date | Decision | Why |
 |---|---|---|
-| 2026-11-19 | Compare with real reference photos, not CAD renders | 0.4 % against 5.1 % false alarms |
+| 2026-11-19 | Compare with real reference photos, not CAD renders | 0.4 % against 5.1 % false alarms (retired pipeline); re-measured on the chosen method 2026-11-23: real 0 good flagged, renders 56-175, and pasted objects 94 % against 4-14 % |
 | 2026-11-19 | Bend the CAD into the camera's view; never resample the photo | The CAD is 3D and can be drawn from anywhere; the photo cannot |
 | 2026-11-20 | Lens from the camera's factory calibration | The fitted lens put the camera 71 mm too low and misaligned everything above the plate |
 | 2026-11-20 | Check A looks inside the CAD outline (the object's shadow), with the box also from the shadow | Works for any object with no per-object rule; matches the two-crop variant |
@@ -420,6 +470,12 @@ network.
 | 2026-11-20 | Only plates 1, 4, 7 count for check B, pulled 13 mm inside | The row the racks stand on; the edge raised the alarm level |
 | 2026-11-20 | Checks run on the raw picture inside the vision server; results go as messages; video (WebRTC, later) is for people only | Fetching a 12-megapixel JPEG per frame cost 350 to 600 ms; compressed video must never feed a decision |
 | 2026-11-20 | Light and shadow are handled by training on changes we create and label "same" (section 9), not by a relighting model | Free labels, exact, and the robot's shadow can be cast from its CAD; relighting models can alter small details |
+| 2026-11-24 | Camera on automatic exposure and white balance; frames from the first 5 s are not used | The hand-picked 30 ms / ISO 540 burnt 73 % of the white rack out and broke A1; auto: 0.2 %, stable once settled |
+| 2026-11-24 | Check A from CAD only: a place classifier (random colour per part, CAD maps, DINOv3 ViT-S) + a per-site adapter trained on a few labelled site photos (section 14) | The base alone missed 7 of 192 places on 4 site photos, all open amber vials; an adapter from those 4 photos cut a new photo from 11 wrong to 1, and photos 6 and 7 came out 48/48 |
+| 2026-11-24 | Keep the CAD maps as classifier input | Without them: 44/48 on photo 2, with confident misses on open vials |
+| 2026-11-24 | No black and white, no over-exposure added after rendering | 578 and 611 of 624 places right, against 622 without them |
+| 2026-11-24 | Whole-rack RF-DETR not used | Trained on the same CAD data: 44/48 on photo 2, calling open amber vials capped at 0.9+ confidence |
+| 2026-11-24 | Real setup = check A (CAD base + site adapter) for the state, before/after for each action, check B for anything foreign; unsure or disagreeing means pause and ask (section 15) | Each covers what the others cannot; only check A and check B are measured so far |
 
 ## 13. Where the experiment lives
 
@@ -429,6 +485,252 @@ Nothing below is platform code. It is the experiment, kept for re-running.
 |---|---|
 | `~/Downloads/scene_monitor/cad/` (this Pi) | Scene dump, render tool (`grab.py`, `serve/view.html`), alignment page (`serve/align.html`, `align_server.py`), camera calibration reader (`read_oak_calib.py`), photo tool (`vision_shot.py`) |
 | `~/Downloads/scene_monitor/cad/jetson/` (this Pi; copies run on the Jetson) | Every analysis script. Check A: `pairlib.py`, `label_states.py`, `relabel_tips.py`, `shadow_check.py`, `harden.py`. Check B: `stray_check.py`, `stray_scale.py`, `record.py`, `fast_prep2.py`, `fast_train2.py`, `fast_inset.py`, `live_demo.py` |
+| `~/Downloads/scene_monitor/cad/jetson/` (retired) | The first experiment's single-feature scripts: `build_train.py`, `compare_ref.py`, `build_mat.py`, `build_group.py`, `show_skin_fail*.py`. Kept for history, never for judging check A (section 3, "Testing a change to check A") |
+| `~/Downloads/scene_monitor/cad/serve/view_mat.html`, `grab_mat.py` | Renders with measured materials (`jude_super2/mats.json`, fitted by `jetson/mat_measure.py`) and, with `&skin=`, the photo skins |
 | `~/Downloads/scene_monitor/cad/jude/pairs2/`, `jude/show/` | Result files and pictures |
 | `~/scene_test2/` (Jetson) | Photos, recording (`rec/20261120_145910`), trained small models (`rec/fast/student_*.pt`) |
 | `~/train_venv/` (Jetson) | The separate PyTorch environment used for training |
+| `~/Downloads/scene_monitor/cad/jetson/` (section 14) | CAD-only classifier and site adapter: `rcolv_make.py`, `rcolv_render.py` + `rcolg_render.py` (renders), `rcolv_masks.py`, `rcolv_tokens.py`, `rcolv150_nn.py` (base), `site_labels.py`, `site_tokens.py`, `site_adapter.py`, `site_ft.py` (adapter), `infer_a.py`, `infer_b.py`, `tok_only.py`, `quick.sh`, `quick_site.sh`, `label_sheet.py` (photos); rejected variants: `rcolj_tokens.py`, `rcolg_nn.py`, `stab_*.py`, `rack_*.py`; camera tests: `camtest*.py`, `camana.py`. The Jetson copies in `~/scene_test2/` are the ones that run |
+| `~/Downloads/scene_monitor/cad/serve/rcolg_view.html` | Render page with `&rcolpart=` (random colour per part) and `&fast=1` (scene loaded once, `setView()` per shot) |
+| `~/scene_test2/rcol/` (Jetson) | Trained weights: base `rows_rcolv150_cls_mask3_224_w.pt`, site adapter `adapter_site5.pt` (40 KB); earlier `rows_rcolj_*`, `rows_rcolx_*` |
+| `~/rackshots/` (Jetson) | Site photos `r01`-`r07.png`, their place boxes, labels (`rNN_truth.json`), answers and grids |
+
+## 14. Check A from CAD only, with a site adapter (current, 2026-11-24)
+
+The goal: decide what is in each place (empty, open vial, vial with cap)
+**without real reference photos**. The base model is trained on CAD renders
+only and ships the same to every site. Each site then trains a small adapter
+on a few of its own labelled photos. No images leave the site.
+
+Tested on the 2 ml rack (`vial_plate_3`, 48 places) only.
+
+### 14.1 Results on site photos
+
+Photos `r01`-`r07`, taken 2026-11-24 with the camera on auto exposure and
+auto white balance, with racks set at random. Places right out of 48.
+Every photo is counted as new to the model unless marked.
+
+| Photo | Base (CAD only) | Base + adapter (4 site photos) | Base + adapter (5 site photos) |
+|---|---|---|---|
+| r01 | 48 | trained on | trained on |
+| r02 | 47 (C1) | trained on | trained on |
+| r03 | 46 (A8, E5) | trained on | trained on |
+| r04 | 44 (A4, C4, C7, E7) | trained on | trained on |
+| r05 | 37 (11 wrong) | **47** (E5) | trained on |
+| r06 | not run | not run | **48** |
+| r07 | not run | not run | **48** |
+
+Every base mistake was an open amber vial, read as empty or as capped. The
+CAD renders have no glass, and open vials were the rarest class in the first
+training sets. r06 and r07 were confirmed by eye from the whole-rack label
+picture, with 20 and 33 open vials.
+
+### 14.2 How the base model works
+
+1. **Renders:** plain CAD, with **a random colour per part** (every material
+   of every component, so a cap's body and top differ) and random light (sun
+   direction 0-25 deg from vertical, strength, fill, exposure). Rendered on the
+   Jetson GPU with one browser page kept open (`rcolg_view.html` `&fast=1`,
+   `setView()`), about 1 s per image. CPU rendering (swiftshader) was about
+   5 s, and a fresh browser per state about 9.5 s.
+2. **States:** every 2 ml place is independently 1/3 empty, 1/3 open vial,
+   1/3 vial with cap (`rcolv_make.py`). The base uses 150 training states x 4
+   colourings = 28,800 crops, about 9,600 per class, plus 30 validation states.
+3. **Crop:** the place's check box (CAD silhouette x 1.4) at 224 x 224.
+   Training jitter: shift up to 3 mm, scale 5 %, turn 4 deg, on 80 % of crops,
+   plus `pairlib.light`. Kept in colour.
+   **The jitter rule, for every item type (in percentages, so it scales with
+   the object):** shift up to **13.3 % of the place's box side** per axis, but
+   never more than **21.4 % of the pitch** (centre-to-centre to the nearest
+   place); scale ±5 %; rotation ±4°; on 80 % of training crops. Both numbers
+   come from the 2 ml rack. There, 3 mm = 7.8 px = 13.3 % of its 59 px box and
+   21.4 % of its 36 px pitch. On the tip rack, 13.3 % of its 43 px box would be
+   27 % of its 21 px pitch, so the cap applies: 4.5 px, about 2 mm
+   (`tip_jitter.py` -> `tip/jitter.json`).
+4. **Model:** DINOv3 ViT-S/16, frozen (the unit's TensorRT engine), gives
+   14 x 14 x 384 per crop. The **CAD maps** are added to each square: how much
+   of it is this place's item, its visible outline, and the neighbours' items
+   (the fourth channel, the plan's expected state for this place, is off).
+   A 2-layer transformer (width 128) reads the 196 squares and outputs the 3
+   classes. 6,000 steps, about 13 min on the Jetson.
+
+### 14.3 How a photo is read
+
+1. **Camera fit** on the plate holes (`infer_a.py prep`): first a coarse
+   search for the shift (up to 120 px), then the usual refit. The old refit
+   searches only 14 px around each hole. When the camera had moved 35 px it
+   locked onto almost nothing (13 holes) and put every place one row off. With
+   the search: 586 holes, 0.77 px median.
+2. One crop per place, CAD maps of a full-rack plan, one pass. About 7 ms per
+   place: DINOv3 about 5 ms, classifier 2 ms.
+3. `quick_site.sh <name>` does shot + crops + base + adapter + grid in about
+   25 s, mostly loading. `label_sheet.py <name>` draws every answer on the
+   whole rack for checking.
+
+### 14.4 The site adapter
+
+- **Base frozen.** Two small bottlenecks start at zero, so at first the model
+  equals the base: one on every square's input, one on the class token.
+  8,992 numbers, a 40 KB file (`site_adapter.py`).
+- **Data:** each labelled site place cut 16 times (1 plain + 15 with the
+  training jitter), with the CAD maps used at inference (`site_tokens.py`).
+- **Training** (`site_ft.py`): every batch is half site crops, half CAD crops
+  from 40 states the base never saw, so the CAD knowledge stays. 1,500 steps,
+  about 4 min. After training, the CAD validation errors were still 0 of 1,440.
+- **Classes are weighted equally in the loss** (the same rule as the vision
+  training notebook). Site photos are rarely balanced: the 4 tip-rack training
+  photos were 84 % tip, 16 % empty. Each class's weight is 1 / (number of
+  classes × its share in a batch), with the share counted over the real mix
+  (half site crops, half CAD replay). For those tip photos the shares were
+  0.338 / 0.662, giving loss weights empty 1.48 and tip 0.76
+  (`tip_site_ft.py`). The base model needs no weights, because its CAD states
+  are drawn balanced (14.2).
+- **Labels decide everything.** They come from the whole-rack label picture
+  (`label_sheet.py`), checked by a person. A single crop is not enough to
+  label from: C1 and A8 look different with the whole rack around them.
+
+### 14.5 On-site procedure (next step)
+
+1. Camera on its defaults (auto). Fit the camera on the plate holes.
+2. Collect about 10 setups with varied layouts: every kind of item the site
+   uses, open and capped, crowded places, empty corners.
+3. Read each with the base, draw the label picture, have the operator correct
+   it, and save `rNN_truth.json`.
+4. Train the adapter on all of them, then test on new setups that were not
+   used for training. Freeze base + adapter as the site's model.
+
+### 14.6 What was tried and rejected
+
+All on the 2 ml rack; numbers are places right.
+
+| Variant | Result | Why rejected |
+|---|---|---|
+| Skin CAD (photo-textured models) | 624/624 on the 13 old photos | Every item needs a hand-made skin: does not scale |
+| Random colour per component | 622/624 (A1 wrong) | Per part is the same or better and fits other items |
+| Black and white, training and inference | 578/624 | Brightness differences remain; colour helps |
+| Over-exposure added to the render image | 611/624 | It clipped caps, not the rack; hurt open vials |
+| A brighter fill light | Images barely changed | Not run |
+| Plain classifier, no CAD maps (bigger jitter) | r02 44/48, confident misses | Cannot tell its own vial from a neighbour's |
+| Input 448 instead of 224 | 10-26 misses on the 13 photos | Only 57 real pixels per place: upscaling adds blur |
+| Whole-rack RF-DETR (CAD only, 1,536 images, 10 epochs at 6 min on the Jetson) | r01 48, r02 44 | Called open amber vials capped at 0.9+ confidence |
+| Balanced classes alone (vs 18 % open vials) | r02 47 against 48 | No gain alone; kept as the base for the adapter |
+| 7-of-9 stability rule (nudge the box 9 times) | 0 silently wrong on r01/r02, 4 places asked | Not needed with the adapter; kept as an option |
+| DINOv3 ViT-B/16 | Downloaded, not run | Stopped in favour of the adapter |
+
+### 14.7 Lessons
+
+- **The camera setting broke the first results.** A hand-picked 30 ms /
+  ISO 540 burnt the white rack out (73 %), and the empty corner A1 read as a
+  cap. Auto: 0.2 % (section 2.1).
+- **Bigger jitter mattered.** Training with 1 mm of jitter flipped answers
+  when the box moved 3-8 px. 3 mm fixed C1.
+- **A few real labelled photos close the gap that renders leave.** The
+  amber open vials were the gap here.
+- **Practical, on the Jetson:**
+  - All data stays on the Jetson; the Pi link is about 1 MB/s.
+  - One heavy job at a time, 5 GB cap.
+  - User jobs stop when no ssh session is open (linger is off).
+  - Keep about 3 GB of disk free; per-epoch checkpoints are 0.5 GB each.
+
+## 15. The design for a real setup (what goes into the vision server)
+
+Agreed 2026-11-24. Three checks with different jobs. A decision rule
+combines them so the system is never silently wrong. Nothing here is in the
+vision server yet; sections 3, 4 and 14 are the measured parts.
+
+### 15.1 The three checks
+
+| Check | Question | Method | When it runs | Cost | Status |
+|---|---|---|---|---|---|
+| **A: place state** | What is in each place (e.g. empty / open vial / vial with cap; tip / no tip)? | Base trained on CAD only (per item type) + site adapter (per site), section 14 | Start of a run, after any pause or restart, and periodically | About 7 ms per place (DINOv3 ViT-S about 5 ms + classifier 2 ms); a 48-place rack about 0.35 s | 2 ml rack measured (section 14.1); tip rack in training; other types to do |
+| **Before/after** | Did the robot's action change this place the way the plan says? | Compare the place's crop just before and just after the action, inside its CAD outline, with DINOv3 features (the same features as check B). Real photo against real photo, seconds apart: no render-to-photo gap, no training | After every action, for the places it touched | About the cost of check A for one place | Not built, not measured. The real-reference check A (0 false alarms against 56-175 for CAD references, section 3) is the evidence that photo-to-photo comparison works |
+| **B: anything foreign** | Is there anything on the bench that should not be there (a dropped cap, a tool, a hand)? | The small fast model compares the current frame with the bench's reference frame (section 4.2) | Continuously or per frame while running; always before a move | 5.1 ms per frame for the three plates | Built and measured (section 4); sensitive to a change of room light |
+
+Before/after cannot know the starting state, and it misses changes that no
+action caused. Check A cannot see things that are not in the plan. Check B
+does not know what a place should hold. That is why all three are kept.
+
+### 15.2 The decision rule
+
+- **Pass** only when everything agrees: check A matches the plan at every
+  place with confidence, before/after shows the expected change, and check B
+  finds nothing.
+- **Unsure means ask.** A place is unsure when its top probability is below
+  a level set from real data (0.9 on the photos so far). The 7-of-9
+  stability rule (nudge the box 9 times) is the stricter option: it had 0
+  silently wrong answers on r01/r02.
+- **Any disagreement means pause** and an operator question on the HMI,
+  through the platform's normal pause flow: "C1: expected an open vial, the
+  camera reads empty. What is there?", with the crop.
+- **Every operator answer is stored** with its crop. These are labelled site
+  data for the next adapter update.
+- **Confident mistakes are the danger:** they would never be asked. For the
+  first runs at a new site, the operator also confirms a small random
+  sample of the "sure" places, so those mistakes get found and labelled.
+
+### 15.3 Installing at a site
+
+1. **Camera:** its defaults (auto exposure, auto white balance). Frames from
+   the first 5 s after it starts are not used (section 2.1). Lens from the
+   camera's factory calibration.
+2. **Camera fit:** refit on the plate holes for each photo, with the coarse
+   shift search first (section 14.3). The camera moved 35 px between two
+   sessions here.
+3. **Check A, for each rack type used at the site:**
+   1. Take about 10 setups with varied layouts: every item kind, open and
+      capped, crowded places, empty corners.
+   2. Draw the base model's answers on the whole rack (`label_sheet.py`).
+      The operator corrects them. A VLM can pre-fill this sheet, but that
+      has not been measured yet.
+   3. Train the site adapter: about 4 minutes on the Jetson, a 40 KB file.
+      Weight the classes equally in the loss: site photos are usually
+      unbalanced, mostly full racks (14.4).
+   4. Test on new setups that were not used for training. Freeze.
+4. **Check B:**
+   1. Capture the bench's reference frame.
+   2. If the site's light or bench differs a lot from ours, record about
+      10 minutes while a person moves things, and retrain the small model
+      (about 10 minutes, section 4.2).
+
+### 15.4 Building it into the vision server
+
+- **Where it runs:** inside the vision server, on the raw frame in memory.
+  Only results travel, as small messages (section 10). There's no JPEG
+  between the camera and a check.
+- **Model files:**
+  - one check-A base per item type (DINOv3 ViT-S is the unit's shared
+    TensorRT backbone; the classifier weights are about 1.4 MB);
+  - one site adapter per item type and site (about 40 KB);
+  - check B's small model;
+  - the camera fit and the bench reference frame.
+- **What the workspace gives it:**
+  - the plan state of every place;
+  - action events with the places they touch: "before" is taken when the
+    action starts, "after" when the robot is clear of the view.
+- **What it sends back:**
+  - per place: answer, confidence, sure / unsure;
+  - per action: pass / fail;
+  - from check B: boxes with scores.
+- **Operator questions:** a pause with the crop and the choices, through the
+  HMI (`docs/hmi-guide.md`). The answer is stored for the next adapter update.
+- **Adapter update job:** retrain from the stored answers on demand or at
+  night. Then test on held-out site photos before switching to the new
+  adapter.
+- **Same rules everywhere:**
+  - the jitter rule as percentages: shift 13.3 % of the box side, at most
+    21.4 % of the place pitch, scale ±5 %, rotation ±4°, on 80 % of crops
+    (section 14);
+  - a random colour per part;
+  - balanced classes;
+  - CAD maps as an input.
+
+### 15.5 Open before building
+
+- Before/after: build it and measure it on real robot actions.
+- The "unsure" level: set it from more real photos, per item type.
+- The tip rack: adapter and test (in progress); then the other item types.
+- Check B: its sensitivity to room light (section 4.2, section 9).
+- The VLM label helper: measure it on the 336 labelled places of r01-r07
+  before relying on it.
+- Optional speed-up: the classifier as a TensorRT engine; a smaller picture
+  from the camera (section 10).
