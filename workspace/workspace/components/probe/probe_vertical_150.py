@@ -10,14 +10,15 @@ from workspace.components.probe.probe import Probe
 
 @register("probe_vertical_150")
 class ProbeVertical150(Probe):
-    # Straight-down calibration rod, 160 mm to its tip: probe_vertical_50 made
+    # Straight-down calibration rod, 160 mm to the end of its tip ball (tcp = the
+    # ball centre, 159 mm): probe_vertical_50 made
     # longer, for the stations a long tool works at (a pipettor, a needle) — the
     # calibration plan picks it there. Same tcp_<deg> yaw family (see
     # probe_vertical_50). Mesh: static/CAD/probe_vertical_150.glb.
     TCP_YAWS = [0, 45, 90, 135, 180, -45, -90, -135]
 
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 0, 160, 180, 0, 0], "tip": [0, 0, 160, 180, 0, 0]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 0, 159, 180, 0, 0], "tip": [0, 0, 159, 180, 0, 0]}},
         collision_box=
             {"body": [
                 {"pose": [0, 0.0, 160/2, 0.0, 0.0, 0.0], "scale": [38, 38, 160]},  # [xyzabc] , [lx,ly,lz]

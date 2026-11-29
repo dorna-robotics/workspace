@@ -8,7 +8,8 @@ from workspace.components.probe.probe import Probe
 
 @register("probe_horizontal")
 class ProbeHorizontal(Probe):
-    # The sideways rod: it runs along +Y to its tip 70 mm out, 4.5 mm above the
+    # The sideways rod: it runs along +Y, its 1 mm tip ball ending 70 mm out (tcp =
+    # the ball centre, 69 mm), 4.5 mm above the
     # tool changer face (mesh static/CAD/probe_horizontal.glb, 2026-11). tcp abc =
     # Rx(90): its +Z points back along the rod (-Y), into a pocket that opens
     # horizontally, as the vertical probes' +Z points back up their rod. One
@@ -17,7 +18,7 @@ class ProbeHorizontal(Probe):
     # probing axis would tilt the flange off vertical. tcp_0 hangs the tool
     # flange-down, as the gripper is when it slides into a hotel.
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 70, 4.5, 90, 0, 0], "tip": [0, 70, 4.5, 90, 0, 0]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 69, 4.5, 90, 0, 0], "tip": [0, 69, 4.5, 90, 0, 0]}},
         collision_box=
             {"body": [
                 {"pose": [0.0, 25.5, 9 / 2, 0.0, 0.0, 0.0], "scale": [38, 89, 9]},

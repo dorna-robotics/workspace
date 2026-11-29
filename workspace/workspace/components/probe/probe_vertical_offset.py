@@ -10,14 +10,15 @@ from workspace.components.probe.probe import Probe
 
 @register("probe_vertical_offset")
 class ProbeVerticalOffset(Probe):
-    # Straight-down rod 15 mm off the flange axis, tip 60 mm out (the successor of
+    # Straight-down rod 15 mm off the flange axis, its 1 mm tip ball ending 60 mm
+    # out (tcp = the ball centre, 59 mm) (the successor of
     # probe_vertical) — precise mode with the three-pocket jig: the offset lets
     # the tcp_<deg> family (base spun <deg> about Z, built in __init__) read the
     # tilt as well as the position. Mesh: static/CAD/probe_vertical_offset.glb.
     TCP_YAWS = [0, 45, 90, 135, 180, -45, -90, -135]
 
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-15, 0, 60, 180, 0, 0], "tip": [-15, 0, 60, 180, 0, 0]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-15, 0, 59, 180, 0, 0], "tip": [-15, 0, 59, 180, 0, 0]}},
         collision_box=
             {"body": [
                 {"pose": [0, 0.0, 60/2, 0.0, 0.0, 0.0], "scale": [38, 38, 60]},  # [xyzabc] , [lx,ly,lz]

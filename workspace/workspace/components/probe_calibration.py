@@ -16,11 +16,12 @@ Two modes, selected by `Recipe.calibrate(mode=...)`:
   `place1` / `place2` (the two side pockets) give a rough XY plus Z and the
   floor tilt (ABC); `place3` (the small centre pocket) gives the precise XY.
   The three are fused into one measured pose, mapped back to the clb anchor
-  (the jig sits flat on it; the pocket floor is 5 mm above), and stored as a
+  (the jig sits flat on it; the pocket floor is 6 mm above), and stored as a
   single raw/corrected calibration point.
 
-* "simple" — uses the flat-tipped `probe_rod` on ONE large pocket whose floor
-  centre IS the clb anchor (no place1/2/3 split, no offset back-map). It probes
+* "simple" — uses `probe_vertical_50` on ONE pocket of the same calibration
+  block, mounted ON the clb hole (that pocket's shoulder screw in the hole), so
+  the pocket centre is over the anchor and its floor SIMPLE_POCKET_FLOOR_Z up. It probes
   XY only (2-step axis + ±45° diagonal wall touches, LSQ circle-fit centre),
   takes Z from a straight-down floor drop after the last two wall touches
   (averaged), and matches abc exactly to the raw anchor (no tilt measured).
@@ -62,12 +63,14 @@ class ProbeCalibration:
 
     # Fixed jig pockets, as constant offsets in the clb-anchor frame. The
     # jig sits flat on the anchor (zero gap), so the anchor is at z=0 and
-    # each pocket floor is 5 mm above it. ±12.5 mm in X from the jig
+    # each pocket floor is 6 mm above it (calibration_block: 50 x 25 x 12, two
+    # Ø20 pockets 6 deep with a shoulder screw in each centre, a Ø4 centre hole).
+    # ±12.5 mm in X from the jig
     # geometry — edit here if the jig changes.
     POCKET_OFFSETS = {
-        "place1": [ 12.5, 0.0, 5.0, 0, 0, 0],
-        "place2": [-12.5, 0.0, 5.0, 0, 0, 0],
-        "place3": [  0.0, 0.0, 5.0, 0, 0, 0],
+        "place1": [ 12.5, 0.0, 6.0, 0, 0, 0],
+        "place2": [-12.5, 0.0, 6.0, 0, 0, 0],
+        "place3": [  0.0, 0.0, 6.0, 0, 0, 0],
     }
 
     # ── probe search ───────────────────────────────────────────────────
@@ -88,21 +91,20 @@ class ProbeCalibration:
     # Must match the ball on the mounted probe (probe_vertical_70 tcp = tip - r).
     BALL_RADIUS = 1.0
 
-    # ── simple mode (probe_rod, single large pocket) ───────────────────
-    # probe_rod is a flat-tipped 6 mm cylinder (NO ball); its tcp sits at the
-    # centre of the flat bottom. So an axial floor touch records the real floor
-    # (no BALL_RADIUS compensation), and a wall touch records the rod axis one
-    # ROD_RADIUS in from the wall — a constant radial offset that cancels in the
-    # circle-fit centre. Simple mode uses one large POCKET_DIAMETER pocket per
-    # anchor (no place1/2/3 sub-pockets); its floor sits POCKET_OFFSETS z above
-    # the clb anchor, and _calibrate_clb_anchor_simple back-maps floor -> anchor.
-    ROD_RADIUS            = 3.0   # mm — 6 mm probe_rod cylinder radius
+    # ── simple mode (probe_vertical_50, one pocket of the block) ──────────
+    # probe_vertical_50 has the same 1 mm tip ball (BALL_RADIUS; tcp = the ball
+    # centre): a floor touch records the centre one radius above the floor —
+    # compensated — and a wall touch the centre one radius in from the wall, a
+    # constant radial offset that cancels in the circle-fit centre. Simple mode
+    # uses one POCKET_DIAMETER pocket per anchor (no place1/2/3 sub-pockets); its
+    # floor sits SIMPLE_POCKET_FLOOR_Z above the clb anchor, and
+    # _calibrate_clb_anchor_simple back-maps floor -> anchor.
     # Height of the large pocket's floor above the clb anchor (the jig rests on
     # the anchor plane; the floor is milled this far up). We probe the floor, so
     # the stored point is mapped down the anchor's local +Z by this much to land
     # on the anchor. Matches the precise POCKET_OFFSETS z today, but kept
     # separate so the large pocket's depth can be tuned on its own.
-    SIMPLE_POCKET_FLOOR_Z = 5.0   # mm
+    SIMPLE_POCKET_FLOOR_Z = 6.0   # mm
     SIMPLE_WALL_Z_RETRACT = 2.0   # mm — back off the wall before the floor drop
     # The last N wall touches each add a straight-down floor drop; their Z is
     # averaged for the pocket-floor Z. abc is taken from the raw anchor (no tilt).
@@ -490,8 +492,8 @@ class ProbeCalibration:
         assert self._jmove_to(approach_pt, clb_anchor, vel=self.VEL_FAST),  "approach failed"
         assert self._jmove_to(entry_pt,    clb_anchor, vel=self.VEL_MEDIUM), "entry failed"
 
-        if self._sim_mode:
-            floor_pt = np.array(place_xyz)
+        if self._sim_mode:   # the tip ball's centre stops one radius above the floor
+            floor_pt = np.array(place_xyz) - self.BALL_RADIUS * entry_dir
         else:
             floor_pt = self._probe_step(entry_dir, self.SEARCH_STEP_1, self.PROBE_VEL,
                                         clb_anchor, step_label="floor_find")
@@ -604,7 +606,7 @@ class ProbeCalibration:
         wall_1    =  R[:, 0]
         wall_2    =  R[:, 1]
         place_xyz = np.array(rough_place3[:3])
-        # jig top is 6 mm above the pocket floor (place3 z=5, top z=11).
+        # jig top is 6 mm above the pocket floor (place3 z=6, top z=12).
         top_xyz   = place_xyz - 6.0 * entry_dir
 
         approach_pt  = place_xyz - self.approach_clearance * entry_dir
@@ -742,18 +744,18 @@ class ProbeCalibration:
         print(f"  [{clb_anchor}] corrected = {[round(v, 4) for v in corrected]}")
         return dict(clb_anchor=clb_anchor, raw=raw, corrected=corrected)
 
-    # ── simple mode (probe_rod, single large pocket) ───────────────────
+    # ── simple mode (probe_vertical_50, one pocket of the block) ──────────
     def _calibrate_pocket_simple(self, clb_anchor):
-        """Probe ONE large pocket whose floor centre is directly above the clb
-        anchor (POCKET_OFFSETS z, 5 mm up; the caller back-maps to the anchor).
+        """Probe ONE pocket whose floor centre is directly above the clb anchor
+        (SIMPLE_POCKET_FLOOR_Z, 6 mm up; the caller back-maps to the anchor).
 
         XY only: 2-step wall touches along the two axes and both ±45°
         diagonals (8 touches), LSQ circle-fit for the centre. Z comes from a
         straight-down floor drop taken after each of the last SIMPLE_Z_FROM_LAST_N
         wall touches (back off SIMPLE_WALL_Z_RETRACT off the wall, probe down,
-        record the floor Z), then averaged. No tilt/ABC is measured — the flat
-        probe_rod tip reads the true floor with no ball compensation, and the
-        constant radial rod offset cancels in the circle-fit centre.
+        record the floor Z, less the tip ball's radius), then averaged. No
+        tilt/ABC is measured; the constant radial ball offset cancels in the
+        circle-fit centre.
 
         Returns dict(measured_xyz=[x, y, z]) in world coordinates."""
         body = self._body()
@@ -770,8 +772,10 @@ class ProbeCalibration:
         assert self._jmove_to(entry_pt,    clb_anchor, vel=self.VEL_MEDIUM), "entry failed"
 
         # Initial floor find only to seat the wall probes at a fixed depth.
+        # where the ball centre stops on the floor (sim's touch point)
+        floor_ball = place_xyz - (self.SIMPLE_POCKET_FLOOR_Z + self.BALL_RADIUS) * entry_dir
         if self._sim_mode:
-            floor_pt = np.array(place_xyz)
+            floor_pt = np.array(floor_ball)
         else:
             floor_pt = self._probe_step(entry_dir, self.SEARCH_STEP_1, self.PROBE_VEL,
                                         clb_anchor, step_label="floor_find")
@@ -779,7 +783,7 @@ class ProbeCalibration:
 
         wall_probe_pt   = np.array(floor_pt) - self.WALL_PROBE_DEPTH * entry_dir
         lift_along_axis = self.POCKET_ENTRY_CLEARANCE - self.WALL_PROBE_DEPTH
-        wall_radius     = self.POCKET_DIAMETER / 2.0 - self.ROD_RADIUS
+        wall_radius     = self.POCKET_DIAMETER / 2.0 - self.BALL_RADIUS
 
         wall_touches, floor_z = [], []
 
@@ -796,16 +800,16 @@ class ProbeCalibration:
 
             if capture_z:
                 # back off the wall along its normal, then drop straight down to
-                # the floor and record its Z (flat tip -> no ball compensation).
+                # the floor and record its Z (the ball centre, less its radius).
                 self._relative_move(-d * self.SIMPLE_WALL_Z_RETRACT, clb_anchor)
                 expected_floor = None
                 if self._sim_mode:
                     cur = np.array(self._tcp_world()[:3])
-                    expected_floor = np.array([cur[0], cur[1], place_xyz[2]])
+                    expected_floor = np.array([cur[0], cur[1], floor_ball[2]])
                 fp = self._probe_step(entry_dir, self.SEARCH_STEP_1, self.PROBE_VEL, clb_anchor,
                                       expected_trigger=expected_floor, step_label=f"{label}_floor")
                 assert fp is not None, f"{label} floor drop failed"
-                floor_z.append(float(fp[2]))
+                floor_z.append(float((np.asarray(fp, dtype=float) + self.BALL_RADIUS * entry_dir)[2]))
                 # lift clear of the floor before the next jmove.
                 self._relative_move(-entry_dir * self.POCKET_ENTRY_CLEARANCE, clb_anchor)
             else:

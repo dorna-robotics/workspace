@@ -10,8 +10,9 @@ from workspace.components.probe.probe import Probe
 
 @register("probe_vertical_50")
 class ProbeVertical50(Probe):
-    # Straight-down calibration rod, 60 mm from the tool changer face to its tip
-    # (the successor of probe_rod) — simple-mode stations. The tip position +
+    # Straight-down calibration rod, 60 mm from the tool changer face to the end of
+    # its 1 mm-radius tip ball (the successor of probe_rod) — simple-mode stations.
+    # The tcp is the BALL CENTRE (59 mm; ProbeCalibration.BALL_RADIUS). Its position +
     # Rx(180) straight-down orientation live once in the DEFAULTS "tcp" below,
     # the BASE for the tcp_<deg> yaw family: __init__ builds tcp_0..tcp_180 from it
     # (each = the base spun <deg> about Z) and drops the plain "tcp". tcp_0 is the
@@ -19,7 +20,7 @@ class ProbeVertical50(Probe):
     TCP_YAWS = [0, 45, 90, 135, 180, -45, -90, -135]
 
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 0, 60, 180, 0, 0], "tip": [0, 0, 60, 180, 0, 0]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 0, 59, 180, 0, 0], "tip": [0, 0, 59, 180, 0, 0]}},
         collision_box=
             {"body": [
                 {"pose": [0, 0.0, 60/2, 0.0, 0.0, 0.0], "scale": [38, 38, 60]},  # [xyzabc] , [lx,ly,lz]
