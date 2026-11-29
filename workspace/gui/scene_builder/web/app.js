@@ -8790,7 +8790,8 @@ ensureBuilderBar();
   // After the socket has had a chance to replay any existing world state
   // (connect -> scene_update), import the project. The empty-world check
   // inside makes a late/duplicate call harmless.
-  setTimeout(__loadProjectBundle, 1500);
+  // ?view=1 (a notebook's view) shows only what the notebook streams.
+  if (!/[?&]view=1(&|$)/.test(location.search)) setTimeout(__loadProjectBundle, 1500);
 
   // ── Files list: rows with a radio (active target) + count + delete ──
   const filesListEl = document.getElementById("sbFilesList");

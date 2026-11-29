@@ -1591,6 +1591,18 @@ async def connect(sid, environ, auth):
     from urllib.parse import parse_qs
     room = (parse_qs(environ.get("QUERY_STRING", "")).get("project") or [""])[0]
     _sid_room[sid] = room
+    # A notebook (workspace/display.py) names no room but sends its project's
+    # recordings folder: the view with no ?project= (/scene-builder/?view=1)
+    # then loads that project's own components and meshes.
+    rec = (auth or {}).get("rec_dir") if isinstance(auth, dict) else None
+    if not room and rec:
+        d = os.path.abspath(rec)
+        for _ in range(4):
+            if os.path.isfile(os.path.join(d, "launch.yaml")):
+                if (_rooms.get("") or (None,))[0] != d:
+                    _rooms[""] = (d, scan_project_components(d))
+                break
+            d = os.path.dirname(d)
     await sio.enter_room(sid, _room_key(room))
     if world_states.get(room):
         await sio.emit("scene_update", world_states[room], room=sid)

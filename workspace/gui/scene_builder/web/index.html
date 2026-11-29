@@ -9,6 +9,8 @@
   <meta http-equiv="Expires" content="0">
   <!-- Apply theme before paint to avoid flash -->
   <script>(function(){ document.documentElement.setAttribute("data-theme", localStorage.getItem("orch_theme")||"light"); })();</script>
+  <!-- ?view=1: the 3D view alone, as developer mode's Workflow tab shows it — for a notebook's Bench(PROJ, port=5000) -->
+  <script>if(/[?&]view=1(&|$)/.test(location.search))document.documentElement.classList.add("sb-dev","sb-viewonly");</script>
   <link rel="icon" type="image/png" href="favicon.png"/>
   <link rel="stylesheet" href="/vendor/base.css"/>
   <link rel="stylesheet" href="/vendor/nav.css"/>

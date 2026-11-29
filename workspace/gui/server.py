@@ -259,6 +259,9 @@ def make_app(port=5000):
         # ---- Scene Builder Socket.IO + GUI (catch-all last) ----
         (r"/scene-builder/?", tornado.web.RedirectHandler, {"url": "/scene-builder/index.html"}),
         (r"/scene-builder/socket\.io/(.*)", _socketio.get_tornado_handler(sb_sio)),
+        # a notebook's Bench(PROJ, port=5000) streams its scene here (workspace/display.py
+        # connects to /socket.io/): it shows on /scene-builder/ (the page with no ?project=)
+        (r"/socket\.io/(.*)", _socketio.get_tornado_handler(sb_sio)),
         (r"/scene-builder/(.*)", NoCacheStaticFileHandler, {"path": SB_WEB_DIR}),
 
         # ---- Developer mode (/dev/; builder D — gui/devmode/) ----
