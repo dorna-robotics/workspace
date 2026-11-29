@@ -214,6 +214,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
             <button class="btn btn-ghost btn-sm" id="railRefresh" title="Read the robot again">Refresh</button>
             <button class="btn btn-sm" id="railHome" title="Home the rail now — it crawls into its end stop and backs off">Home rail</button></div>
           <div class="row" id="railState"></div>
+          <div class="row muted" id="railOffset"></div>
         </div>
       </div>
       <div>
@@ -485,6 +486,11 @@ let railInfo = null;                   // the last answer: {known, homed, why, b
 const RAIL_API = () => `/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/rail`;
 function renderRail() {
   const st = $("#railState"), info = railInfo;
+  const off = P ? P.rail_offset : null;     // the scene's rail_cfg.offset (null: not set)
+  $("#railOffset").hidden = !P || !P.rail_axis;
+  $("#railOffset").innerHTML = off === null || off === undefined || off === ""
+    ? `Offset: <b>not set</b> <span class="mono">rail_cfg.offset</span> — homing lands on the rail's own zero`
+    : `Offset: <b class="mono">${esc(off)} mm</b> <span class="mono">rail_cfg.offset</span>`;
   $("#railHome").hidden = $("#railRefresh").hidden = P && !P.rail_axis;
   if (P && !P.rail_axis) { st.innerHTML = `<span class="muted">This robot has no rail.</span>`; return; }
   if (!info) { st.innerHTML = `<span class="muted">Reading the robot…</span>`; return; }
