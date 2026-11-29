@@ -302,7 +302,7 @@ let P = null, ST = {};
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const plateNo = p => p ? p.replace("fixture_plate_", "") : "?";
-const PROBE = { probe_rod: "probe rod", probe_vertical: "vertical probe", probe_horizontal: "horizontal probe" };
+const PROBE = { probe_vertical_50: "50 mm vertical probe", probe_vertical_150: "150 mm vertical probe", probe_vertical_offset: "offset probe", probe_horizontal: "horizontal probe" };
 
 /* theme */
 
@@ -634,7 +634,7 @@ function renderCard() {
             `Lock the <span class="where">${PROBE[s.to]}</span> onto the robot's tool changer by hand.`,
             `Press <b>I've mounted it</b>. The robot is switched to simulation, the probe is mounted there virtually, then it switches back.`];
     const uses = steps.filter(t => t.kind === "point" && t.pt.probe === s.to).length;
-    note = `The ${PROBE[s.to]} does the next ${uses} point${uses > 1 ? "s" : ""}.` + (s.to === "probe_rod" ? "" : " It reads the three-pocket jig.");
+    note = `The ${PROBE[s.to]} does the next ${uses} point${uses > 1 ? "s" : ""}.` + (s.to === "probe_vertical_50" || s.to === "probe_vertical_150" ? "" : " It reads the three-pocket jig.");
     primary = r ? "Next" : "I've mounted it";
   } else if (s.kind === "unmount") {
     kicker = "Finish"; title = `Take the ${PROBE[s.from]} off`;
