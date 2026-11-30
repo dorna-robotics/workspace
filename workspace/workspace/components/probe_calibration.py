@@ -280,7 +280,7 @@ class ProbeCalibration:
         offset = [float(delta_local[0]), float(delta_local[1]), float(delta_local[2]),
                   float(orient[0]), float(orient[1]), float(orient[2])]
 
-        return self.core.IK(
+        J, C = self.core.IK(
             target_solid  = body,
             target_anchor = clb_anchor,
             target_offset = offset,
@@ -293,8 +293,24 @@ class ProbeCalibration:
             ref_joints    = self.ref_joints,
             left_approach = self.left_approach,
         )
+        if C == 2 and J is not None:
+            J = self._near_j5(J)
+        return J, C
 
-    def _jmove_to(self, world_xyz, clb_anchor, vel=None):
+    def _near_j5(self, J):
+        """On the infinite wrist, j5 re-based onto the live j5's NEAREST
+        equivalent. IK answers j5 in (-180, 180] and the firmware takes it as
+        an ABSOLUTE counter: where the probe works near the ±180 seam (the
+        horizontal probe in a hotel), a 1 mm move whose IK lands across the
+        seam was a 360° wrist turn — with the rod in a pocket, a crash.
+        Every calibration motion is local, so the wrist only ever turns the
+        few degrees the move needs. A limited wrist is left alone."""
+        if not getattr(self.core, "j5_infinite", False):
+            return J
+        live = float(self.core._live_joints()[5])
+        J = [float(v) for v in J]
+        J[5] = live + ((J[5] - live + 180.0) % 360.0 - 180.0)
+        return J
         """IK + jmove to a world XYZ via the runtime (pause/stop aware)."""
         if vel is None:
             vel = self.VEL_APPROACH
@@ -705,16 +721,15 @@ class ProbeCalibration:
         # gross staging approach — clear of the part, oriented for the tool
         self._gross_approach(clb_anchor)
 
-        # side pockets → rough XY + Z + tilt
+        # side pockets → the jig's surface (a world floor point each) + tilt
         p1 = self._calibrate_pocket(clb_anchor, "place1")
         p2 = self._calibrate_pocket(clb_anchor, "place2")
 
-        rough_xy  = (np.array(p1["measured_xyz"][:2]) + np.array(p2["measured_xyz"][:2])) / 2.0
-        rough_z   = float(np.mean([p1["measured_z"], p2["measured_z"]]))
+        rough_xyz = (np.array(p1["measured_xyz"][:3]) + np.array(p2["measured_xyz"][:3])) / 2.0
         rough_abc = self._slerp_abc(p1["abc"], p2["abc"])
-        rough_place3 = [float(rough_xy[0]), float(rough_xy[1]), rough_z, *rough_abc]
+        rough_place3 = [*(float(v) for v in rough_xyz), *rough_abc]
 
-        # centre pocket → precise XY. place3 only: tilt the rod to the measured
+        # centre pocket → the precise in-plane centre. place3 only: tilt the rod to the measured
         # pocket axis (abc-corrected probing) so it enters square to the tilted
         # wall. Set here and cleared in finally, so it never leaks into the next
         # anchor's nominal side-pocket probes (which must measure the tilt).
@@ -727,9 +742,16 @@ class ProbeCalibration:
         finally:
             self._probe_orient_abc = None
 
-        # fuse: precise XY from place3, Z + tilt from the side pockets
-        measured_place3 = [float(p3["measured_xyz"][0]), float(p3["measured_xyz"][1]),
-                           rough_z, *rough_abc]
+        # fuse, in the jig's own frame: the centre pocket's in-plane centre,
+        # the side pockets' surface and tilt. The centre pocket's reading sits
+        # at its wall-probe height, not on the surface, so it is moved along
+        # the measured normal onto the side pockets' plane. (World axes would
+        # hold only for a jig facing up: a sideways one — a hotel's — has its
+        # depth in world X or Y, and took it from the centre pocket.)
+        n = np.array(dorna_pose.abc_to_rmat(rough_abc))[:, 2]
+        p3w = np.array(p3["measured_xyz"][:3], dtype=float)
+        on_plane = p3w - float(np.dot(p3w - rough_xyz, n)) * n
+        measured_place3 = [*(float(v) for v in on_plane), *rough_abc]
 
         # back-map place3 (offset [0,0,5] from the anchor) to the clb anchor
         oz = self.POCKET_OFFSETS["place3"][2]
