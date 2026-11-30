@@ -132,7 +132,7 @@ function syncFrame() {
   if (!doc || !doc.getElementById("sbTabs")) return;      // not loaded yet: its load handler calls again
   const want = tab === "workflow" ? (side || "scene") : "scene";
   if (doc.documentElement.getAttribute("data-sbtab") !== want) doc.querySelector(`#sbTabs button[data-tab="${want}"]`)?.click();
-  doc.documentElement.classList.toggle("sb-viewonly", tab === "workflow" && !side);
+  doc.documentElement.classList.toggle("sb-viewonly", (tab === "workflow" && !side) || tab === "calibration");
   w.dispatchEvent(new Event("resize"));
 }
 
@@ -711,7 +711,79 @@ $("#hmiReload").onclick = () => { $("#hmiFrame").src = `${pageUrl()}&pendant=1&h
 function openCalibration() {
   const f = $("#calFrame");
   if (!f.src) f.src = `/dev/calibration.html?project=${encodeURIComponent(PROJECT)}`;
+  if ($("#dvMain").dataset.cv) { openScene(); liveTick(); }
 }
+
+// Show 3D: the builder's 3D view (the same frame as Scene's, view only)
+// in place of the calibration page, until it is pressed again.
+function setCalView(on) {
+  const main = $("#dvMain"), b = $("#calView");
+  if (on) { main.dataset.cv = "3d"; openScene(); } else delete main.dataset.cv;
+  b.setAttribute("aria-pressed", on);
+  b.classList.toggle("btn-primary", on);
+  b.querySelector("span").textContent = on ? "Hide 3D" : "Show 3D";
+  b.title = on ? "Close the 3D view; the calibration page takes the full width again" : "The bench in 3D beside the calibration page, following the real robot";
+  syncFrame(); placeView();
+  liveTick();
+}
+$("#calView").onclick = () => setCalView(!$("#dvMain").dataset.cv);
+
+// While Show 3D is on, the robot in it is the REAL robot: its joints read
+// from the robot (the builder's IK worker, /scene-builder/api/robot_live)
+// and posed in the builder ~4× a second. Off, or another tab: no polling.
+let liveTimer = null, liveSeen = null;
+function liveMsg(kind, text) {          // kind: "ok" | "warn" | "off" (the shared .pill)
+  const el = $("#calLive");
+  el.hidden = false;
+  el.className = `pill ${kind}`;
+  el.innerHTML = `<span class="dot"></span><span>${esc(text)}</span>`;
+}
+async function liveTick() {
+  clearTimeout(liveTimer);
+  if (tab !== "calibration" || !$("#dvMain").dataset.cv) {
+    $("#calLive").hidden = true; liveSeen = null;
+    builderWin()?.__sbOverlay?.("cal", null);          // the probe and block belong to the calibration's view only
+    builderWin()?.__sbHide?.("cal", null);             // and so do its take-offs
+    return;
+  }
+  const w = builderWin();
+  if (w?.__setSolidPosesWorld && w.__projectBundle && w.__importBusy === false) {
+    try {
+      // A simulated calibration run open: its robot, not the (idle) real one.
+      const run = await api("/calibration/run?after=999999999").catch(() => null);
+      const simJ = run?.alive && run.sim && run.status?.joints;
+      // the step's probe on the changer, its block on the point (calibration.html __calNow)
+      const now = $("#calFrame").contentWindow?.__calNow?.() || {};
+      const r = await fetch("/scene-builder/api/robot_live", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ joints: simJ || undefined, probe: now.probe || undefined, jig: now.jig || undefined }),
+      }).then(x => x.json());
+      if (r.ok) {
+        w.__setSolidPosesWorld(r.core, r.solids);
+        for (const [name, solids] of Object.entries(r.riders || {})) w.__setSolidPosesWorld(name, solids);   // the camera on the arm moves with it
+        w.__sbOverlay?.("cal", r.overlay || null);
+        w.__sbHide?.("cal", now.clear || null);          // the run's stations as calibrated: tools, racks, tubes off
+        w.__sbJointsChip?.(r.joints);
+        w.__markDirty?.();
+        const src = simJ ? "sim" : "real";
+        if (liveSeen !== src) liveMsg(simJ ? "sim" : "ok", simJ ? "Live: the simulated calibration run" : "Live: the real robot");
+        liveSeen = src;
+      } else {
+        liveMsg("warn", `Not live: ${r.error || "no answer"}`);
+        liveSeen = false;
+      }
+    } catch (e) {
+      liveMsg("warn", `Not live: ${e.message}`); liveSeen = false;
+    }
+  } else if (liveSeen === null) {
+    liveMsg("off", "Loading the 3D view…");
+  }
+  liveTimer = setTimeout(liveTick, liveSeen === false ? 2000 : 250);
+}
+
+// The calibration page wrote the scene (the robot's simulation switch):
+// the builder never writes that key, so its copy is still current.
+window.__dvSceneWritten = (sig) => { if (sig) baseSig = sig; loadInfo(); };
 
 // The calibration page's bench map: the builder's straight-down renders
 // over the box it asks for — the bench (robot hidden) and the bare plates.
@@ -727,6 +799,8 @@ window.__dvTopShot = async (b) => {
     const w = builderWin();
     if (w?.__sbTopShot && w.__projectBundle && w.__importBusy === false && await meshesSettled(w, 60000, 7)) {
       return { prod: w.__sbTopShot(b.x0, b.y0, b.x1, b.y1, "prod"), cal: w.__sbTopShot(b.x0, b.y0, b.x1, b.y1, "cal"),
+               // the bench as calibrated: every station's take-offs off (a rack's tool, a hotel's rack and tubes)
+               clear: w.__sbTopShot(b.x0, b.y0, b.x1, b.y1, "prod", b.clear || []),
                meshes: w.__sbMeshCount() };
     }
     await new Promise(r => setTimeout(r, 1500));

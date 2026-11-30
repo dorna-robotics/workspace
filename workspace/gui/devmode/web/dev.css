@@ -42,11 +42,20 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 #wfFrame { height: 100%; }
 .dv-view { position: relative; display: flex; }
 .dv-pane { grid-column: 1; grid-row: 1 / -1; display: flex; flex-direction: column; }
+/* Calibration ▸ Show 3D: split — the page on the left, the 3D view on the right
+   (stacked, page over view, on a narrow screen) */
+.dv-main[data-tab="calibration"][data-cv] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.dv-main[data-tab="calibration"][data-cv] .dv-view { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--border2); }
+@media (max-width: 860px) {
+  .dv-main[data-tab="calibration"][data-cv] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 320px; }
+  .dv-main[data-tab="calibration"][data-cv] [data-pane="calibration"] { grid-row: 1; }
+  .dv-main[data-tab="calibration"][data-cv] .dv-view { grid-column: 1; grid-row: 2; border-left: 0; border-top: 1px solid var(--border2); }
+}
 .dv-main:not([data-tab="scene"]) #sbBar,
 .dv-main:not([data-tab="workflow"]) #wfBar, .dv-main:not([data-tab="workflow"]) #wfFrame,
 .dv-main[data-tab="workflow"][data-wv] #wfFrame,
 .dv-main[data-tab="workflow"]:not([data-wv]) .dv-view,
-.dv-main[data-tab="hmi"] .dv-view, .dv-main[data-tab="calibration"] .dv-view,
+.dv-main[data-tab="hmi"] .dv-view, .dv-main[data-tab="calibration"]:not([data-cv]) .dv-view,
 .dv-main:not([data-tab="hmi"]) [data-pane="hmi"],
 .dv-main:not([data-tab="calibration"]) [data-pane="calibration"] { display: none; }
 .dv-main:not([data-tab="workflow"]) .dv-flow, .dv-main:not([data-wv="flow"]) .dv-flow { display: none; }

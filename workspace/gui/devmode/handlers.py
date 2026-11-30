@@ -17,7 +17,10 @@ offline mode runs existing projects and nothing else).
     POST /dev/api/projects/<n>/camera/<c>/roi          {detection, corners, inv, crop, size} → roi written into vision/<detection>.yaml
     GET  /dev/api/projects/<n>/calibration/plan        the calibration plan (gui/calibration/plan.py)
     GET  /dev/api/projects/<n>/calibration/rail        is the rail homed — the robot's homed output (gui/calibration/rail.py)
-    POST /dev/api/projects/<n>/calibration/rail        home the rail now (Core.home_rail); refused while the project is launched
+    POST /dev/api/projects/<n>/calibration/rail        home the rail now (Core.home_rail); refused while the project is launched; a home that fails or times out halts the robot
+    GET  /dev/api/projects/<n>/calibration/run?after=  the calibration runner: alive, its step, live status, its log after <seq>
+    POST /dev/api/projects/<n>/calibration/run         {op: open | home | mount | unmount | point | lift | kill | close} (gui/calibration/run.py)
+    POST /dev/api/projects/<n>/calibration/tool        {op: attach | release} → the tool changer locked / unlocked (rail.py)
     GET  /dev/api/projects/<n>/workflow                the workflow: steps (actions), stations (recipes), charts (flow/)
     GET  /dev/api/projects/<n>/flowchart?name=         one chart (flow/<name>.json) and its checks
     POST /dev/api/projects/<n>/flowchart               {name, doc} → checked; saved only when it checks out
@@ -50,6 +53,7 @@ GUI_DIR = os.path.dirname(DEV_DIR)
 WS_ROOT = os.path.dirname(GUI_DIR)
 PLAN_PY = os.path.join(GUI_DIR, "calibration", "plan.py")
 RAIL_PY = os.path.join(GUI_DIR, "calibration", "rail.py")
+RUN_PY = os.path.join(GUI_DIR, "calibration", "run.py")
 
 LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -720,6 +724,7 @@ async def _rail(main, cmd, timeout):
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
         proc.kill()
+        await proc.wait()
         return {"ok": False, "error": f"no answer in {timeout} s"}
     try:
         return json.loads(out.decode().strip().splitlines()[-1])
@@ -747,10 +752,159 @@ class CalibrationRailHandler(_Base):
             return self.fail(409, "The project is launched — home the rail from its operator controls, or stop it first.")
         if _rail_lock.locked():
             return self.fail(409, "The rail is already homing.")
+        if _run_alive():
+            return self.fail(409, "A calibration is running — its own Home the rail step homes it.")
         async with _rail_lock:
             res = await _rail(ws.path_to_file, "home", 240)
+            if not res.get("ok"):
+                # The controller finishes a move it was given even after the
+                # homing that sent it is gone: stop it, put the rail's PID back.
+                h = await _rail(ws.path_to_file, "halt", 20)
         if not res.get("ok"):
-            return self.fail(500, res.get("error") or "homing failed")
+            why = res.get("error") or "homing failed"
+            if not h.get("ok"):
+                why += f". Halting the robot failed too ({h.get('error') or 'no answer'}): stop it at the robot"
+            elif not h.get("pid_restored"):
+                why += (f". The robot was halted, in alarm {h.get('alarm')}: clear the alarm, then home again"
+                        if h.get("alarm") else ". The robot was halted, but the rail's PID didn't go back: home again")
+            else:
+                why += ". The robot was halted and the rail's PID put back"
+            return self.fail(500, why)
+        self.finish(res)
+
+
+class CalibrationToolHandler(_Base):
+    """POST {op: attach | release} → the tool changer locked / unlocked on
+    the real robot (gui/calibration/rail.py), for a probe mounted by hand."""
+
+    async def post(self, name):
+        p = self.project(name)
+        if not p:
+            return
+        ws, _d = p
+        op = self.body().get("op")
+        if op not in ("attach", "release"):
+            return self.fail(400, "{op: attach | release}")
+        if _rail_lock.locked():
+            return self.fail(409, "The rail is homing — wait for it to finish.")
+        res = await _rail(ws.path_to_file, op, 20)
+        if not res.get("ok"):
+            return self.fail(409 if "simulated" in str(res.get("error")) else 500, res.get("error") or f"{op} failed")
+        self.finish(res)
+
+
+# ── The calibration runner (gui/calibration/run.py) ─────────────────
+# One per server: the page's steps go to it one at a time; its stderr is
+# the page's log and its live status (@@S lines). Kill ends it at once —
+# it never waits behind a step — and halts the robot of a real run.
+import collections as _collections
+import threading as _threading
+
+_run = {"proc": None, "project": None, "sim": None, "op": None, "status": None,
+        "lines": _collections.deque(maxlen=400), "seq": 0}
+_run_step = asyncio.Lock()
+
+
+def _run_alive():
+    return _run["proc"] is not None and _run["proc"].poll() is None
+
+
+def _run_read(proc):
+    for line in proc.stderr:
+        line = line.rstrip("\n")
+        if line.startswith("@@S "):
+            try:
+                _run["status"] = json.loads(line[4:])
+            except ValueError:
+                pass
+        elif line.strip():
+            _run["seq"] += 1
+            _run["lines"].append((_run["seq"], line))
+
+
+def _run_end():
+    proc, _run["proc"], _run["op"] = _run["proc"], None, None
+    if proc is not None and proc.poll() is None:
+        proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _run_ask(q):
+    """One request to the runner, one answer (blocking: off the loop)."""
+    proc = _run["proc"]
+    try:
+        proc.stdin.write(json.dumps(q) + "\n")
+        proc.stdin.flush()
+        line = proc.stdout.readline()
+    except (BrokenPipeError, OSError, ValueError):
+        line = ""
+    return json.loads(line) if line else {"ok": False, "error": "the calibration runner stopped"}
+
+
+class CalibrationRunHandler(_Base):
+    """GET  ?after=<seq> → {alive, op, sim, status, lines}: the log after <seq>.
+    POST {op: open, clear} → a new runner, its bench up; {op: home | mount |
+    unmount | point | lift, …} → one step; {op: kill} → the runner ended and
+    a real robot halted; {op: close} → the runner ended."""
+
+    async def get(self, name):
+        if not self.project(name):
+            return
+        after = int(self.get_argument("after", "0") or 0)
+        mine = _run["project"] == name
+        self.finish({"ok": True, "alive": mine and _run_alive(), "op": _run["op"] if mine else None,
+                     "sim": _run["sim"] if mine else None, "status": _run["status"] if mine and _run_alive() else None,
+                     "lines": [[s, t] for s, t in list(_run["lines"]) if mine and s > after]})
+
+    async def post(self, name):
+        p = self.project(name)
+        if not p:
+            return
+        ws, _d = p
+        q = self.body()
+        op = q.get("op")
+        loop = tornado.ioloop.IOLoop.current()
+        if op in ("kill", "close"):
+            real = op == "kill" and _run["project"] == name and _run["sim"] is False
+            await loop.run_in_executor(None, _run_end)
+            if not real:
+                return self.finish({"ok": True, "halted": False})
+            h = await _rail(ws.path_to_file, "halt", 20)
+            if not h.get("ok"):
+                return self.fail(500, f"The runner was stopped, but halting the robot failed ({h.get('error') or 'no answer'}): stop it at the robot")
+            return self.finish({"ok": True, "halted": True, "alarm": h.get("alarm") or 0})
+        if op == "open":
+            if self.orch.is_launched(name):
+                return self.fail(409, "The project is launched — stop it first: a calibration drives the robot itself.")
+            if _rail_lock.locked():
+                return self.fail(409, "The rail is homing — wait for it to finish.")
+            if _run_step.locked():
+                return self.fail(409, "A calibration step is still running.")
+            await loop.run_in_executor(None, _run_end)
+            env = dict(os.environ, PYTHONPATH=WS_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
+            proc = subprocess.Popen([sys.executable, RUN_PY, ws.path_to_file], cwd=os.path.dirname(ws.path_to_file),
+                                    env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, bufsize=1)
+            _run.update(proc=proc, project=name, sim=None, status=None)
+            _run["lines"].clear()
+            _threading.Thread(target=_run_read, args=(proc,), daemon=True).start()
+        elif _run["project"] != name or not _run_alive():
+            return self.fail(409, "The calibration isn't open — start it again.")
+        if op not in ("open", "home", "mount", "unmount", "point", "lift"):
+            return self.fail(400, f"unknown op {op!r}")
+        if _run_step.locked():
+            return self.fail(409, "A calibration step is still running.")
+        async with _run_step:
+            _run["op"] = op
+            try:
+                res = await loop.run_in_executor(None, _run_ask, q)
+            finally:
+                _run["op"] = None
+        if op == "open" and res.get("ok"):
+            _run["sim"] = bool(res.get("sim"))
         self.finish(res)
 
 
@@ -772,6 +926,8 @@ def routes(orch):
         (P + r"/camera/([^/]+)/roi", CameraRoiHandler, o),
         (P + r"/calibration/plan", CalibrationPlanHandler, o),
         (P + r"/calibration/rail", CalibrationRailHandler, o),
+        (P + r"/calibration/run", CalibrationRunHandler, o),
+        (P + r"/calibration/tool", CalibrationToolHandler, o),
         (P + r"/workflow", WorkflowHandler, o),
         (P + r"/flowchart", FlowchartHandler, o),
         (P + r"/part", PartHandler, o),

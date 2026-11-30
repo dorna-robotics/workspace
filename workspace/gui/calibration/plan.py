@@ -108,6 +108,35 @@ def _held(ws, name, foot):
     return out
 
 
+BLOCK = dict(L=50.0, W=25.0, H=12.0, pocket_x=12.5, pocket_r=10.0, hole_r=2.0)   # static/CAD/calibration_block.glb
+SIMPLE_SHIFT = -12.5    # simple mode: the block sits on one big pocket (+12.5 on the anchor's x) — as ik_worker draws it
+
+
+def _jig(sol, anchor, mode):
+    """The calibration block on a point, from above, in world mm: its
+    outline, its two big pockets and small middle hole, which of them the
+    probe works (precise: the pockets and the hole — the block on its middle
+    hole; simple: the one pocket it is mounted on), and whether it faces up."""
+    T = np.asarray(xyzabc_to_T(list(sol.pose(anchor=anchor, offset=[SIMPLE_SHIFT if mode == "simple" else 0.0, 0, 0, 0, 0, 0]))[:6]), dtype=float)
+    w = lambda x, y, z: (T @ np.array([x, y, z, 1.0]))[:3]
+    L, W, H = BLOCK["L"], BLOCK["W"], BLOCK["H"]
+    corners = [w(sx * L / 2, sy * W / 2, z)[:2] for sx in (-1, 1) for sy in (-1, 1) for z in (0, H)]
+    hull = []                                          # convex hull from above (monotone chain)
+    for half in (sorted(map(tuple, corners)), sorted(map(tuple, corners), reverse=True)):
+        part = []
+        for p in half:
+            while len(part) >= 2 and ((part[-1][0] - part[-2][0]) * (p[1] - part[-2][1]) - (part[-1][1] - part[-2][1]) * (p[0] - part[-2][0])) <= 0:
+                part.pop()
+            part.append(p)
+        hull += part[:-1]
+    r1 = lambda v: [round(float(c), 1) for c in v]
+    return dict(outline=[r1(p) for p in hull],
+                pockets=[r1(w(x, 0, H)[:2]) for x in (BLOCK["pocket_x"], -BLOCK["pocket_x"])],
+                hole=r1(w(0, 0, H)[:2]), pocket_r=BLOCK["pocket_r"], hole_r=BLOCK["hole_r"],
+                probed=["pocket0", "pocket1", "hole"] if mode == "precise" else ["pocket0"],
+                up=bool(T[2, 2] > 0.7))
+
+
 def _nice(ctype):
     return (ctype or "").replace("_", " ")
 
@@ -255,9 +284,10 @@ def build(main_py, port=5997):
         for a in probe + side:
             p = world_xyz[a]
             pl, hole = (None, None) if a in side else over(p)   # a plate hole, or the station itself (a device top, a shelf)
+            pmode = "precise" if a in side else mode
             points.append(dict(clb=a, plate=pl or under(p[:2]), hole=hole, xyz=[round(v, 1) for v in p[:3]],
                                height=round(p[2] - plates[pl]["top"], 1) if pl else None,
-                               mode="precise" if a in side else mode,
+                               mode=pmode, jig=_jig(clb[a], a, pmode),
                                probe=PROBE["sideways"] if a in side else (simple if mode == "simple" else PROBE[mode])))
         on = [k for k in _tree(ws, comp.name)            # real things only: a collision_box is a keep-out
               if getattr(ws.components[k], "type", None) != "collision_box"]
