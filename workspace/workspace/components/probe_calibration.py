@@ -311,6 +311,8 @@ class ProbeCalibration:
         J = [float(v) for v in J]
         J[5] = live + ((J[5] - live + 180.0) % 360.0 - 180.0)
         return J
+
+    def _jmove_to(self, world_xyz, clb_anchor, vel=None):
         """IK + jmove to a world XYZ via the runtime (pause/stop aware)."""
         if vel is None:
             vel = self.VEL_APPROACH
