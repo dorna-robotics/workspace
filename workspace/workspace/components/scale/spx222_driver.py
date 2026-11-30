@@ -150,8 +150,11 @@ class SPX222:
         return ""
 
     def check_connection(self) -> bool:
-        """True only if the balance actually answered — socket up AND talking."""
-        return bool(self.info())
+        """True only if the balance actually answered — socket up AND talking.
+        Asks for a weight (SI), not the identity (I2): an SPX222 behind
+        the Ohaus Ethernet kit locks up — display and buttons included —
+        partway through an I2 reply, while SI answers every time."""
+        return self.weigh().connected
 
     # ==================================================
     # Weighing
