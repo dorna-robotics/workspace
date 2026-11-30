@@ -55,8 +55,8 @@ class ProbeCalibration:
     GROSS_PADDING          = 50.0   # mm above the part's top for the gross staging approach
     POCKET_ENTRY_CLEARANCE = 10.0   # mm above pocket opening for initial floor find
     WALL_PROBE_DEPTH       = 4.0    # mm above the (ball-centre) floor find for
-                                    # wall probes -> ball centre 2 mm below the
-                                    # 6 mm rim (1 mm floor-find + 3 - 6 = -2)
+                                    # wall probes -> ball centre 1 mm below the
+                                    # 6 mm rim (1 mm floor-find + 4 - 6 = -1)
     NUM_FLOOR_PROBES       = 6      # floor touches around fitted XY centre
     BOTTOM_PROBE_RADIUS    = 7.5    # mm from pocket centre for floor probes
 
@@ -85,7 +85,8 @@ class ProbeCalibration:
     # compensated on the floor result along the fitted normal. Wall touches need
     # NO compensation: their radial offset cancels in the pocket centre, and the
     # tilt/abc is unaffected (the ball-centre plane is parallel to the surface).
-    # Must match the ball on the mounted probe (probe_vertical_70 tcp = tip - r).
+    # Must match the ball on the mounted probe (probe_vertical: tcp = ball
+    # centre at 28.0, tip = 29.0, measured on the bench).
     BALL_RADIUS = 1.0
 
     # ── simple mode (probe_rod, single large pocket) ───────────────────
@@ -344,6 +345,17 @@ class ProbeCalibration:
         tool_solid = tool.assembly[next(iter(tool.assembly))]
         return list(tool_solid.pose(anchor=self.TOOL_ANCHOR, offset=[0, 0, 0, 0, 0, 0]))
 
+    def _tcp_at(self, joints):
+        """Tool TOOL_ANCHOR world pose at `joints` (FK through the scene
+        tree), then the tree goes back to the live robot."""
+        tool = self._tool()
+        tool_solid = tool.assembly[next(iter(tool.assembly))]
+        self.core.set_tree_joints(joints)
+        pose = list(tool_solid.pose(anchor=self.TOOL_ANCHOR, offset=[0, 0, 0, 0, 0, 0]))
+        self.core._last_joints = None
+        self.core.update_pose()
+        return pose
+
     # ── probe ──────────────────────────────────────────────────────────
     def _probe_step(self, direction_unit, distance, vel, clb_anchor,
                     expected_trigger=None, step_label="", timeout=None):
@@ -402,8 +414,10 @@ class ProbeCalibration:
         if trigger is None:
             print("    probe did not trigger within timeout")
             return None
-        time.sleep(0.1)   # settle before reading the trigger pose back
-        return np.array(self._tcp_world()[:3], dtype=float)
+        # The contact point is the joints the controller latched when the
+        # input fired — never the pose read back after the halt, which
+        # includes the travel until the halt landed.
+        return np.array(self._tcp_at(trigger)[:3], dtype=float)
 
     def _probe_two_step(self, direction_unit, clb_anchor, expected_trigger=None):
         """step 1 (coarse) → back off → step 2 (fine). Step 2 is recorded.
@@ -448,18 +462,6 @@ class ProbeCalibration:
         return a, b, c, n_world / np.linalg.norm(n_world)
 
     @staticmethod
-    def _slerp_abc(abc1, abc2, t=0.5):
-        """Blend two ABC orientations on the unit quaternion (shortest arc)."""
-        q1 = dorna_pose.rmat_to_quat(dorna_pose.abc_to_rmat(abc1))
-        q2 = dorna_pose.rmat_to_quat(dorna_pose.abc_to_rmat(abc2))
-        if (q1[0] * q2[0] + q1[1] * q2[1] + q1[2] * q2[2] + q1[3] * q2[3]) < 0:
-            q2 = [-q2[0], -q2[1], -q2[2], -q2[3]]
-        q = dorna_pose.quat_slerp(q1, q2, t)
-        n = (q[0] ** 2 + q[1] ** 2 + q[2] ** 2 + q[3] ** 2) ** 0.5
-        q = [v / n for v in q]
-        return list(dorna_pose.rmat_to_abc(dorna_pose.quat_to_rmat(q)))
-
-    @staticmethod
     def _abc_from_normal(plane_n, nominal_x):
         """Measured orientation from the floor normal (Z) and the anchor's
         nominal in-plane X. Captures the tilt; yaw stays at nominal."""
@@ -473,11 +475,12 @@ class ProbeCalibration:
         R = np.column_stack([MX, MY, MZ])
         return [float(a) for a in dorna_pose.rmat_to_abc(R)]
 
-    # ── per-pocket measurement (XY walls + A/B/Z floor plane) ──────────
+    # ── per-pocket measurement (XY walls + floor touches) ──────────────
     def _calibrate_pocket(self, clb_anchor, pocket):
         """Probe one side pocket: 4-pair wall touches → XY centre; 6-point
-        floor pattern → Z + tilt. Returns the measured world floor point,
-        Z and ABC. In-memory only; nothing is written to core.json here."""
+        floor pattern → raw ball-centre floor touches. Returns the centre and
+        the touches; calibrate_clb_anchor fits ONE plane through both side
+        pockets' touches for Z + tilt. In-memory only."""
         center_w, place_w, entry_dir, wall_1, wall_2 = self._frames(clb_anchor, pocket)
         place_xyz   = np.array(place_w[:3])
         approach_pt = place_xyz - self.approach_clearance * entry_dir
@@ -536,38 +539,14 @@ class ProbeCalibration:
             assert fp is not None, f"floor[{i}] probe failed"
             floor_touches.append(fp)
 
-        a_c, b_c, c_c, plane_n = self._fit_plane(
-            floor_touches, frame=(place_xyz, wall_1, wall_2, -entry_dir),
-        )
-        # Evaluate the fitted floor at combined_xy's in-plane coords, then
-        # rebuild a world 3D point (works for any pocket orientation).
-        rel   = np.asarray(combined_xy)[:3] - np.asarray(place_xyz)
-        lx_at = float(rel @ wall_1)
-        ly_at = float(rel @ wall_2)
-        lz_at = a_c * lx_at + b_c * ly_at + c_c
-        world_floor_pt = (np.asarray(place_xyz)
-                          + lx_at * np.asarray(wall_1)
-                          + ly_at * np.asarray(wall_2)
-                          + lz_at * (-np.asarray(entry_dir)))
-
-        # tcp is the tip-ball CENTRE, so a straight-down floor touch sits one
-        # ball radius above the real surface, along the floor normal. Shift the
-        # fitted floor point back onto the surface. Done along plane_n (not
-        # entry_dir) so it stays correct when the floor is tilted; the abc/tilt
-        # itself is unchanged — the ball-centre plane is parallel to the floor.
-        world_floor_pt = world_floor_pt - self.BALL_RADIUS * np.asarray(plane_n)
-
         self._jmove_to(approach_pt, clb_anchor, vel=self.VEL_FAST)
 
-        measured_xyz = [float(v) for v in world_floor_pt]
-        abc = self._abc_from_normal(plane_n, wall_1)
-        print(f"     measured floor: {[round(v, 4) for v in measured_xyz]}")
+        centre = [float(v) for v in combined_xy]
+        print(f"     wall centre: {[round(v, 4) for v in centre]}")
         return dict(
             pocket=pocket,
-            measured_xyz=measured_xyz,
-            measured_z=measured_xyz[2],
-            abc=abc,
-            plane_normal=[float(n) for n in plane_n],
+            centre=centre,
+            floor_touches=[[float(v) for v in fp] for fp in floor_touches],
         )
 
     @staticmethod
@@ -707,10 +686,30 @@ class ProbeCalibration:
         p1 = self._calibrate_pocket(clb_anchor, "place1")
         p2 = self._calibrate_pocket(clb_anchor, "place2")
 
-        rough_xy  = (np.array(p1["measured_xyz"][:2]) + np.array(p2["measured_xyz"][:2])) / 2.0
-        rough_z   = float(np.mean([p1["measured_z"], p2["measured_z"]]))
-        rough_abc = self._slerp_abc(p1["abc"], p2["abc"])
-        rough_place3 = [float(rough_xy[0]), float(rough_xy[1]), rough_z, *rough_abc]
+        # Z + tilt from ONE plane through both pockets' 12 floor touches: the
+        # pockets sit 25 mm apart, so along wall_1 the fit spans ~40 mm
+        # instead of each pocket's 15 mm circle. Both floors are milled at
+        # the same height (POCKET_OFFSETS z), so they are one plane.
+        _, place3_w, entry_dir, wall_1, wall_2 = self._frames(clb_anchor, "place3")
+        origin = np.array(place3_w[:3])
+        a_c, b_c, c_c, plane_n = self._fit_plane(
+            p1["floor_touches"] + p2["floor_touches"],
+            frame=(origin, wall_1, wall_2, -entry_dir),
+        )
+        # Evaluate the fitted (ball-centre) plane midway between the two
+        # pocket centres, then step one ball radius down the normal onto the
+        # floor surface — the ball-centre plane is parallel to the floor, so
+        # the tilt is unaffected.
+        rel = (np.array(p1["centre"]) + np.array(p2["centre"])) / 2.0 - origin
+        lx, ly = float(rel @ wall_1), float(rel @ wall_2)
+        floor_pt = (origin + lx * wall_1 + ly * wall_2
+                    + (a_c * lx + b_c * ly + c_c) * (-entry_dir)
+                    - self.BALL_RADIUS * plane_n)
+        rough_z   = float(floor_pt[2])
+        rough_abc = self._abc_from_normal(plane_n, wall_1)
+        rough_place3 = [float(floor_pt[0]), float(floor_pt[1]), rough_z, *rough_abc]
+        print(f"     floor (12-touch plane): {[round(float(v), 4) for v in floor_pt]}  "
+              f"abc {[round(a, 4) for a in rough_abc]}")
 
         # centre pocket → precise XY. place3 only: tilt the rod to the measured
         # pocket axis (abc-corrected probing) so it enters square to the tilted

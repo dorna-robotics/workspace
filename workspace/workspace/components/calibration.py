@@ -201,10 +201,23 @@ class Calibration:
 
     def interpolate(self, raw_values, threshold=1e-3, power=2.0, dict_name="default", calibrate_abc=False):
         """
-        Inverse-distance interpolation in XYZ, plus quaternion/SLERP for orientation.
+        Correct a world pose from the calibration points under ``dict_name``.
 
-        Also applies per-recipe delta_xyz at the end:
-            out_xyz += [dx,dy,dz]
+        Each point i is a measured rigid motion of the component: it was
+        at ``raw_i`` and the probe found it at ``corr_i``, i.e. turned by
+        dR_i = R_corr_i * R_raw_i^T and moved. Point i predicts where the
+        query really is:
+
+          calibrate_abc=True   p_i = corr_i + dR_i * (q - raw_i)
+                               (the query turns WITH the component about
+                               the calibrated anchor — position and
+                               orientation get the same rotation)
+          calibrate_abc=False  p_i = q + (corr_i - raw_i)
+                               (shift only; orientation untouched)
+
+        The predictions are blended by inverse distance in XYZ (one-hot
+        when the query sits on a point), the orientation by the same
+        weights on dR_i, then the per-recipe delta_xyz is added.
         """
         dict_name = str(dict_name)
 
@@ -220,55 +233,41 @@ class Calibration:
         raw_mat = np.array([p["raw"] for p in self.calibration_data[dict_name]], dtype=float)
         corr_mat = np.array([p["corrected"] for p in self.calibration_data[dict_name]], dtype=float)
 
-        # distances in XYZ
+        # weights: inverse distance in XYZ, one-hot on an exact hit
         q_xyz = raw_in[:3]
         d = np.linalg.norm(raw_mat[:, :3] - q_xyz[None, :], axis=1)
-
         i_min = int(np.argmin(d))
         if d[i_min] < threshold:
-            out = corr_mat[i_min].copy()
-            out[:3] = out[:3] + delta_xyz
-            return [float(x) for x in out]
+            w = np.zeros(len(d))
+            w[i_min] = 1.0
+        else:
+            w = 1.0 / np.power(d, power)
+            w_sum = float(w.sum())
+            if w_sum <= 0.0 or not np.isfinite(w_sum):
+                return [float(x) for x in raw_in]
+            w = w / w_sum
 
-        w = 1.0 / np.power(d, power)
-        w_sum = float(w.sum())
-        if w_sum <= 0.0 or not np.isfinite(w_sum):
-            return [float(x) for x in raw_in]
+        if not calibrate_abc:
+            out_xyz = q_xyz + (w[:, None] * (corr_mat[:, :3] - raw_mat[:, :3])).sum(axis=0) + delta_xyz
+            return [float(x) for x in out_xyz] + [float(x) for x in raw_in[3:6]]
 
-        w = w / w_sum
-
-        # --- position: apply weighted correction in xyz ---
-        err_xyz = corr_mat[:, :3] - raw_mat[:, :3]
-        interp_err_xyz = (w[:, None] * err_xyz).sum(axis=0)
-        out_xyz = q_xyz + interp_err_xyz
-
-        # apply per-recipe delta in XYZ (mechanical / gravity correction)
-        out_xyz = out_xyz + delta_xyz
-
-        # --- orientation: blend delta quaternions with SLERP ---
-        q_query = self._abc_to_quat(raw_in[3:6].tolist())
-        q_query = self._quat_normalize(q_query)
-
-        deltas = []
+        # per-point rigid motion: rotation delta (world frame) + its prediction
+        deltas, preds = [], []
         for i in range(raw_mat.shape[0]):
-            q_raw_i = self._abc_to_quat(raw_mat[i, 3:6].tolist())
-            q_corr_i = self._abc_to_quat(corr_mat[i, 3:6].tolist())
-            q_raw_i = self._quat_normalize(q_raw_i)
-            q_corr_i = self._quat_normalize(q_corr_i)
-
+            q_raw_i = self._quat_normalize(self._abc_to_quat(raw_mat[i, 3:6].tolist()))
+            q_corr_i = self._quat_normalize(self._abc_to_quat(corr_mat[i, 3:6].tolist()))
             # dq = q_corr * inv(q_raw) ; for unit quat, inv = conj
-            dq = pose.quat_mul(q_corr_i, self._quat_conj(q_raw_i))
-            dq = self._quat_normalize(dq)
+            dq = self._quat_normalize(pose.quat_mul(q_corr_i, self._quat_conj(q_raw_i)))
             deltas.append(dq)
+            dR = np.array(pose.quat_to_rmat(dq), dtype=float)
+            preds.append(corr_mat[i, :3] + dR @ (q_xyz - raw_mat[i, :3]))
 
+        out_xyz = (w[:, None] * np.array(preds)).sum(axis=0) + delta_xyz
+
+        q_query = self._quat_normalize(self._abc_to_quat(raw_in[3:6].tolist()))
         dq_blend = self._blend_quats_weighted(deltas, w.tolist())
-        q_out = pose.quat_mul(dq_blend, q_query)
-        q_out = self._quat_normalize(q_out)
-
+        q_out = self._quat_normalize(pose.quat_mul(dq_blend, q_query))
         out_abc = self._quat_to_abc(q_out)
 
-        out = np.array([out_xyz[0], out_xyz[1], out_xyz[2], out_abc[0], out_abc[1], out_abc[2]], dtype=float)
-
-        if calibrate_abc:
-            return [float(x) for x in out]
-        return [float(x) for x in out[0:3]] + raw_values[3:6]
+        return [float(out_xyz[0]), float(out_xyz[1]), float(out_xyz[2]),
+                float(out_abc[0]), float(out_abc[1]), float(out_abc[2])]

@@ -598,6 +598,16 @@ class Core:
             # Joints unchanged -> no geometry change -> don't touch scene
             return
 
+        self.set_tree_joints(joints)
+
+    def set_tree_joints(self, joints):
+        """Pose the kinematic tree at ``joints`` (j0..j5 + rail axis) —
+        forward kinematics on the scene itself. ``update_pose`` calls it
+        with the live joints; the probe calibration calls it with the
+        joints the controller latched at a probe trigger, then
+        ``update_pose`` puts the tree back on the live robot."""
+        joints = list(joints)
+
         # Update cached joints
         self._last_joints = joints
 
@@ -605,7 +615,6 @@ class Core:
         if hasattr(self.workspace, "_scene_dirty"):
             self.workspace._scene_dirty = True
 
-        # --- Apply new joint values to kinematic chain as before ---
         if self.has_rail:
             self.rail_carriage.attach_to(
                 parent=self.rail_base,

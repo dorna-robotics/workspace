@@ -20,7 +20,10 @@ class ProbeVertical(Probe):
     TCP_YAWS = [0, 45, 90, 135, 180, -45, -90, -135]
 
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-15, 0, 28.5, 180, 0, 0], "tip": [-15, 0, 28.5, 180, 0, 0]}},
+        # tcp = centre of the 1 mm-radius tip ball (measured 28.0 on the
+        # bench), tip = its bottom; ProbeCalibration.BALL_RADIUS takes the
+        # contact from the centre to the surface along the surface normal.
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-15, 0, 28.0, 180, 0, 0], "tip": [-15, 0, 29.0, 180, 0, 0]}},
         collision_box=
             {"body": [
                 {"pose": [0, 0.0, (28.5/2), 0.0, 0.0, 0.0], "scale": [43, 43, 28.5], "padding_enabled": True},  # [xyzabc] , [lx,ly,lz]
