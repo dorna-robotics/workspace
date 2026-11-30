@@ -178,6 +178,45 @@ def _fmt(value):
     return json.dumps(value)
 
 
+class _BenchRef(Exception):
+    """The key's value is ``{{ bench.<name> }}``: it lives in bench.j2."""
+    def __init__(self, name):
+        super().__init__(name)
+        self.name = name
+
+
+BENCH_REF = re.compile(r"""^["']?\{\{\s*bench\.(\w+)\s*\}\}["']?\s*(#.*)?$""")
+
+
+def _jinja_literal(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    raise SceneEditError(f"{value!r} can't go in bench.j2")
+
+
+def _bench_set(files, scene_file, name, value, dotted):
+    """The new text of the bench.j2 beside ``scene_file`` with ``name`` set
+    to ``value`` — this unit's value (project-guide §2), written where it
+    lives instead of over the template. A name more than one setting reads
+    (``sim``: every device) is refused: flipping one would flip them all."""
+    bp = scene_file.parent / "bench.j2"
+    if not bp.is_file():
+        raise SceneEditError(f"`{dotted}` comes from bench.{name}, and there is no scene/bench.j2 — copy bench.example.j2 to it")
+    uses = sum(len(re.findall(r"\bbench\." + re.escape(name) + r"\b", f.read_text(errors="ignore"))) for f in files)
+    if uses > 1:
+        raise SceneEditError(f"`{dotted}` comes from scene/bench.j2's `{name}`, which {uses} settings share — "
+                             f"change `{name}` in scene/bench.j2")
+    text = bp.read_text()
+    set_re = re.compile(r"(\{%-?\s*set\s+" + re.escape(name) + r"\s*=\s*)(.+?)(\s*-?%\})", re.M)
+    if len(set_re.findall(text)) != 1:
+        raise SceneEditError(f"scene/bench.j2 doesn't set `{name}` once — edit it by hand")
+    return bp, set_re.sub(lambda m: m.group(1) + _jinja_literal(value) + m.group(3), text)
+
+
 def _set_in(lines, lo, hi, ind, path, value):
     """Set ``path`` inside lines[lo:hi], whose keys sit at ``ind``.
     Returns the new line list."""
@@ -190,6 +229,8 @@ def _set_in(lines, lo, hi, ind, path, value):
         if not m:
             continue
         rest = m.group(1).strip()
+        if len(path) == 1 and BENCH_REF.match(rest):
+            raise _BenchRef(BENCH_REF.match(rest).group(1))
         if "{{" in rest or "{%" in rest:
             raise SceneEditError(f"`{key}` is set by a template expression ({rest}) — edit the scene file itself")
         if len(path) == 1:
@@ -292,7 +333,17 @@ def set_values(project_dir, component, values):
             s, e = find_block(lines, component)
             body = [ln for ln in lines[s + 1:e] if ln.strip() and not ln.lstrip().startswith("#")]
             ind = _indent(body[0]) if body else 2
-            lines = _set_in(lines, s + 1, e, ind, path, value)
+            try:
+                lines = _set_in(lines, s + 1, e, ind, path, value)
+            except _BenchRef as ref:                     # this unit's value: into bench.j2
+                bp, bench_text = _bench_set(files, p, ref.name, value, dotted)
+                originals.setdefault(bp, bp.read_text())
+                _write(bp, bench_text)
+                got = _get((render(p) or {}).get(component) or {}, path)
+                if got != value:
+                    raise SceneEditError(f"{dotted}: bench.j2's `{ref.name}` did not read back as {value!r} (got {got!r})")
+                touched.setdefault(str(bp), []).append(dotted)
+                continue
             new_text = "\n".join(lines)
             got = _get((render(p, new_text) or {}).get(component) or {}, path)
             if got != value:
