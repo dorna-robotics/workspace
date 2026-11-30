@@ -64,7 +64,8 @@ live robot). Never from a pose read after the halt.
 ## 4. Precise mode (tool racks)
 
 Jig on the clb anchor: two Ø20 pockets `place1`/`place2` at x = ±12.5,
-one Ø4 hole `place3` at the centre; floors at z = 5, rim at z = 11.
+one Ø4 hole `place3` at the centre; floors at z = 6, rim at z = 12
+(`POCKET_OFFSETS`; the small-hole descent assumes rim = floor + 6).
 
 | Touches | Give | Stored as |
 |---|---|---|
@@ -73,7 +74,7 @@ one Ø4 hole `place3` at the centre; floors at z = 5, rim at z = 11.
 | 8 wall touches in the small hole (axis + ±45°, LSQ circle) | precise centre | x, y |
 | — | — | c stays nominal (not measured) |
 
-The fused pose (small-hole x, y; plane z and tilt) is mapped 5 mm down the
+The fused pose (small-hole x, y; plane z and tilt) is mapped 6 mm down the
 measured axis to the anchor and stored. The small hole is probed with the
 rod tilted to the measured plane (`SMALL_POCKET_ABC_PROBE`).
 
@@ -153,5 +154,5 @@ unchanged (940 random targets on bna: zero difference).
 4. Wall-touch depth: on the big pockets the ball centre sits only 1 mm
    under the rim (`WALL_PROBE_DEPTH = 4`). Check the rim chamfer and the
    rod shank; go deeper if both allow.
-5. Simple mode in sim puts the pocket floor at the anchor (5 mm off). Sim
-   only.
+5. Simple mode in sim puts the pocket floor at the anchor instead of
+   `SIMPLE_POCKET_FLOOR_Z` (6 mm) above it. Sim only.

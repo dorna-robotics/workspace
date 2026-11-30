@@ -4,7 +4,7 @@ Runs the REAL ProbeCalibration.calibrate_clb_anchor (precise mode) against
 a virtual jig with a known pose error. Only the robot is faked: a move sets
 the tcp position, and each probe step returns where a 1 mm ball first
 touches the true jig (place1/place2 Ø20 at x=±12.5, place3 Ø4 at 0, floors
-at z=5, rim at z=11). The stored corrected pose must equal the true jig
+at z=6, rim at z=12). The stored corrected pose must equal the true jig
 pose. No hardware, no scene, a few seconds:
 
     python3 scripts/calibration_replay.py
@@ -21,7 +21,7 @@ T = lambda p: np.array(P.xyzabc_to_T(p)); X = lambda M: np.array(P.T_to_xyzabc(M
 
 NOM = [1172.5, 162.5, 161.0, 0, 0, 90]           # bna rack clb_0, nominal world
 BALL = 1.0
-POCKETS = [(12.5, 10.0), (-12.5, 10.0), (0.0, 2.0)]   # (x centre, radius), floor z=5, top z=11
+POCKETS = [(12.5, 10.0), (-12.5, 10.0), (0.0, 2.0)]   # (x centre, radius), floor z=6, top z=12
 
 class Body:
     anchors = {"clb_0": NOM}
@@ -30,11 +30,11 @@ class Body:
 
 def penetration(pl):            # ball-centre local points (N,3) -> >0 means overlap
     x, y, z = pl.T
-    g = 12.0 - z                # top face (z=11) + ball
+    g = 13.0 - z                # top face (z=12) + ball
     for cx, R in POCKETS:
         rho = np.hypot(x - cx, y)
         inside = rho < R
-        g = np.where(inside, np.maximum(6.0 - z, rho - (R - BALL)), g)
+        g = np.where(inside, np.maximum(7.0 - z, rho - (R - BALL)), g)
     return g
 
 def run(err, noise=0.0, seed=0):

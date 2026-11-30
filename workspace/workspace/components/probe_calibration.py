@@ -16,7 +16,7 @@ Two modes, selected by `Recipe.calibrate(mode=...)`:
   `place1` / `place2` (the two side pockets) give a rough XY plus Z and the
   floor tilt (ABC); `place3` (the small centre pocket) gives the precise XY.
   The three are fused into one measured pose, mapped back to the clb anchor
-  (the jig sits flat on it; the pocket floor is 5 mm above), and stored as a
+  (the jig sits flat on it; the pocket floor is 6 mm above), and stored as a
   single raw/corrected calibration point.
 
 * "simple" — uses the flat-tipped `probe_rod` on ONE large pocket whose floor
@@ -62,12 +62,13 @@ class ProbeCalibration:
 
     # Fixed jig pockets, as constant offsets in the clb-anchor frame. The
     # jig sits flat on the anchor (zero gap), so the anchor is at z=0 and
-    # each pocket floor is 5 mm above it. ±12.5 mm in X from the jig
+    # each pocket floor is 6 mm above it; the jig top (every pocket's rim)
+    # is 6 mm above the floors, at z=12. ±12.5 mm in X from the jig
     # geometry — edit here if the jig changes.
     POCKET_OFFSETS = {
-        "place1": [ 12.5, 0.0, 5.0, 0, 0, 0],
-        "place2": [-12.5, 0.0, 5.0, 0, 0, 0],
-        "place3": [  0.0, 0.0, 5.0, 0, 0, 0],
+        "place1": [ 12.5, 0.0, 6.0, 0, 0, 0],
+        "place2": [-12.5, 0.0, 6.0, 0, 0, 0],
+        "place3": [  0.0, 0.0, 6.0, 0, 0, 0],
     }
 
     # ── probe search ───────────────────────────────────────────────────
@@ -95,15 +96,14 @@ class ProbeCalibration:
     # (no BALL_RADIUS compensation), and a wall touch records the rod axis one
     # ROD_RADIUS in from the wall — a constant radial offset that cancels in the
     # circle-fit centre. Simple mode uses one large POCKET_DIAMETER pocket per
-    # anchor (no place1/2/3 sub-pockets); its floor sits POCKET_OFFSETS z above
-    # the clb anchor, and _calibrate_clb_anchor_simple back-maps floor -> anchor.
+    # anchor (no place1/2/3 sub-pockets); its floor sits SIMPLE_POCKET_FLOOR_Z
+    # above the clb anchor, and _calibrate_clb_anchor_simple back-maps floor -> anchor.
     ROD_RADIUS            = 3.0   # mm — 6 mm probe_rod cylinder radius
     # Height of the large pocket's floor above the clb anchor (the jig rests on
     # the anchor plane; the floor is milled this far up). We probe the floor, so
     # the stored point is mapped down the anchor's local +Z by this much to land
-    # on the anchor. Matches the precise POCKET_OFFSETS z today, but kept
-    # separate so the large pocket's depth can be tuned on its own.
-    SIMPLE_POCKET_FLOOR_Z = 5.0   # mm
+    # on the anchor. Its own jig, independent of the precise POCKET_OFFSETS.
+    SIMPLE_POCKET_FLOOR_Z = 6.0   # mm
     SIMPLE_WALL_Z_RETRACT = 2.0   # mm — back off the wall before the floor drop
     # The last N wall touches each add a straight-down floor drop; their Z is
     # averaged for the pocket-floor Z. abc is taken from the raw anchor (no tilt).
@@ -583,7 +583,7 @@ class ProbeCalibration:
         wall_1    =  R[:, 0]
         wall_2    =  R[:, 1]
         place_xyz = np.array(rough_place3[:3])
-        # jig top is 6 mm above the pocket floor (place3 z=5, top z=11).
+        # jig top is 6 mm above the pocket floor (place3 z=6, top z=12).
         top_xyz   = place_xyz - 6.0 * entry_dir
 
         approach_pt  = place_xyz - self.approach_clearance * entry_dir
@@ -744,7 +744,7 @@ class ProbeCalibration:
     # ── simple mode (probe_rod, single large pocket) ───────────────────
     def _calibrate_pocket_simple(self, clb_anchor):
         """Probe ONE large pocket whose floor centre is directly above the clb
-        anchor (POCKET_OFFSETS z, 5 mm up; the caller back-maps to the anchor).
+        anchor (SIMPLE_POCKET_FLOOR_Z up; the caller back-maps to the anchor).
 
         XY only: 2-step wall touches along the two axes and both ±45°
         diagonals (8 touches), LSQ circle-fit for the centre. Z comes from a
