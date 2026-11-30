@@ -111,7 +111,9 @@ function makeRenderer(opts, mountEl) {
 
       const camera = new THREE.PerspectiveCamera(
         60,
-        viewerEl.clientWidth / viewerEl.clientHeight,
+        // a frame loaded hidden (Developer mode's Calibration tab) is 0×0:
+        // 0/0 would make the camera NaN for good — fitViewer sets the real one
+        viewerEl.clientWidth && viewerEl.clientHeight ? viewerEl.clientWidth / viewerEl.clientHeight : 1,
         0.1,
         100000
       );
@@ -2266,9 +2268,10 @@ if (node) {
       // The calibration page's bench map (Developer mode): straight down over
       // a world box (mm), as the bench is with the robot hidden ("prod"), or
       // bare — fixture plates and the chassis only, holes showing ("cal").
-      window.__sbTopShot = (x0, y0, x1, y1, mode = "prod") => {
+      window.__sbTopShot = (x0, y0, x1, y1, mode = "prod", without = []) => {
         const comps = (window.builderState && window.builderState.components) || {};
         const hide = [];
+        for (const n of without || []) { const o = objectsByName.get(n); if (o) hide.push(o); }   // e.g. a calibration's take-offs
         const core = objectsByName.get("core");
         if (core) for (const o of core.children) if (/^robot_|_robot_side$/.test(o.name)) hide.push(o);
         for (const [n, cc] of Object.entries(comps)) {
@@ -2434,6 +2437,63 @@ if (node) {
           holder.userData.__poseAnim = (holder.userData.__poseAnim || 0) + 1;
         }
         root.userData.meshesSig = null;
+      };
+      // Hidden in the view, never in the scene: __sbHide(key, [component
+      // names] | null). The calibration page's 3D view takes a run's
+      // take-offs off (a rack's tool, a hotel's rack and tubes); null puts
+      // back what this key hid, as it was.
+      const __hides = new Map();          // key -> Map(name -> visible before)
+      window.__sbHide = (key, names) => {
+        const was = __hides.get(key) || new Map(), want = new Set(names || []);
+        for (const [n, v] of was) if (!want.has(n)) { const o = objectsByName.get(n); if (o) o.visible = v; was.delete(n); }
+        for (const n of want) {
+          const o = objectsByName.get(n);
+          if (!o || was.has(n)) continue;
+          was.set(n, o.visible); o.visible = false;
+        }
+        if (was.size) __hides.set(key, was); else __hides.delete(key);
+        markDirty();
+      };
+      // Overlay parts — models drawn in the view, never in the scene: no
+      // builderState entry, so no save, no list row; "__" names, so the top
+      // shots and snapshots leave them out. The calibration page's 3D view
+      // shows its probe on the changer and its block on the point with it.
+      // __sbOverlay(key, [{type, pose: [x,y,z,a,b,c] world}] | null)
+      const __overlays = new Map();       // key -> {sig, groups}
+      window.__sbOverlay = (key, parts) => {
+        const have = __overlays.get(key);
+        const sig = (parts || []).map(p => p.type).join("|");
+        if (have && (!parts || have.sig !== sig)) {
+          have.groups.forEach(g => scene.remove(g));
+          __overlays.delete(key);
+        }
+        if (!parts || !parts.length) { markDirty(); return; }
+        let o = __overlays.get(key);
+        if (!o) {
+          o = { sig, groups: parts.map((p, i) => {
+            const g = new THREE.Group();
+            g.name = `__overlay_${key}_${i}`;
+            g.matrixAutoUpdate = false;
+            scene.add(g);
+            loadGltfCached(versioned(`/static/CAD/${p.type}.glb`), (gltf) => {
+              gltf.scene.traverse(m => {
+                if (!m.isMesh) return;
+                (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => { if (mat && "side" in mat) mat.side = THREE.DoubleSide; });
+              });
+              addEdgeOverlay(gltf.scene);
+              g.add(gltf.scene); markDirty();
+            }, undefined, () => {});
+            return g;
+          }) };
+          __overlays.set(key, o);
+        }
+        parts.forEach((p, i) => {
+          const g = o.groups[i], q = p.pose;
+          if (!g || !Array.isArray(q) || q.length < 6) return;
+          g.matrix.compose(new THREE.Vector3(q[0], q[1], q[2]), rodriguesDegToQuaternion(q[3], q[4], q[5]), new THREE.Vector3(1, 1, 1));
+          g.matrixWorldNeedsUpdate = true;
+        });
+        markDirty();
       };
 
 // =========================
@@ -9431,6 +9491,13 @@ ensureBuilderBar();
       // replay player docks under the canvas and takes its height.
       const fitViewer = () => {
         if (!viewerEl.clientWidth || !viewerEl.clientHeight) return;     // hidden: fit when shown
+        // A camera made NaN while the view had no size never comes back on
+        // its own (snapCamera keeps its NaN distance): home view.
+        const finite = (v) => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+        if (!finite(camera.position) || !finite(controls.target)) {
+          camera.position.copy(HOME_POS); controls.target.copy(HOME_TARGET); camera.up.copy(HOME_UP);
+          controls.update();
+        }
         camera.aspect = viewerEl.clientWidth / viewerEl.clientHeight;
         camera.updateProjectionMatrix();
         renderer.setSize(viewerEl.clientWidth, viewerEl.clientHeight);

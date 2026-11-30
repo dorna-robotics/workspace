@@ -1548,9 +1548,53 @@ class RecipeIKHandler(tornado.web.RequestHandler):
         self.write(out)
 
 
+class RobotLiveHandler(tornado.web.RequestHandler):
+    """GET → the real robot's joints and its solids' world poses (the IK
+    worker's {"live": true}): the calibration page's 3D view follows it.
+    POST {joints?, probe?, jig?} → those joints posed instead (a simulated
+    run's robot), and with probe / jig {component, clb, mode} the calibration
+    step's "overlay": the probe on the changer, the block on the point."""
+
+    async def get(self):
+        await self._pose({})
+
+    async def post(self):
+        try:
+            b = json.loads(self.request.body.decode("utf-8") or "{}")
+        except Exception:
+            b = None
+        joints = (b or {}).get("joints")
+        if not isinstance(b, dict) or (joints is not None and (
+                not isinstance(joints, list) or not all(isinstance(j, (int, float)) for j in joints))):
+            self.set_status(400)
+            self.write({"ok": False, "error": "{joints?: [numbers], probe?: type, jig?: {component, clb, mode}}"})
+            return
+        await self._pose({k: b[k] for k in ("joints", "probe", "jig") if b.get(k) is not None})
+
+    async def _pose(self, extra):
+        if not _project_path:
+            self.write({"ok": False, "error": "no project path set"})
+            return
+        proj = _project_path
+        q = {"live": True, **extra}
+        def _run():
+            with _ik_lock:
+                w = _ik_worker_ensure(proj)
+                w["proc"].stdin.write(json.dumps(q) + "\n")
+                w["proc"].stdin.flush()
+                line = w["proc"].stdout.readline()
+                return json.loads(line) if line else {"ok": False, "error": "worker died"}
+        try:
+            out = await tornado.ioloop.IOLoop.current().run_in_executor(None, _run)
+        except Exception as ex:
+            out = {"ok": False, "error": str(ex)}
+        self.write(out)
+
+
 # patch handler into app
 app.add_handlers(r".*$", [(r"/save_config", SaveConfigHandler)])
 app.add_handlers(r".*$", [(r"/api/recipe_ik", RecipeIKHandler)])
+app.add_handlers(r".*$", [(r"/api/robot_live", RobotLiveHandler)])
 app.add_handlers(r".*$", [(r"/api/set_project", SetProjectHandler)])
 app.add_handlers(r".*$", [(r"/api/project_bundle", ProjectBundleHandler)])
 app.add_handlers(r".*$", [(r"/api/solve_ref", SolveRefHandler)])

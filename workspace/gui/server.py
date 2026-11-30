@@ -110,6 +110,7 @@ try:
         SolveRefHandler,
         ResetHandler,
         RecipeIKHandler,
+        RobotLiveHandler,
         ReplayListHandler,
         ReplayFileHandler,
     )
@@ -252,6 +253,7 @@ def make_app(port=5000):
         (r"/scene-builder/api/perf", PerfHandler),
         (r"/scene-builder/api/reset", ResetHandler),
         (r"/scene-builder/api/recipe_ik", RecipeIKHandler),
+        (r"/scene-builder/api/robot_live", RobotLiveHandler),
         (r"/scene-builder/api/replays", ReplayListHandler),
         (r"/scene-builder/api/replay", ReplayFileHandler),
         (r"/scene-builder/api/config_version", ConfigVersionHandler),
