@@ -1,6 +1,6 @@
 ---
 name: write-scene-yaml
-description: "Use when authoring or editing scene YAML (base.j2 / layout.j2). Covers the explicit-values rule, the attach hierarchy, the type registry, and how scene composition feeds the kinematic tree + 3D viewer."
+description: "Use when authoring or editing scene YAML (core_*.j2 / layout.j2 / stock.j2). Covers the explicit-values rule, the attach hierarchy, the three scene layers (chassis, the bare-bones calibration layout, consumables), the type registry, and how scene composition feeds the kinematic tree + 3D viewer."
 ---
 
 # Write scene yaml
@@ -32,6 +32,12 @@ Scene yaml is the **source of truth for the workspace's physical layout**:
 6. **One scene yaml per project** (composed from multiple j2 files via the `scene:` list in `launch.yaml`). The list order is the rendering order. A later file overrides a component by name but cannot delete one; to vary a shared file per project, include it from a small file that sets a variable first (project-guide `scene` row).
 7. **Per-unit values come from `scene/bench.j2`, never literals.** Robot/device IPs and ports, serial-port paths, camera serials, the `simulation:` flags (`robot_sim` for core, `sim` for devices) and the rail offset are per unit: a git-ignored `scene/bench.j2` holds `{% set robot_ip = "..." %}` lines, each scene file does `{%- import "bench.j2" as bench -%}` and writes `ip: "{{ bench.robot_ip }}"`; a committed `bench.example.j2` lists the names. project-guide §2.
 8. **A component attached under a robot link rides the arm.** `attach` it to `core` / `robot_A1..robot_A5` (a robot camera: `inspection_*_robot` on `robot_A5`'s `hole_0`). Its `collision_box` is then a *link box* for the planner — part of that link, moving with it, never a self-hit against it. The core has no camera keys; a camera is always its own component. project-guide §2 "Riding the arm".
+9. **Three layers: chassis, then layout (the bare-bones / calibration scene), then consumables.** `launch.yaml`'s `scene:` lists them in this order:
+   - `core_<size>.j2` — the chassis: table, robot, rail, fixture plates, safety walls.
+   - `layout.j2` — the stations bolted to the plates: tool racks, hotels, devices, holders, adapters, decappers. **Chassis + layout is the calibration scene**: the bench as it stands when it is calibrated — nothing in a rack's seat, nothing on a shelf.
+   - `stock.j2` — the consumables (docs/project-guide.md: the builder owns `layout.j2`; hand-maintained stock goes in `stock.j2`): everything that comes off to calibrate and goes back for production: the tools parked in racks, labware (tube racks, plates, vial racks), tubes, caps, vials. Each attaches by `parent_name` to a station in `layout.j2`.
+
+   The test for every component: *would it have to come off its station before the station can be calibrated?* Yes → `stock.j2`; no → `layout.j2`. A station never attaches to a consumable, and a consumable never goes in `layout.j2` — so dropping `stock.j2` from the list always leaves a scene that loads and is ready to calibrate.
 
 ## Canonical doc references
 
@@ -55,6 +61,7 @@ Scene yaml is the **source of truth for the workspace's physical layout**:
 
 - **Commented-out optionals** (`# port: "/dev/ttyUSB0"`) — drop them. Use `port: ""` to mean "empty / unset" explicitly. The operator should never need to uncomment to learn the truth.
 - **Type-name typo** vs `@register("...")` — yaml fails to resolve component; error at workspace boot ("unknown component type: ..."). Fix the typo in either yaml or `@register`.
+- **A consumable in `layout.j2`** (a gripper parked in its rack, a tube rack on a hotel shelf) — the calibration scene then has something standing in a station. Move it to `stock.j2` (rule 9).
 - **Cyclic `attach`** — child references parent that hasn't been declared yet, or two components mutually attach. The kinematic builder catches it but you'll lose 5 minutes on a stack trace. Declare parents first.
 - **USB path** like `/dev/ttyUSB0` for a real device — unstable. Use `/dev/serial/by-id/...` for reboot safety. See device-guide.md §9.
 - **Slashes in device identifiers** (`port: "/dev/...."`) are fine in yaml; the component's `id` property must use `os.path.basename(self.port)` to keep MQTT topics flat. device-guide.md §9.
