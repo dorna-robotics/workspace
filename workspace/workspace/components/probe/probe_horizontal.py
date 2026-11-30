@@ -8,17 +8,18 @@ from workspace.components.probe.probe import Probe
 
 @register("probe_horizontal")
 class ProbeHorizontal(Probe):
-    # The sideways rod: it runs along +Y, its 1 mm tip ball ending 70 mm out (tcp =
+    # The sideways rod: it runs along -X, its 1 mm tip ball ending 70 mm out (tcp =
     # the ball centre, 69 mm), 4.5 mm above the
-    # tool changer face (mesh static/CAD/probe_horizontal.glb, 2026-11). tcp abc =
-    # Rx(90): its +Z points back along the rod (-Y), into a pocket that opens
+    # tool changer face (mesh static/CAD/probe_horizontal.glb, 2026-11; turned
+    # +90 about Z with its anchors, the CAD's X and Y were swapped). tcp abc =
+    # Rz(90)·Rx(90): its +Z points back along the rod (+X), into a pocket that opens
     # horizontally, as the vertical probes' +Z points back up their rod. One
     # anchor, tcp_0 — named like the vertical probes' so calibrate(tool_anchor=
     # "tcp_0") reads the same — and no tcp_<deg> family: spinning about a level
     # probing axis would tilt the flange off vertical. tcp_0 hangs the tool
     # flange-down, as the gripper is when it slides into a hotel.
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 69, 4.5, 90, 0, 0], "tip": [0, 69, 4.5, 90, 0, 0]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-69, 0, 4.5, 69.282032, 69.282032, 69.282032], "tip": [-69, 0, 4.5, 69.282032, 69.282032, 69.282032]}},
         collision_box=
             {"body": [
                 {"pose": [0.0, 25.5, 9 / 2, 0.0, 0.0, 0.0], "scale": [38, 89, 9]},
