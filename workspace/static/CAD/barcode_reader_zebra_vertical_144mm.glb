@@ -109,28 +109,28 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 2400
+      "byteLength": 2394
     },
     {
       "buffer": 0,
-      "byteOffset": 2400,
-      "byteLength": 9108
+      "byteOffset": 2394,
+      "byteLength": 9107
     },
     {
       "buffer": 0,
-      "byteOffset": 11508,
-      "byteLength": 8038
+      "byteOffset": 11501,
+      "byteLength": 7772
     },
     {
       "buffer": 0,
-      "byteOffset": 19546,
-      "byteLength": 101901
+      "byteOffset": 19273,
+      "byteLength": 101875
     }
   ],
   "buffers": [
     {
       "uri": "barcode_reader_zebra_vertical_144mm.glb.bin",
-      "byteLength": 121447
+      "byteLength": 121148
     }
   ],
   "materials": [

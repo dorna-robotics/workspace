@@ -32,12 +32,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 77784
+      "count": 77772
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 23963,
+      "count": 23959,
       "max": [
         2.149625778198242,
         12.651000022888184,
@@ -52,25 +52,25 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 23963
+      "count": 23959
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 4393
+      "byteLength": 4436
     },
     {
       "buffer": 0,
-      "byteOffset": 4393,
-      "byteLength": 75299
+      "byteOffset": 4436,
+      "byteLength": 75391
     }
   ],
   "buffers": [
     {
       "uri": "gripper_suction.glb.bin",
-      "byteLength": 79692
+      "byteLength": 79827
     }
   ],
   "materials": [

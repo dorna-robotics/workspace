@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 529500
+      "count": 522018
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 166192,
+      "count": 164434,
       "max": [
         3.500105857849121,
         5.610247611999512,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 166192
+      "count": 164434
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 531415
+      "byteLength": 524572
     }
   ],
   "buffers": [
     {
       "uri": "decapper_two_slot.glb.bin",
-      "byteLength": 531415
+      "byteLength": 524572
     }
   ],
   "materials": [

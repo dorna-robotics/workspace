@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 193446
+      "count": 193074
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 40191,
+      "count": 40112,
       "max": [
         3.4346673488616943,
         17.3387393951416,
@@ -27,7 +27,7 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 40191
+      "count": 40112
     },
     {
       "type": "SCALAR",
@@ -84,23 +84,23 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 173892
+      "byteLength": 173818
     },
     {
       "buffer": 0,
-      "byteOffset": 173892,
-      "byteLength": 4153
+      "byteOffset": 173818,
+      "byteLength": 4098
     },
     {
       "buffer": 0,
-      "byteOffset": 178045,
-      "byteLength": 3692
+      "byteOffset": 177916,
+      "byteLength": 3686
     }
   ],
   "buffers": [
     {
       "uri": "needle_gripper.glb.bin",
-      "byteLength": 181737
+      "byteLength": 181602
     }
   ],
   "materials": [

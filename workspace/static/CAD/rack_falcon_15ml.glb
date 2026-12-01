@@ -59,18 +59,18 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 16476
+      "byteLength": 16378
     },
     {
       "buffer": 0,
-      "byteOffset": 16476,
-      "byteLength": 17841
+      "byteOffset": 16378,
+      "byteLength": 17816
     }
   ],
   "buffers": [
     {
       "uri": "rack_falcon_15ml.glb.bin",
-      "byteLength": 34317
+      "byteLength": 34194
     }
   ],
   "materials": [

@@ -32,7 +32,7 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 112608
+      "count": 112602
     },
     {
       "type": "VEC3",
@@ -59,18 +59,18 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 11929
+      "byteLength": 11938
     },
     {
       "buffer": 0,
-      "byteOffset": 11929,
-      "byteLength": 123818
+      "byteOffset": 11938,
+      "byteLength": 123860
     }
   ],
   "buffers": [
     {
       "uri": "cap_feeder.glb.bin",
-      "byteLength": 135747
+      "byteLength": 135798
     }
   ],
   "materials": [
