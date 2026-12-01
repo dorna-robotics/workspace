@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 10602
+      "count": 10584
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 3567,
+      "count": 3562,
       "max": [
         3.300097703933716,
         18.100000381469727,
@@ -27,7 +27,7 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 3567
+      "count": 3562
     },
     {
       "type": "SCALAR",
@@ -109,28 +109,28 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 9424
+      "byteLength": 9276
     },
     {
       "buffer": 0,
-      "byteOffset": 9424,
-      "byteLength": 674
+      "byteOffset": 9276,
+      "byteLength": 692
     },
     {
       "buffer": 0,
-      "byteOffset": 10098,
-      "byteLength": 310
+      "byteOffset": 9968,
+      "byteLength": 307
     },
     {
       "buffer": 0,
-      "byteOffset": 10408,
+      "byteOffset": 10275,
       "byteLength": 393
     }
   ],
   "buffers": [
     {
       "uri": "ph_meter_apera753.glb.bin",
-      "byteLength": 10801
+      "byteLength": 10668
     }
   ],
   "materials": [

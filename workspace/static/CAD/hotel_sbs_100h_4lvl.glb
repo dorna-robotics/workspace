@@ -7,16 +7,16 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 53958
+      "count": 49218
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 17403,
+      "count": 16006,
       "max": [
-        4.988999843597412,
+        4.9899420738220215,
         31.5,
-        7.488999843597412
+        7.4890265464782715
       ],
       "min": [
         -4.988999843597412,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 17403
+      "count": 16006
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 40613
+      "byteLength": 38896
     }
   ],
   "buffers": [
     {
       "uri": "hotel_sbs_100h_4lvl.glb.bin",
-      "byteLength": 40613
+      "byteLength": 38896
     }
   ],
   "materials": [

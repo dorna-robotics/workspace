@@ -59,18 +59,18 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 3420
+      "byteLength": 3459
     },
     {
       "buffer": 0,
-      "byteOffset": 3420,
-      "byteLength": 456
+      "byteOffset": 3459,
+      "byteLength": 487
     }
   ],
   "buffers": [
     {
       "uri": "inspection_d405_robot.glb.bin",
-      "byteLength": 3876
+      "byteLength": 3946
     }
   ],
   "materials": [

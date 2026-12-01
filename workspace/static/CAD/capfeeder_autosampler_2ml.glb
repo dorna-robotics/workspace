@@ -59,18 +59,18 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 30857
+      "byteLength": 30903
     },
     {
       "buffer": 0,
-      "byteOffset": 30857,
-      "byteLength": 136463
+      "byteOffset": 30903,
+      "byteLength": 136539
     }
   ],
   "buffers": [
     {
       "uri": "capfeeder_autosampler_2ml.glb.bin",
-      "byteLength": 167320
+      "byteLength": 167442
     }
   ],
   "materials": [

@@ -34,13 +34,13 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 4006
+      "byteLength": 4020
     }
   ],
   "buffers": [
     {
       "uri": "capholder_amber_40ml_2x3.glb.bin",
-      "byteLength": 4006
+      "byteLength": 4020
     }
   ],
   "materials": [

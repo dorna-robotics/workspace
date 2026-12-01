@@ -15,8 +15,8 @@
       "count": 1400,
       "max": [
         2.5,
-        1.2000000476837158,
-        1.25
+        1.2000243663787842,
+        1.250152587890625
       ],
       "min": [
         -2.5,
@@ -34,13 +34,13 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 4252
+      "byteLength": 4220
     }
   ],
   "buffers": [
     {
       "uri": "calibration_block.glb.bin",
-      "byteLength": 4252
+      "byteLength": 4220
     }
   ],
   "materials": [

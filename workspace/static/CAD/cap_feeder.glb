@@ -37,7 +37,7 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 37830,
+      "count": 37828,
       "max": [
         7.344864368438721,
         11.73617172241211,
@@ -52,25 +52,25 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 37830
+      "count": 37828
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 11938
+      "byteLength": 11887
     },
     {
       "buffer": 0,
-      "byteOffset": 11938,
-      "byteLength": 123860
+      "byteOffset": 11887,
+      "byteLength": 123837
     }
   ],
   "buffers": [
     {
       "uri": "cap_feeder.glb.bin",
-      "byteLength": 135798
+      "byteLength": 135724
     }
   ],
   "materials": [

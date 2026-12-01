@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 119250
+      "count": 119082
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 37874,
+      "count": 37834,
       "max": [
         1.8499997854232788,
         1.2699999809265137,
@@ -27,17 +27,17 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 37874
+      "count": 37834
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 17520
+      "count": 17496
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 5422,
+      "count": 5418,
       "max": [
         0.46351295709609985,
         -1.3207998275756836,
@@ -52,25 +52,25 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 5422
+      "count": 5418
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 117875
+      "byteLength": 117785
     },
     {
       "buffer": 0,
-      "byteOffset": 117875,
-      "byteLength": 18572
+      "byteOffset": 117785,
+      "byteLength": 18615
     }
   ],
   "buffers": [
     {
       "uri": "rack_liquid_waste.glb.bin",
-      "byteLength": 136447
+      "byteLength": 136400
     }
   ],
   "materials": [

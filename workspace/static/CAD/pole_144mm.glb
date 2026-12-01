@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 108978
+      "count": 108612
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 35124,
+      "count": 35044,
       "max": [
         3.249725341796875,
         15,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 35124
+      "count": 35044
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 97520
+      "byteLength": 97351
     }
   ],
   "buffers": [
     {
       "uri": "pole_144mm.glb.bin",
-      "byteLength": 97520
+      "byteLength": 97351
     }
   ],
   "materials": [

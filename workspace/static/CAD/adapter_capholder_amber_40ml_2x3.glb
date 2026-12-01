@@ -12,7 +12,7 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 826,
+      "count": 828,
       "max": [
         2.749774932861328,
         0.600078821182251,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 826
+      "count": 828
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 2937
+      "byteLength": 2942
     }
   ],
   "buffers": [
     {
       "uri": "adapter_capholder_amber_40ml_2x3.glb.bin",
-      "byteLength": 2937
+      "byteLength": 2942
     }
   ],
   "materials": [

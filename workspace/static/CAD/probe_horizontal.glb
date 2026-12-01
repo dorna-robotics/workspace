@@ -7,16 +7,16 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 5952
+      "count": 5832
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1764,
+      "count": 1744,
       "max": [
-        1.899999976158142,
-        0.8999999761581421,
-        1.899999976158142
+        1.9000061750411987,
+        0.900158703327179,
+        1.8999996185302734
       ],
       "min": [
         -1.899999976158142,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1764
+      "count": 1744
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 5494
+      "byteLength": 5373
     }
   ],
   "buffers": [
     {
       "uri": "probe_horizontal.glb.bin",
-      "byteLength": 5494
+      "byteLength": 5373
     }
   ],
   "materials": [

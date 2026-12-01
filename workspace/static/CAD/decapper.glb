@@ -7,7 +7,7 @@
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 299550
+      "count": 299532
     },
     {
       "type": "VEC3",
@@ -34,13 +34,13 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 315736
+      "byteLength": 315696
     }
   ],
   "buffers": [
     {
       "uri": "decapper.glb.bin",
-      "byteLength": 315736
+      "byteLength": 315696
     }
   ],
   "materials": [

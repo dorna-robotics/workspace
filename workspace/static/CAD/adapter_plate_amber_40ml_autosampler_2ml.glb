@@ -34,13 +34,13 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 39831
+      "byteLength": 39929
     }
   ],
   "buffers": [
     {
       "uri": "adapter_plate_amber_40ml_autosampler_2ml.glb.bin",
-      "byteLength": 39831
+      "byteLength": 39929
     }
   ],
   "materials": [

@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 1824
+      "count": 1818
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 603,
+      "count": 602,
       "max": [
         4.150000095367432,
         3.6000609397888184,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 603
+      "count": 602
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 2183
+      "byteLength": 2120
     }
   ],
   "buffers": [
     {
       "uri": "scale_top_amber_40ml.glb.bin",
-      "byteLength": 2183
+      "byteLength": 2120
     }
   ],
   "materials": [
