@@ -2,25 +2,26 @@
 # Two hotels at the far end of fixture_plate_1, one SBS plate on hotel
 # A's top shelf, and the tool rack holding the SBS-width gripper.
 
-# Hotel A — 4-level SBS-format shelf at the end of fixture_plate_1,
-# its shelves opening along the rail (+x), toward the robot.
+# Hotel A — 4-level SBS hotel (100 mm shelves, the base is level 1) at the
+# end of fixture_plate_1, its shelves opening along the rail (+x), toward
+# the robot.
 hotel_0:
-  type: "hotel_sbs_76h_4lvl"
+  type: "hotel_sbs_100h_4lvl"
   attach:
     parent_name: "fixture_plate_1"
     parent_solid: "body"
-    parent_anchor: "D7"
+    parent_anchor: "C6"
     child_solid: "body"
     child_anchor: "hole_0"
     offset: [0, 0, 0, 0, 0, -90]
 
 # Hotel B — behind hotel A (further from the rail), same orientation.
 hotel_1:
-  type: "hotel_sbs_76h_4lvl"
+  type: "hotel_sbs_100h_4lvl"
   attach:
     parent_name: "fixture_plate_1"
     parent_solid: "body"
-    parent_anchor: "I7"
+    parent_anchor: "H6"
     child_solid: "body"
     child_anchor: "hole_0"
     offset: [0, 0, 0, 0, 0, -90]

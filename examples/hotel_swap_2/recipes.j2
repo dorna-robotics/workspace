@@ -11,11 +11,12 @@ gripper:
   kwargs: {component: tool_rack_144mm_1, left_approach: true, speed_factor: {{ sf }}}
 
 # The hotels stand at the rail's -x end, facing +x: the robot reaches
-# them from in front (left_approach false), its base 250 mm out along
-# the rail. rail_span 0 — one rail position per target, no re-choosing.
+# them from in front (left_approach false). Hotel B stands further from
+# the rail, so its base stays closer (150 mm; A 250 mm). rail_span 0 —
+# one rail position per target, no re-choosing.
 hotel_a:
   class: workspace.recipes.hotel.Hotel
   kwargs: {component: hotel_0, left_approach: false, base_distance: 250, rail_step: 20, rail_span: 0, speed_factor: {{ sf }}}
 hotel_b:
   class: workspace.recipes.hotel.Hotel
-  kwargs: {component: hotel_1, left_approach: false, base_distance: 250, rail_step: 20, rail_span: 0, speed_factor: {{ sf }}}
+  kwargs: {component: hotel_1, left_approach: false, base_distance: 150, rail_step: 20, rail_span: 0, speed_factor: {{ sf }}}
