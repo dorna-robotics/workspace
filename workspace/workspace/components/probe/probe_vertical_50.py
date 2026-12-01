@@ -20,7 +20,7 @@ class ProbeVertical50(Probe):
     TCP_YAWS = [0, 45, 90, 135, 180, -45, -90, -135]
 
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 0, 59, 127.279221, 127.279221, 0], "tip": [0, 0, 59, 127.279221, 127.279221, 0]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 0, 59, 127.279221, 127.279221, 0], "tip": [0, 0, 60, 127.279221, 127.279221, 0]}},
         ball_radius=1.0,   # mm — the tcp is the ball centre
         collision_box=
             {"body": [
