@@ -349,12 +349,18 @@ named like its records folder — `log/2026-10-17_14-05-33/` beside
 |---|---|
 | `log/<run>/workspace.log` | every console line of that run — the same timestamped lines as `log/workspace.log`, from the run's start to its end (or to the process ending mid-run) |
 | `log/<run>/steps.log` | that run's `rt.step` lines only — `[STEP][level] text`, timestamped; progress ticks left out |
+| `log/<run>/robot.jsonl` | every command the workspace sent the robot during that run, and its reply — the same lines as the station's `core/robot_log.jsonl`, which rotates at 2 MB; this copy is never rotated (data-collection-guide §7) |
 
 The runtime marks the run in its console — `[run] start <stamp>` and
 `[run] end <stamp> (<state>)` — and the orchestrator's log pump
 (`gui/orchestrator/workspace_info.py`, `_RunLog`) opens and closes the
-two files on those lines, so the files hold exactly what the process
-printed, `logging` output included. The newest `RUN_LOGS_KEEP` (100)
+two console files on those lines, so they hold exactly what the process
+printed, `logging` output included. `robot.jsonl` is written by the
+workspace itself (`Core.robot_journal`): the orchestrator passes the
+project's `log/` folder as `WORKSPACE_LOG_DIR`, and `Runtime.run_log_dir`
+is `log/<stamp>` while a run is open. The full design of what a run
+records — episodes, photos, retention, upload — is
+`docs/data-collection-guide.md`. The newest `RUN_LOGS_KEEP` (100)
 run folders are kept; older ones are deleted when a run starts.
 `log/workspace.log` stays the live console of the whole process —
 Start no longer empties it (the Clear button still does); a run's

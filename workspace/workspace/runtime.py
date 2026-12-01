@@ -114,6 +114,14 @@ class Runtime:
         # (results/<stamp>) and its log folder (log/<stamp>, written by the
         # orchestrator from the "[run] start/end" console lines) share it.
         self.run_stamp: Optional[str] = None
+        # The open run's log folder, log/<stamp>/ — the folder the
+        # orchestrator's pump writes workspace.log / steps.log into, and
+        # where workspace-side writers put the run's own files
+        # (Core.robot_journal -> robot.jsonl). Set while a run is open,
+        # None otherwise. Only under the orchestrator: it passes the
+        # project's log/ folder as WORKSPACE_LOG_DIR; a notebook or a
+        # bare script has none, so no run folder (same as steps.log).
+        self.run_log_dir: Optional[str] = None
         self._rec_dropped: set = set()
         # Where runs land: ``<project>/runs``. Set by RuntimeServer from
         # the project dir; a script sets it itself. None = memory only.
@@ -270,6 +278,8 @@ class Runtime:
                 self.run_stamp = self._new_run_stamp(self.run_started_at)
                 if self.record_dir:
                     self._rec_run_dir = os.path.join(self.record_dir, self.run_stamp)
+                log_root = os.environ.get("WORKSPACE_LOG_DIR")
+                self.run_log_dir = os.path.join(log_root, self.run_stamp) if log_root else None
                 # The run's boundary, IN THE CONSOLE: the orchestrator's log
                 # pump opens log/<stamp>/ on this line (workspace_info.py).
                 print(f"[run] start {self.run_stamp}", flush=True)
@@ -287,6 +297,7 @@ class Runtime:
             self._rec_finalize = True
             self._count_saved_at = 0.0        # the run's counts are written on the next drain
             self._preparing = False
+            self.run_log_dir = None
             print(f"[run] end {self.run_stamp} ({new_state.value})", flush=True)
             self._fire(self.on_run_end, new_state.value)
 
