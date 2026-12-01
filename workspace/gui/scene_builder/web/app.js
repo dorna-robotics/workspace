@@ -7966,8 +7966,6 @@ ensureBuilderBar();
     const f = v => Math.round(v * 10) / 10;
     const jl = Array.isArray(joints) ? "[" + joints.map(f).join(", ") + "]" : (joints || "…");
     const lines = [];
-    lines.push("anchor  " + (ri.component || "—") + " · " +
-      ri.target_solid_name + "/" + ri.target_anchor);
     lines.push("offset  [" + offset.map(f).join(", ") + "]");
     lines.push("joints  " + jl);
     return lines.join("\n");
@@ -8018,6 +8016,38 @@ ensureBuilderBar();
       w.appendChild(i);
       return w;
     };
+    // anchor: any anchor of the target solid. A pick rebuilds the drag
+    // marker on that anchor (recipe offset) and solves there.
+    const names = Object.keys(ri.anchors || {}).sort(
+      (a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (names.length) {
+      const row0 = document.createElement("div");
+      row0.style.cssText = "display:flex;gap:4px;align-items:center;";
+      row0.append("anchor");
+      const aSel = document.createElement("select");
+      aSel.style.cssText = "flex:1;font:inherit;padding:1px 2px;min-width:0;" +
+        "background:var(--sb-bg,transparent);color:inherit;" +
+        "border:1px solid var(--sb-border,#8884);border-radius:4px;";
+      for (const a of names) {
+        const o = document.createElement("option");
+        o.value = a; o.textContent = a;
+        aSel.appendChild(o);
+      }
+      aSel.value = val("target_anchor");
+      markOv(aSel, "target_anchor");
+      aSel.addEventListener("change", async () => {
+        if (aSel.value === ri.target_anchor) {
+          if (__ikParams[name]) delete __ikParams[name].target_anchor;
+        } else {
+          (__ikParams[name] ||= {}).target_anchor = aSel.value;
+        }
+        await __ikDragStart(name, sub);
+        if (__ikDrag.recipe === name) __ikSolve(__ikDrag.off.slice());
+      });
+      row0.appendChild(aSel);
+      box.appendChild(row0);
+    }
+
     const row1 = document.createElement("div");
     row1.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
     row1.appendChild(mkNum("base", "base_distance", "5"));
@@ -8059,6 +8089,28 @@ ensureBuilderBar();
     });
     row2.appendChild(refI);
     box.appendChild(row2);
+
+    // tcp: the point the drag moves, xyzabc in the flange frame.
+    // Default all zeros = the flange itself. Builder-only scratch.
+    const row3 = document.createElement("div");
+    row3.style.cssText = "display:flex;gap:4px;align-items:center;";
+    row3.append("tcp");
+    const tcpI = document.createElement("input");
+    tcpI.type = "text";
+    tcpI.value = (("tcp" in ov) ? ov.tcp : [0, 0, 0, 0, 0, 0]).join(", ");
+    tcpI.placeholder = "x, y, z, a, b, c";
+    tcpI.title = "the point the drag moves, in the flange frame (all zeros = the flange)";
+    tcpI.style.cssText = refI.style.cssText;
+    markOv(tcpI, "tcp");
+    tcpI.addEventListener("change", () => {
+      const v = tcpI.value.split(/[,\s]+/).filter(Boolean).map(Number);
+      if (v.length !== 6 || v.some(isNaN)) { showToast("tcp: six numbers (x, y, z, a, b, c)", "bad"); return; }
+      (__ikParams[name] ||= {}).tcp = v;
+      markOv(tcpI, "tcp");
+      __resolveNow();
+    });
+    row3.appendChild(tcpI);
+    box.appendChild(row3);
 
     function __resolveNow() {
       // Re-solve at the current marker offset (or the recipe's own).
@@ -8137,9 +8189,11 @@ ensureBuilderBar();
       return;
     }
     const T = t.THREE;
+    // the drag's anchor: the session pick (edit box), else the recipe's own
+    const aw = (ri.anchors || {})[(__ikParams[name] || {}).target_anchor] || ri.anchor_world;
     const anchorM = new T.Matrix4().compose(
-      new T.Vector3(ri.anchor_world[0], ri.anchor_world[1], ri.anchor_world[2]),
-      __ikRod(ri.anchor_world[3], ri.anchor_world[4], ri.anchor_world[5]),
+      new T.Vector3(aw[0], aw[1], aw[2]),
+      __ikRod(aw[3], aw[4], aw[5]),
       new T.Vector3(1, 1, 1));
     const off = ri.target_offset.slice();
     // Marker group: free-drag ball + XYZ axis arrows (anchor frame).
@@ -8150,7 +8204,7 @@ ensureBuilderBar();
     ball.userData.kind = "ball";
     marker.add(ball);
     const AX = [[1, 0, 0, 0xe05555], [0, 1, 0, 0x4caf50], [0, 0, 1, 0x4f9cf9]];
-    const aq = __ikRod(ri.anchor_world[3], ri.anchor_world[4], ri.anchor_world[5]);
+    const aq = __ikRod(aw[3], aw[4], aw[5]);
     for (const [ax, ay, az, col] of AX) {
       const dirL = new T.Vector3(ax, ay, az);
       const dirW = dirL.clone().applyQuaternion(aq);
@@ -8376,9 +8430,15 @@ ensureBuilderBar();
           e.stopPropagation();
           // Full reset: marker pose AND session parameter scratch —
           // back to recipes.j2 truth (nothing was ever written).
+          const movedAnchor = !!(__ikParams[r.name] || {}).target_anchor;
           delete __ikParams[r.name];
           const box = document.querySelector('.ik-prm-box[data-recipe="' + r.name + '"]');
           if (box) box.remove();
+          if (movedAnchor && __ikDrag.recipe === r.name) {
+            // the marker sits on another anchor — rebuild it on the recipe's own
+            __ikDragStart(r.name, __ikDrag.sub);
+            return;
+          }
           const ri = (window.__ikInfo || {})[r.name];
           const sr = (__refSolve || {})[r.name] || {};
           if (__ikDrag.recipe === r.name && __ikDrag.marker && ri) {
