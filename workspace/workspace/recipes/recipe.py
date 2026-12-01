@@ -2003,7 +2003,7 @@ class Recipe:
             height_load = 0
         return tool, load_list, height_load
 
-    def _compute_pick_heights(self, component, solid_name, anchor, tool, load_list, tool_tcp_z_offset=0, tool_tip_z_offset=0):
+    def _compute_pick_heights(self, component, solid_name, anchor, tool, load_list, tool_tcp_z_offset=0, tool_tip_z_offset=0, top_anchor="top"):
         """Compute heights for pick operations. Returns (height_load, height_container, height_tool, pose_offset, tool_body)."""
         height_load = 0
         grab_z = 0.0
@@ -2027,7 +2027,7 @@ class Recipe:
         height_container = abs(
             dorna_pose.transform_pose(
                 [0, 0, 0, 0, 0, 0],
-                from_frame=component.assembly[solid_name].pose("top"),
+                from_frame=component.assembly[solid_name].pose(top_anchor),
                 to_frame=component.assembly[solid_name].pose(anchor), # "place"
             )[2]
         )
@@ -2469,9 +2469,15 @@ class Recipe:
         soft_exit=True,
         compliant=True,
         axis_offset=None,
+        top_anchor="top",
         **kwargs,
     ):
         """Compute the motion-parameter dict that ``pick`` (and friends) feed to ``touch``.
+
+        ``top_anchor`` names the container rim the item is lifted clear of
+        (``height_container``): the component's ``top`` by default; a
+        multi-slot container passes its slot's own rim (a hotel shelf's
+        ``top_<level>``).
 
         Call this directly when you need to tweak the returned fields before
         running the motion (see subclass overrides in ``adapter.py``, ``hotel.py``).
@@ -2558,6 +2564,7 @@ class Recipe:
         height_load, height_container, height_tool, pose_offset, tool_body = self._compute_pick_heights(
             component, solid_name, anchor, tool, load_list,
             tool_tcp_z_offset=tool_tcp_z_offset, tool_tip_z_offset=tool_tip_z_offset,
+            top_anchor=top_anchor,
         )
 
         # The axis moved sideways (a dip site's dip_offset): the grab
@@ -2789,9 +2796,13 @@ class Recipe:
         gravity_offset=1,
         soft_approach=True,
         soft_exit=False,
+        top_anchor="top",
         **kwargs,
     ):
         """Compute the motion-parameter dict for ``place`` / friends.
+
+        ``top_anchor``: the container rim the load is lowered past
+        (``height_container``) — see ``pick_setting``.
 
         Mirror of ``pick_setting`` for the reverse direction: assumes the
         gripper already holds the load (``solid_attached_to_tool``) and plans
@@ -2859,7 +2870,7 @@ class Recipe:
             -dorna_pose.transform_pose(
                 offset,
                 from_frame=component.assembly[solid_name].pose(anchor),
-                to_frame=component.assembly[solid_name].pose("top"),
+                to_frame=component.assembly[solid_name].pose(top_anchor),
             )[2],
             0,
         )

@@ -1,0 +1,21 @@
+{%- set sf = 20 -%}
+
+# Robot (generic): base Recipe with NO component. Owns no station, does no
+# boot-time IK — the stable handle for robot-level Start/Park calls
+# (park(joint=...), motor). Same across every project.
+robot:
+  class: workspace.recipes.recipe.Recipe
+  kwargs: {speed_factor: {{ sf }}}
+gripper:
+  class: workspace.recipes.tool_rack.ToolRack
+  kwargs: {component: tool_rack_144mm_1, left_approach: true, speed_factor: {{ sf }}}
+
+# The hotels stand at the rail's -x end, facing +x: the robot reaches
+# them from in front (left_approach false), its base 250 mm out along
+# the rail. rail_span 0 — one rail position per target, no re-choosing.
+hotel_a:
+  class: workspace.recipes.hotel.Hotel
+  kwargs: {component: hotel_0, left_approach: false, base_distance: 250, rail_step: 20, rail_span: 0, speed_factor: {{ sf }}}
+hotel_b:
+  class: workspace.recipes.hotel.Hotel
+  kwargs: {component: hotel_1, left_approach: false, base_distance: 250, rail_step: 20, rail_span: 0, speed_factor: {{ sf }}}

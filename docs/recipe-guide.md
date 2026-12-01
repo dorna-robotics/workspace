@@ -305,6 +305,13 @@ pass is in the same frame `pick_setting` uses internally.
   normal careful approach with a short 10 mm pull-off. The clearance
   is measured above `max(height_load, height_container)`, so a small
   number still clears a tall stack; `exit=0` is rejected (use `False`).
+- **`height_container`** — how far the container's rim stands above
+  the slot: the component's `top` anchor by default. A container with
+  several slots passes the slot's own rim as `top_anchor=` to
+  `pick_setting` / `place_setting` — `Hotel` passes `top_<level>`.
+  Measured from the base `top`, a hotel's upper shelves would lift the
+  plate the hotel's whole height under the shelf, through the shelves
+  above.
 - **`target_offset`** — the exact final touch-down pose. For
   `pick`/`place` it's the anchor itself (transformed via `pose_offset`).
   For `above`/`stand` it's `None` so the motion stops at the single

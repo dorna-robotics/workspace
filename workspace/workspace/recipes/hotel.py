@@ -42,6 +42,10 @@ class Hotel(Recipe):
         side (``size[0] + padding`` out in X), slides in, descends, picks.
         Exit mirrors that path.
 
+        The lift clears the shelf's own rim, ``top_{level}`` — not the
+        hotel's base ``top``, which would lift the plate the hotel's whole
+        height under the shelf, straight through the shelves above.
+
         Args:
             level: Integer shelf level — builds anchor ``place_{level}``.
             padding, gap: Side offset and clearance (mm).
@@ -50,7 +54,7 @@ class Hotel(Recipe):
         anchor = f"place_{level}"
 
         # pick parameters
-        motion_prm = self.pick_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, **kwargs)
+        motion_prm = self.pick_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, top_anchor=f"top_{level}", **kwargs)
         if not motion_prm:
             raise RecipeError("pick_setting failed — could not compute pick parameters")
 
@@ -85,7 +89,7 @@ class Hotel(Recipe):
             anchor = f"place_{level}"
 
             # place parameters
-            motion_prm = self.place_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, load_anchor=load_anchor, **kwargs)
+            motion_prm = self.place_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, load_anchor=load_anchor, top_anchor=f"top_{level}", **kwargs)
             if not motion_prm:
                 raise RecipeError("place_setting failed — could not compute place parameters")
 
