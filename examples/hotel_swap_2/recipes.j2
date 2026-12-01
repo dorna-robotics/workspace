@@ -11,12 +11,14 @@ gripper:
   kwargs: {component: tool_rack_144mm_1, left_approach: true, speed_factor: {{ sf }}}
 
 # The hotels stand at the rail's -x end, facing +x: the robot reaches
-# them from in front (left_approach false). Hotel B stands further from
-# the rail, so its base stays closer (150 mm; A 250 mm). rail_span 0 —
-# one rail position per target, no re-choosing.
+# them from in front (left_approach false). base_distance 300 keeps the
+# arm's body clear of the hotel on approach and exit. ref_joints pinned:
+# the reference IK at this distance is the level-2 contact pose (it would
+# not solve on its own for hotel B). rail_span 0 — one rail position per
+# target, no re-choosing.
 hotel_a:
   class: workspace.recipes.hotel.Hotel
-  kwargs: {component: hotel_0, left_approach: false, base_distance: 250, rail_step: 20, rail_span: 0, speed_factor: {{ sf }}}
+  kwargs: {component: hotel_0, left_approach: false, base_distance: 300, rail_step: 20, rail_span: 0, ref_joints: [-144.13, 30.27, -115.47, 0.0, -4.81, 35.87], speed_factor: {{ sf }}}
 hotel_b:
   class: workspace.recipes.hotel.Hotel
-  kwargs: {component: hotel_1, left_approach: false, base_distance: 150, rail_step: 20, rail_span: 0, speed_factor: {{ sf }}}
+  kwargs: {component: hotel_1, left_approach: false, base_distance: 300, rail_step: 20, rail_span: 0, ref_joints: [-128.24, 20.88, -75.88, 0.0, -35.0, 51.76], speed_factor: {{ sf }}}
