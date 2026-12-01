@@ -1,9 +1,9 @@
 """hotel_swap_2 example — Start → Move(step) × N → Park.
 
-One SBS plate starts on hotel A's top shelf and walks through every
-level of both hotels, back to where it started:
+One SBS plate starts on hotel A's top shelf and walks through levels
+2-4 of both hotels (not the base shelf), back to where it started:
 
-    A4 → B4 → B3 → B2 → B1 → A1 → A2 → A3 → A4
+    A4 → B4 → B3 → B2 → A2 → A3 → A4
 
 Each ``Move(step)`` is one pick + one place; step k waits for step k-1
 (the plate has to be there before it can leave).
@@ -20,8 +20,8 @@ moved   = predicate("moved")
 
 # The walk: step k moves the plate from WALK[k] to WALK[k+1].
 # (recipe, level) — levels count from 0, so 3 is the top shelf.
-WALK = [("hotel_a", 3), ("hotel_b", 3), ("hotel_b", 2), ("hotel_b", 1), ("hotel_b", 0),
-        ("hotel_a", 0), ("hotel_a", 1), ("hotel_a", 2), ("hotel_a", 3)]
+WALK = [("hotel_a", 3), ("hotel_b", 3), ("hotel_b", 2), ("hotel_b", 1),
+        ("hotel_a", 1), ("hotel_a", 2), ("hotel_a", 3)]
 
 
 def setup(**kwargs):

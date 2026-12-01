@@ -71,8 +71,10 @@ class Hotel(Recipe):
                         ]
 
         # update exit
-        motion_prm["exit"] = [[[0, 0, motion_prm["height_container"] + gap, 0, 0, 0],
-                    [0, 0, motion_prm["height_container"] + padding, 0, 0, 0],
+        # two groups: the lift off the shelf on its own, then up + out —
+        # the last group is the tail that fuses with the next motion
+        motion_prm["exit"] = [[[0, 0, motion_prm["height_container"] + gap, 0, 0, 0]],
+                    [[0, 0, motion_prm["height_container"] + padding, 0, 0, 0],
                     [self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]]]
 
         # run touch
@@ -95,10 +97,13 @@ class Hotel(Recipe):
 
             # update approach
             motion_prm["approach"] = [
-                            [[self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0],
-                             [0, 0, motion_prm["height_container"] + padding, 0, 0, 0],
-                             [0, 0, motion_prm["height_container"] + gap, 0, 0, 0]],
-                            [motion_prm["contact"]]]
+                            [[self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
+                            [[60+gap, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
+                            [
+                                [0, 0, motion_prm["height_container"] + padding, 0, 0, 0],
+                                motion_prm["contact"]
+                            ]
+                            ]
 
             # update exit
             motion_prm["exit"] = [[[padding, 0, max(motion_prm["height_load"], motion_prm["height_container"]) + motion_prm["height_tool"] + gap, 0, 0, 0],

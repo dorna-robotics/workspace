@@ -18,8 +18,13 @@ class HotelSBS100h4lvl(Hotel):
     DEFAULTS = dict(
         anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "top": [0, 0, 9, 0, 0, 90], "place": [0, 0, 5, 0, 0, 90], "clb": [0, 74.9, 4.5, -90, 0, 0],
                           "hole_0": [12.5, 37.5, 0, 0, 0, 0], "hole_1": [-12.5, 37.5, 0, 0, 0, 0], "hole_2": [-12.5, -37.5, 0, 0, 0, 0], "hole_3": [12.5, -37.5, 0, 0, 0, 0]}},
+        # one box per shelf slab (the space between levels stays empty),
+        # the back strip up to the rear rods as one solid block, and the
+        # two side posts (x ±46.4) — measured off the mesh
         collision_box={"body": [
-            {"pose": [0, 0, 315 / 2, 0.0, 0.0, 0.0], "scale": [100, 150, 315], "padding_enabled": True},
+            *[{"pose": [0, 0, 102 * i + 4.5, 0.0, 0.0, 0.0], "scale": [100, 150, 9], "padding_enabled": True} for i in range(4)],
+            {"pose": [0, -69.5, 315 / 2, 0.0, 0.0, 0.0], "scale": [100, 11, 315], "padding_enabled": True},
+            *[{"pose": [sx * 46.4, -9.85, 315 / 2, 0.0, 0.0, 0.0], "scale": [6, 7, 315], "padding_enabled": True} for sx in (-1, 1)],
         ]},
         pitch=[0, 0, 102],
         size=[150, 100, 102],

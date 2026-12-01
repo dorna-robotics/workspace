@@ -30,8 +30,8 @@ folders:
 default:
   step_count:
     type: int
-    default: 8
+    default: 6
     label: Step count
-    hint: Shelf moves of the walk A4 → B4 → B3 → B2 → B1 → A1 → A2 → A3 → A4. 8 = the full walk, back to hotel A's top shelf.
+    hint: Shelf moves of the walk A4 → B4 → B3 → B2 → A2 → A3 → A4. 6 = the full walk, back to hotel A's top shelf.
     min: 1
-    max: 8
+    max: 6
