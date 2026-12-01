@@ -7,45 +7,45 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 6618
+      "count": 4212
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1947,
+      "count": 1400,
       "max": [
-        2.1500000953674316,
-        2.8498687744140625,
-        2.1500000953674316
+        2.5,
+        1.2000000476837158,
+        1.25
       ],
       "min": [
-        -2.1500000953674316,
+        -2.5,
         0,
-        -2.1500000953674316
+        -1.25
       ]
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1947
+      "count": 1400
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 6357
+      "byteLength": 4252
     }
   ],
   "buffers": [
     {
-      "uri": "probe_vertical.glb.bin",
-      "byteLength": 6357
+      "uri": "calibration_block.glb.bin",
+      "byteLength": 4252
     }
   ],
   "materials": [
     {
-      "name": "Steel_-_Satin",
+      "name": "Steel_-_Satin.007",
       "doubleSided": true,
       "pbrMetallicRoughness": {
         "baseColorFactor": [
@@ -65,7 +65,7 @@
   ],
   "meshes": [
     {
-      "name": "probe offset",
+      "name": "pcoket cli",
       "primitives": [
         {
           "attributes": {
@@ -90,7 +90,7 @@
   ],
   "nodes": [
     {
-      "name": "probe offset",
+      "name": "pcoket cli",
       "rotation": [
         0.7071068286895752,
         0,

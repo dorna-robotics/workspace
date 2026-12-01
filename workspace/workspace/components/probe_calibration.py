@@ -19,15 +19,21 @@ Two modes, selected by `Recipe.calibrate(mode=...)`:
   (the jig sits flat on it; the pocket floor is 6 mm above), and stored as a
   single raw/corrected calibration point.
 
-* "simple" — uses the flat-tipped `probe_rod` on ONE large pocket whose floor
+* "simple" — uses a straight-down probe on the wrist axis (the flat-tipped
+  `probe_rod`, or the ball-tipped `probe_vertical_50`) on ONE large pocket whose floor
   centre IS the clb anchor (no place1/2/3 split, no offset back-map). It probes
   XY only (2-step axis + ±45° diagonal wall touches, LSQ circle-fit centre),
   takes Z from a straight-down floor drop after the last two wall touches
   (averaged), and matches abc exactly to the raw anchor (no tilt measured).
 
+Precise mode can probe each anchor at `yaws` probe yaws (default 1; 4 for
+a tool rack, the production yaw last) and stores the yaw-averaged pose plus the measured
+wrist (j5) correction — the off-axis tip makes a wrist angle error visible
+only across yaws (docs/calibration-guide.md §4.1).
+
 Either way, one raw/corrected point per anchor is stored under the recipe's
 `calibration_name`. Production's `interpolate()` corrects pick/place poses
-from those points.
+from those points, and `Recipe._solve_ik` adds a stored j5 correction.
 
 Motion split:
   * gross travel above each clb anchor is the recipe's job (`recipe.above`).
@@ -41,6 +47,7 @@ Simulation is owned by the robot controller and the probe-tool component
 """
 
 import math
+import re
 import time
 
 import numpy as np
@@ -81,21 +88,22 @@ class ProbeCalibration:
     PROBE_VEL          = 2.0    # mm/s
     PROBE_RETRACT_DIST = 5.0    # mm between wall probes
 
-    # Probe tip-ball radius. The tcp is the CENTRE of the tip ball, so a floor
-    # (axial) touch records the centre one radius ABOVE the real surface —
-    # compensated on the floor result along the fitted normal. Wall touches need
-    # NO compensation: their radial offset cancels in the pocket centre, and the
-    # tilt/abc is unaffected (the ball-centre plane is parallel to the surface).
-    # Must match the ball on the mounted probe (probe_vertical: tcp = ball
-    # centre at 28.0, tip = 29.0, measured on the bench).
-    BALL_RADIUS = 1.0
+    # Probe tip-ball radius: the MOUNTED probe's own `ball_radius` (see
+    # _ball_radius; every Probe declares it). The tcp is the CENTRE of the tip
+    # ball, so a floor (axial) touch records the centre one radius ABOVE the
+    # real surface — compensated on the floor result along the surface normal.
+    # Wall touches need NO compensation: their radial offset cancels in the
+    # pocket centre, and the tilt/abc is unaffected (the ball-centre plane is
+    # parallel to the surface). 0 for a flat tip (probe_rod).
 
-    # ── simple mode (probe_rod, single large pocket) ───────────────────
-    # probe_rod is a flat-tipped 6 mm cylinder (NO ball); its tcp sits at the
-    # centre of the flat bottom. So an axial floor touch records the real floor
-    # (no BALL_RADIUS compensation), and a wall touch records the rod axis one
-    # ROD_RADIUS in from the wall — a constant radial offset that cancels in the
-    # circle-fit centre. Simple mode uses one large POCKET_DIAMETER pocket per
+    # ── simple mode (single large pocket) ──────────────────────────────
+    # probe_rod is a flat-tipped 6 mm cylinder (ball_radius 0); its tcp sits at
+    # the centre of the flat bottom, so an axial floor touch records the real
+    # floor. A ball-tipped probe (probe_vertical_50) records the ball centre, one
+    # ball_radius above it — stepped down like precise mode. A wall touch records
+    # the tip axis a constant radius in from the wall, which cancels in the
+    # circle-fit centre (ROD_RADIUS only shapes the sim's expected wall contact).
+    # Simple mode uses one large POCKET_DIAMETER pocket per
     # anchor (no place1/2/3 sub-pockets); its floor sits SIMPLE_POCKET_FLOOR_Z
     # above the clb anchor, and _calibrate_clb_anchor_simple back-maps floor -> anchor.
     ROD_RADIUS            = 3.0   # mm — 6 mm probe_rod cylinder radius
@@ -139,15 +147,20 @@ class ProbeCalibration:
     # calibrate(tool_anchor=…) to probe at a different yaw (tcp_45 / tcp_90 / …).
     TOOL_ANCHOR = "tcp_0"
 
-    def __init__(self, recipe, tool_anchor=None, mode="precise"):
+    def __init__(self, recipe, tool_anchor=None, mode="precise", yaws=1, retreat=None):
         # Everything comes off the recipe — no separate core / component /
         # IK args. The recipe already froze ref_joints once in
         # Recipe.__init__, and its calibration_name embeds the IK config.
         # tool_anchor picks which tcp anchor IK solves to — the default "tcp_0",
-        # or a yaw variant like "tcp_90" (see probe_vertical_70's tcp_<deg>).
+        # or a yaw variant like "tcp_90" (see probe_vertical_offset_22_5's tcp_<deg>).
+        # yaws / retreat: precise mode's multi-yaw probing (Recipe.calibrate).
         if mode not in ("precise", "simple"):
             raise ValueError(f"mode must be 'precise' or 'simple', got {mode!r}")
+        if int(yaws) < 1:
+            raise ValueError(f"yaws must be >= 1, got {yaws!r}")
         self.mode = mode
+        self.yaws = int(yaws)
+        self.retreat = [list(map(float, off))[:3] for off in retreat] if retreat else None
         if tool_anchor is not None:
             self.TOOL_ANCHOR = tool_anchor
         self.recipe            = recipe
@@ -187,7 +200,11 @@ class ProbeCalibration:
     def _tool(self):
         """The probe tool currently mounted (resolved via the recipe)."""
         return self.core.current_tool()
-    
+
+    def _ball_radius(self):
+        """The mounted probe's tip-ball radius (mm) — the probe declares it."""
+        return float(self._tool().ball_radius)
+
     def _body(self):
         """The solid carrying the clb anchor being probed."""
         return self._solid if self._solid is not None else self.component.assembly["body"]
@@ -667,18 +684,41 @@ class ProbeCalibration:
 
     # ── per-anchor entry point ─────────────────────────────────────────
     def calibrate_clb_anchor(self, clb_anchor):
-        """Calibrate one clb anchor. In "precise" mode probe its 3 pockets,
-        fuse into one measured pose, map it back to the anchor, and store a
-        single raw/corrected point under the recipe's calibration_name. In
-        "simple" mode probe a single large pocket for XY + floor Z only."""
+        """Calibrate one clb anchor and store ONE raw/corrected point under
+        the recipe's calibration_name.
+
+        "simple": probe a single large pocket for XY + floor Z only.
+        "precise": probe the 3-pocket jig (_measure_precise). With yaws > 1
+        and a probe carrying the tcp_<deg> family it is probed at several
+        yaws and the point is the yaw-averaged pose plus the measured wrist
+        (j5) correction (_calibrate_clb_anchor_yaws); otherwise at the
+        production yaw only, with no j5."""
         self._solid = self._solid_for(clb_anchor)
         if self.mode == "simple":
             return self._calibrate_clb_anchor_simple(clb_anchor)
+        yaws = self._yaw_set()
+        if len(yaws) > 1:
+            return self._calibrate_clb_anchor_yaws(clb_anchor, yaws)
 
+        self._banner(clb_anchor)
+        corrected = self._measure_precise(clb_anchor)
+        if self.retreat:
+            self._leave(clb_anchor)
+        raw = list(self._body().pose(anchor=clb_anchor))
+        self.core.calibration.add_point(raw, corrected, threshold=1e-3,
+                                        dict_name=self.calibration_name)
+        print(f"  [{clb_anchor}] raw       = {[round(v, 4) for v in raw]}")
+        print(f"  [{clb_anchor}] corrected = {[round(v, 4) for v in corrected]}")
+        return dict(clb_anchor=clb_anchor, raw=raw, corrected=corrected)
+
+    def _banner(self, clb_anchor, note=""):
         print(f"\n{'=' * 70}")
-        print(f"=== {self.component.name}.{clb_anchor}  ->  {self.calibration_name} ===")
+        print(f"=== {self.component.name}.{clb_anchor}  ->  {self.calibration_name}{note} ===")
         print(f"{'=' * 70}")
 
+    def _measure_precise(self, clb_anchor):
+        """Probe the 3-pocket jig at the current TOOL_ANCHOR and return the
+        measured clb-anchor pose [x, y, z, a, b, c]. Nothing is stored."""
         # gross staging approach — clear of the part, oriented for the tool
         self._gross_approach(clb_anchor)
 
@@ -704,7 +744,7 @@ class ProbeCalibration:
         lx, ly = float(rel @ wall_1), float(rel @ wall_2)
         floor_pt = (origin + lx * wall_1 + ly * wall_2
                     + (a_c * lx + b_c * ly + c_c) * (-entry_dir)
-                    - self.BALL_RADIUS * plane_n)
+                    - self._ball_radius() * plane_n)
         rough_z   = float(floor_pt[2])
         rough_abc = self._abc_from_normal(plane_n, wall_1)
         rough_place3 = [float(floor_pt[0]), float(floor_pt[1]), rough_z, *rough_abc]
@@ -728,20 +768,163 @@ class ProbeCalibration:
         measured_place3 = [float(p3["measured_xyz"][0]), float(p3["measured_xyz"][1]),
                            rough_z, *rough_abc]
 
-        # back-map place3 (offset [0,0,5] from the anchor) to the clb anchor
+        # back-map place3 (POCKET_OFFSETS z above the anchor) to the clb anchor
         oz = self.POCKET_OFFSETS["place3"][2]
-        corrected = list(dorna_pose.transform_pose(
+        return [float(v) for v in dorna_pose.transform_pose(
             [0, 0, -oz, 0, 0, 0], from_frame=measured_place3, to_frame=[0, 0, 0, 0, 0, 0],
-        ))
+        )]
+
+    # ── multi-yaw (precise): true position + wrist (j5) correction ─────
+    # The probe tip sits off the wrist axis, so a wrist angle error moves it
+    # sideways — and the other way when the probe is turned 180°. Probing at
+    # several yaws separates that from where the station really is: the
+    # station doesn't move with the yaw, the tip's error turns with it.
+    def _yaw_set(self):
+        """The yaws to probe, production yaw (TOOL_ANCHOR) LAST: every
+        360/yaws degrees of the probe's tcp_<deg> family. [TOOL_ANCHOR] alone
+        when yaws == 1. Asking for more yaws than the probe has is an error,
+        never a silent fallback: a probe without the tcp_<deg> family (the
+        sideways probe_horizontal) or a step it has no anchor for."""
+        prod = self.TOOL_ANCHOR
+        if self.yaws == 1:
+            return [prod]
+        tool = self._tool()
+        m = re.fullmatch(r"tcp_(-?\d+)", str(prod))
+        if m is None:
+            raise ValueError(
+                f"yaws={self.yaws}: tool anchor {prod!r} is not a tcp_<deg> yaw — "
+                f"{getattr(tool, 'type', 'this probe')} can only be probed at one yaw; pass yaws=1")
+        anchors = tool.assembly[next(iter(tool.assembly))].anchors if tool is not None else {}
+        base, step = int(m.group(1)), 360.0 / self.yaws
+        out = []
+        for k in range(1, self.yaws):
+            d = (base + k * step + 180.0) % 360.0 - 180.0
+            name = None
+            if abs(d - round(d)) < 1e-6:
+                d = int(round(d))
+                name = "tcp_180" if d == -180 else f"tcp_{d}"
+            if name is None or name not in anchors:
+                have = sorted(a for a in anchors if a.startswith("tcp_"))
+                raise ValueError(
+                    f"yaws={self.yaws}: the probe has no anchor for {base + k * step:g}° "
+                    f"(it has {have}) — pick a yaw count its steps divide, e.g. 2 or 4")
+            out.append(name)
+        return out + [prod]
+
+    def _leave(self, clb_anchor):
+        """Clear the station at the current yaw: through `retreat` (offsets in
+        the clb anchor's frame), else to the staging point above the anchor."""
+        if not self.retreat:
+            self._gross_approach(clb_anchor)
+            return
+        body = self._body()
+        for off in self.retreat:
+            world = body.pose(anchor=clb_anchor, offset=[*off, 0, 0, 0])[:3]
+            assert self._jmove_to(world, clb_anchor, vel=self.VEL_MEDIUM), f"retreat to {off} failed"
+
+    def _lift(self, clb_anchor):
+        """Straight out along the anchor's own axis by approach_clearance —
+        after a failed yaw, before leaving the station."""
+        R = np.array(dorna_pose.abc_to_rmat(self._body().pose(anchor=clb_anchor)[3:6]))
+        self._relative_move(R[:, 2] * self.approach_clearance, clb_anchor, vel=self.VEL_MEDIUM)
+
+    def _j5_gradient(self, clb_anchor):
+        """At the current yaw, with the tip on the clb anchor: how the tip
+        moves per +1° of j5 (g, horizontal, mm/deg) and the tip's direction
+        from the wrist axis (u, horizontal unit). Forward kinematics on the
+        scene, so no joint-sign convention is assumed. (None, None) if the
+        yaw has no IK there."""
+        J, C = self._ik_to_world(self._body().pose(anchor=clb_anchor)[:3], clb_anchor)
+        if C != 2 or J is None:
+            return None, None
+        tool = self._tool()
+        tsol = tool.assembly[next(iter(tool.assembly))]
+        try:
+            self.core.set_tree_joints(J)
+            tip0 = np.array(tsol.pose(anchor=self.TOOL_ANCHOR)[:3], dtype=float)
+            axis = np.array(self.core.robot_flange.pose(anchor="output")[:3], dtype=float)
+            J1 = list(J)
+            J1[5] = float(J1[5]) + 1.0
+            self.core.set_tree_joints(J1)
+            tip1 = np.array(tsol.pose(anchor=self.TOOL_ANCHOR)[:3], dtype=float)
+        finally:
+            self.core._last_joints = None
+            self.core.update_pose()
+        g = (tip1 - tip0)[:2]
+        arm = (tip0 - axis)[:2]
+        n = float(np.linalg.norm(arm))
+        return g, (arm / n if n > 1e-9 else np.zeros(2))
+
+    def _calibrate_clb_anchor_yaws(self, clb_anchor, yaws):
+        """Probe the clb anchor at each yaw (production yaw LAST, leaving the
+        station after each) and fit, over the yaws k,
+
+            m_k = T + j5 * g_k - dl * u_k
+
+        T the true XY, j5 the wrist correction (deg, added to j5 after IK),
+        dl the probe arm's length error. Stores ONE point: T with the yaws'
+        mean Z and tilt, plus j5. A yaw that can't reach or fails is skipped;
+        the production yaw must succeed."""
+        prod = yaws[-1]
         raw = list(self._body().pose(anchor=clb_anchor))
+        rows = []
+        try:
+            for ta in yaws:
+                self.TOOL_ANCHOR = ta
+                self._banner(clb_anchor, f"  [{ta}]")
+                g, u = self._j5_gradient(clb_anchor)
+                if g is None:
+                    if ta == prod:
+                        raise RuntimeError(f"{clb_anchor}: no IK at the production yaw {ta}")
+                    print(f"  {ta}: no IK at {clb_anchor} — skipped")
+                    continue
+                try:
+                    m = self._measure_precise(clb_anchor)
+                except Exception as ex:
+                    if ta == prod:
+                        raise
+                    print(f"  {ta}: probing failed — skipped ({ex})")
+                    self._lift(clb_anchor)
+                    m = None
+                self._leave(clb_anchor)
+                if m is not None:
+                    rows.append((ta, g, u, np.array(m, dtype=float)))
+        finally:
+            self.TOOL_ANCHOR = prod
+
+        M = np.array([m for *_, m in rows])
+        observable = len(rows) >= 2 and max(float(np.linalg.norm(g)) for _, g, _, _ in rows) > 1e-3
+        if not observable:
+            print(f"  note: {len(rows)} yaw(s) finished / tip on the wrist axis — "
+                  f"j5 not measured, storing the {'mean' if len(rows) > 1 else 'production'} pose")
+            corrected, j5, dl = [float(v) for v in M.mean(axis=0)], None, None
+        else:
+            A, b = [], []
+            for _, g, u, m in rows:
+                for ax in (0, 1):
+                    A.append([1.0 * (ax == 0), 1.0 * (ax == 1), float(g[ax]), -float(u[ax])])
+                    b.append(float(m[ax]))
+            (tx, ty, j5, dl), *_ = np.linalg.lstsq(np.array(A), np.array(b), rcond=None)
+            j5, dl = float(j5), float(dl)
+            corrected = [float(tx), float(ty), *[float(v) for v in M[:, 2:].mean(axis=0)]]
+
+            print(f"\n  {'yaw':9s} {'measured x':>11s} {'measured y':>11s}   {'j5 alone':>8s}   {'resid':>6s}")
+            T = np.array(corrected[:2])
+            for ta, g, u, m in rows:
+                j5_k = float(np.dot(g, m[:2] - T + dl * u) / np.dot(g, g))
+                resid = float(np.linalg.norm(m[:2] - (T + j5 * g - dl * u)))
+                print(f"  {ta:9s} {m[0]:11.3f} {m[1]:11.3f}   {j5_k:+7.2f}°   {resid:6.3f}")
+            print(f"  wrist (j5) correction: {j5:+.3f} deg   probe arm error: {dl:+.3f} mm")
 
         self.core.calibration.add_point(raw, corrected, threshold=1e-3,
-                                        dict_name=self.calibration_name)
+                                        dict_name=self.calibration_name, j5=j5)
         print(f"  [{clb_anchor}] raw       = {[round(v, 4) for v in raw]}")
-        print(f"  [{clb_anchor}] corrected = {[round(v, 4) for v in corrected]}")
-        return dict(clb_anchor=clb_anchor, raw=raw, corrected=corrected)
+        print(f"  [{clb_anchor}] corrected = {[round(v, 4) for v in corrected]}"
+              + ("" if j5 is None else f"   j5 {j5:+.3f}"))
+        return dict(clb_anchor=clb_anchor, raw=raw, corrected=corrected, j5=j5, arm_err=dl,
+                    yaws=[ta for ta, *_ in rows])
 
-    # ── simple mode (probe_rod, single large pocket) ───────────────────
+    # ── simple mode (single large pocket) ──────────────────────────────
     def _calibrate_pocket_simple(self, clb_anchor):
         """Probe ONE large pocket whose floor centre is directly above the clb
         anchor (SIMPLE_POCKET_FLOOR_Z up; the caller back-maps to the anchor).
@@ -750,9 +933,9 @@ class ProbeCalibration:
         diagonals (8 touches), LSQ circle-fit for the centre. Z comes from a
         straight-down floor drop taken after each of the last SIMPLE_Z_FROM_LAST_N
         wall touches (back off SIMPLE_WALL_Z_RETRACT off the wall, probe down,
-        record the floor Z), then averaged. No tilt/ABC is measured — the flat
-        probe_rod tip reads the true floor with no ball compensation, and the
-        constant radial rod offset cancels in the circle-fit centre.
+        record the floor Z, one ball_radius below the tcp), then averaged. No
+        tilt/ABC is measured; the constant radial tip offset cancels in the
+        circle-fit centre.
 
         Returns dict(measured_xyz=[x, y, z]) in world coordinates."""
         body = self._body()
@@ -795,7 +978,8 @@ class ProbeCalibration:
 
             if capture_z:
                 # back off the wall along its normal, then drop straight down to
-                # the floor and record its Z (flat tip -> no ball compensation).
+                # the floor and record its Z: the tcp one ball_radius down the
+                # anchor's axis onto the floor (0 for the flat probe_rod).
                 self._relative_move(-d * self.SIMPLE_WALL_Z_RETRACT, clb_anchor)
                 expected_floor = None
                 if self._sim_mode:
@@ -804,7 +988,7 @@ class ProbeCalibration:
                 fp = self._probe_step(entry_dir, self.SEARCH_STEP_1, self.PROBE_VEL, clb_anchor,
                                       expected_trigger=expected_floor, step_label=f"{label}_floor")
                 assert fp is not None, f"{label} floor drop failed"
-                floor_z.append(float(fp[2]))
+                floor_z.append(float((np.asarray(fp, dtype=float) + self._ball_radius() * entry_dir)[2]))
                 # lift clear of the floor before the next jmove.
                 self._relative_move(-entry_dir * self.POCKET_ENTRY_CLEARANCE, clb_anchor)
             else:

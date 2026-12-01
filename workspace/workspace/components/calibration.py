@@ -15,6 +15,8 @@ class Calibration:
           {
             "data": {
               "recipe_name": [ {"raw":[...],"corrected":[...]}, ... ]
+              (a point from a multi-yaw probe calibration also has "j5": deg,
+               the wrist correction added after IK; see j5())
             },
             "delta": {
               "recipe_name": [dx, dy, dz]
@@ -83,11 +85,16 @@ class Calibration:
             return [0.0, 0.0, 0.0]
         return [float(v[0]), float(v[1]), float(v[2])]
 
-    def add_point(self, raw_values, corrected_values, threshold=1e-3, dict_name="default"):
+    def add_point(self, raw_values, corrected_values, threshold=1e-3, dict_name="default", j5=None):
         """
         Adds or updates a calibration point in calibration_data[dict_name].
         Replaces an existing point if raw_values are close (6D Euclidean norm).
         Also ensures calibration_delta[dict_name] exists with default [0,0,0].
+
+        j5: optional wrist correction in degrees, measured by a multi-yaw
+        probe calibration — added to j5 after IK near this point (see
+        ``j5``). None stores no "j5" key, and the point corrects nothing
+        on the wrist.
         """
         dict_name = str(dict_name)
 
@@ -98,22 +105,20 @@ class Calibration:
             self.calibration_data[dict_name] = []
             self.calibration_delta[dict_name] = [0.0, 0.0, 0.0]
 
+        entry_new = {"raw": raw_arr.tolist(), "corrected": corr_arr.tolist()}
+        if j5 is not None:
+            entry_new["j5"] = float(j5)
+
         updated = False
         for i, entry in enumerate(self.calibration_data[dict_name]):
             entry_raw = np.array(entry["raw"], dtype=float)
             if np.linalg.norm(entry_raw - raw_arr) < threshold:
-                self.calibration_data[dict_name][i] = {
-                    "raw": raw_arr.tolist(),
-                    "corrected": corr_arr.tolist(),
-                }
+                self.calibration_data[dict_name][i] = entry_new
                 updated = True
                 break
 
         if not updated:
-            self.calibration_data[dict_name].append({
-                "raw": raw_arr.tolist(),
-                "corrected": corr_arr.tolist(),
-            })
+            self.calibration_data[dict_name].append(entry_new)
 
         self._save()
 
@@ -199,6 +204,41 @@ class Calibration:
 
     # -------------------- interpolation --------------------
 
+    @staticmethod
+    def _weights(q_xyz, raw_mat, threshold, power):
+        """Blend weights of the points for a query at ``q_xyz``: inverse
+        distance in XYZ, one-hot on an exact hit; None if they degenerate."""
+        d = np.linalg.norm(raw_mat[:, :3] - q_xyz[None, :], axis=1)
+        i_min = int(np.argmin(d))
+        if d[i_min] < threshold:
+            w = np.zeros(len(d))
+            w[i_min] = 1.0
+            return w
+        w = 1.0 / np.power(d, power)
+        w_sum = float(w.sum())
+        if w_sum <= 0.0 or not np.isfinite(w_sum):
+            return None
+        return w / w_sum
+
+    def has_j5(self, dict_name="default"):
+        """True if any point under ``dict_name`` carries a j5 correction."""
+        return any("j5" in p for p in self.calibration_data.get(str(dict_name)) or [])
+
+    def j5(self, raw_values, threshold=1e-3, power=2.0, dict_name="default"):
+        """Wrist correction (degrees) to ADD to j5 after IK for a target at
+        ``raw_values`` (its nominal world pose): the points' measured j5
+        corrections blended with the same weights as ``interpolate``. A point
+        without one counts as 0, so data with no j5 anywhere returns 0.0."""
+        pts = self.calibration_data.get(str(dict_name)) or []
+        if not any("j5" in p for p in pts):
+            return 0.0
+        raw_in = self._as_pose6(raw_values, "raw_values")
+        raw_mat = np.array([p["raw"] for p in pts], dtype=float)
+        w = self._weights(raw_in[:3], raw_mat, threshold, power)
+        if w is None:
+            return 0.0
+        return float(sum(wi * float(p.get("j5", 0.0)) for wi, p in zip(w, pts)))
+
     def interpolate(self, raw_values, threshold=1e-3, power=2.0, dict_name="default", calibrate_abc=False):
         """
         Correct a world pose from the calibration points under ``dict_name``.
@@ -233,19 +273,10 @@ class Calibration:
         raw_mat = np.array([p["raw"] for p in self.calibration_data[dict_name]], dtype=float)
         corr_mat = np.array([p["corrected"] for p in self.calibration_data[dict_name]], dtype=float)
 
-        # weights: inverse distance in XYZ, one-hot on an exact hit
         q_xyz = raw_in[:3]
-        d = np.linalg.norm(raw_mat[:, :3] - q_xyz[None, :], axis=1)
-        i_min = int(np.argmin(d))
-        if d[i_min] < threshold:
-            w = np.zeros(len(d))
-            w[i_min] = 1.0
-        else:
-            w = 1.0 / np.power(d, power)
-            w_sum = float(w.sum())
-            if w_sum <= 0.0 or not np.isfinite(w_sum):
-                return [float(x) for x in raw_in]
-            w = w / w_sum
+        w = self._weights(q_xyz, raw_mat, threshold, power)
+        if w is None:
+            return [float(x) for x in raw_in]
 
         if not calibrate_abc:
             out_xyz = q_xyz + (w[:, None] * (corr_mat[:, :3] - raw_mat[:, :3])).sum(axis=0) + delta_xyz

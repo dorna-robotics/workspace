@@ -2,12 +2,19 @@ from workspace.components.gripper.gripper import Gripper
 
 
 class Probe(Gripper):
-    """Shared base for the calibration probe tools (probe_vertical,
-    probe_vertical_70, probe_horizontal).
+    """Shared base for the calibration probe tools (probe_vertical_offset_22_5,
+    probe_vertical_offset_50, probe_vertical_50, probe_vertical_150,
+    probe_horizontal, probe_rod).
 
     The tool->pocket orientation is intrinsic too: it lives in each
     concrete probe's ``tcp`` anchor (its abc), so the calibrator solves IK
     straight to that anchor with no extra rotation.
+
+    Every probe declares ``ball_radius`` (mm): the radius of its tip ball,
+    whose CENTRE is the tcp — ProbeCalibration steps a floor touch that far
+    down the surface normal onto the surface. 0 for a flat-tipped rod
+    (probe_rod), whose tcp is the flat bottom itself. No default: the
+    number belongs to the hardware.
 
     Adds the contact-probe IO on top of the standard Gripper. Like every
     other gripper, the IO *config* lives on the component; unlike the
@@ -42,6 +49,9 @@ class Probe(Gripper):
         self.probe_safe_value = kwargs.pop("probe_safe_value", self.PROBE_DEFAULTS["probe_safe_value"])
         self.probe_timeout = kwargs.pop("probe_timeout", self.PROBE_DEFAULTS["probe_timeout"])
         self.halt_accel = kwargs.pop("halt_accel", self.PROBE_DEFAULTS["halt_accel"])
+        if "ball_radius" not in kwargs:
+            raise ValueError(f"probe {name!r} ({type}): declare ball_radius (mm, 0 for a flat tip)")
+        self.ball_radius = float(kwargs.pop("ball_radius"))
 
         super().__init__(name=name, workspace=workspace, type=type, **kwargs)
 

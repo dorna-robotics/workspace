@@ -21,6 +21,7 @@ class ProbeRod(Probe):
 
     DEFAULTS = dict(
         anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [0, 0, 58.97, 180, 0, 0], "tip": [0, 0, 58.97, 180, 0, 0]}},
+        ball_radius=0.0,   # flat 6 mm tip: the tcp IS the contact face
         collision_box=
             {"body": [
                 {"pose": [0, 0.0, ((58.97)/2), 0.0, 0.0, 0.0], "scale": [43, 43.0, 58.97]},  # [xyzabc] , [lx,ly,lz]

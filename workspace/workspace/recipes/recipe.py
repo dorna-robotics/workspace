@@ -619,8 +619,18 @@ class Recipe:
         return corrected_pose_frame.pose(in_frame=anchor_frame)
 
     def _solve_ik(self, target_solid, target_anchor, offset, tool_dict, j5_override=None):
-        """Solve IK for a single offset with optional calibration. Returns joint values."""
+        """Solve IK for a single offset with optional calibration. Returns joint values.
+
+        Calibration corrects the target pose and, where a multi-yaw probe
+        calibration stored one, adds the measured wrist correction to j5
+        after IK. A j5 pin (``j5_override``, e.g. a tool's ``lock_j5``)
+        wins over that correction."""
+        dj5 = 0.0
         if self.calibration:
+            cal = self.core.calibration
+            if cal.has_j5(self.calibration_name):
+                dj5 = cal.j5(target_solid.pose(anchor=target_anchor, offset=offset),
+                             dict_name=self.calibration_name)
             offset = self._calibrate_offset(target_solid, target_anchor, offset)
 
         J, C = self.core.IK(
@@ -645,6 +655,8 @@ class Recipe:
             # nearest 360°-equivalent of the live j5 (same shaft
             # angle, no unwinding); identity on a limited robot.
             J[5] = self.core.unwrap_j5(j5_override)
+        elif dj5:
+            J[5] = float(J[5]) + dj5
 
         return J
 
@@ -3592,7 +3604,25 @@ class Recipe:
             return [calibration_targets]
         return list(calibration_targets)
 
-    def calibrate(self, calibration_targets, tool_anchor, mode):
+    def calibrate(self, calibration_targets, tool_anchor, mode, yaws=1, retreat=None):
+        """Probe-calibrate ``calibration_targets`` (clb anchor name or list).
+
+        tool_anchor: the probe's production yaw (``tcp_<deg>``).
+        mode: "precise" (3-pocket jig, an off-axis vertical probe such as
+            probe_vertical_offset_22_5 / _50) or "simple".
+        yaws: precise mode only. 1 (default) = the production yaw only, no
+            j5. More (4 = every 90°, the production yaw last) probes each
+            anchor at that many yaws evenly spaced from ``tool_anchor`` and
+            stores the yaw-averaged pose plus the measured wrist (j5)
+            correction — set it explicitly for an off-axis vertical probe
+            (tool racks). A probe without a ``tcp_<deg>`` family (the
+            sideways probe_horizontal) is an error with yaws > 1.
+        retreat: offsets ``[x, y, z]`` in the clb anchor's frame, driven
+            after each yaw (e.g. up off the jig, out of a tool rack's open
+            front) so the wrist turns clear of the station. None = turn at
+            the staging point above the anchor.
+        See docs/calibration-guide.md.
+        """
         if self.core.current_tool() is None:
             raise RecipeError("no probe tool attached to the robot")
         if calibration_targets is None:
@@ -3605,7 +3635,7 @@ class Recipe:
 
         targets = self._resolve_calibration_targets(calibration_targets)
 
-        pc = ProbeCalibration(self, tool_anchor=tool_anchor, mode=mode)
+        pc = ProbeCalibration(self, tool_anchor=tool_anchor, mode=mode, yaws=yaws, retreat=retreat)
         for anchor in targets:
             # ProbeCalibration owns the whole approach: its gross staging move
             # uses the probe tool's tcp-anchor orientation, unlike above()
