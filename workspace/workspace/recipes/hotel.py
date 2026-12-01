@@ -10,7 +10,7 @@ class Hotel(Recipe):
         target_offset=[0, 0, 10, 0, 180, 0],
         # motion
         jmove_vaj=[150, 750, 4500],
-        lmove_vaj=[300, 700, 3000],
+        lmove_vaj=[300, 2000, 8000],  # short slide legs: accel + jerk bound them, not the 300 cap
         # IK
         left_approach=True,
         base_distance=150,
