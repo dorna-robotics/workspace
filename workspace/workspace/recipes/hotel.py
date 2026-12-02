@@ -10,7 +10,7 @@ class Hotel(Recipe):
         target_offset=[0, 0, 10, 0, 180, 0],
         # motion
         jmove_vaj=[150, 750, 4500],
-        lmove_vaj=[150, 400, 2000],  # short slide legs: accel + jerk bound them, not the 300 cap
+        lmove_vaj=[300, 800, 4000],  # short slide legs: accel + jerk bound them, not the 300 cap
         # IK
         left_approach=True,
         base_distance=150,
@@ -35,7 +35,7 @@ class Hotel(Recipe):
         )
         
     
-    def pick(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
+    def pick(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, fuse=False, motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
         """Pick a plate from the hotel shelf at ``level`` using a lateral slide-in approach.
 
         Hotels have side-loaded shelves, so the approach enters from the
@@ -49,6 +49,10 @@ class Hotel(Recipe):
         Args:
             level: Integer shelf level — builds anchor ``place_{level}``.
             padding, gap: Side offset and clearance (mm).
+            fuse: False (default) — the exit runs to its own stop at the
+                Hotel's lmove speed, so the plate leaves the shelf at
+                slide speed. True — the exit's last group may merge into
+                the next travel (replay fusion), timed by joint limits.
         """
         # anchor
         anchor = f"place_{level}"
@@ -76,8 +80,8 @@ class Hotel(Recipe):
 
         # update exit
         # three groups: the lift off the shelf, a short slide out just above
-        # the rim, then out to the out point — the last group is the tail
-        # that fuses with the next motion
+        # the rim, then out to the out point — with fuse=True the last
+        # group is the tail that fuses with the next motion
         motion_prm["exit"] = [[[0, 0, motion_prm["height_container"] + gap, 0, 0, 0]],
                     [[55+gap, 0, motion_prm["height_container"] + 2*gap, 0, 0, 0]],
                     [
@@ -85,10 +89,10 @@ class Hotel(Recipe):
                     ]]
 
         # run touch
-        return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs)
+        return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs, fuse=fuse)
 
 
-    def place(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, load_anchor="center", motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
+    def place(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, fuse=False, load_anchor="center", motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
             """Place a plate into the hotel shelf at ``level`` via a lateral slide-in.
 
             Mirror of ``pick`` — approaches from the side, slides in, lowers,
@@ -118,4 +122,4 @@ class Hotel(Recipe):
                         [self.component.size[0] + padding, 0, max(motion_prm["height_load"], motion_prm["height_container"]) + motion_prm["height_tool"] + gap, 0, 0, 0]]]
 
             # run touch
-            return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs)
+            return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs, fuse=fuse)
