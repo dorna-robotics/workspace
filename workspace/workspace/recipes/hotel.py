@@ -10,7 +10,7 @@ class Hotel(Recipe):
         target_offset=[0, 0, 10, 0, 180, 0],
         # motion
         jmove_vaj=[150, 750, 4500],
-        lmove_vaj=[300, 2000, 8000],  # short slide legs: accel + jerk bound them, not the 300 cap
+        lmove_vaj=[300, 700, 3000],  # short slide legs: accel + jerk bound them, not the 300 cap
         # IK
         left_approach=True,
         base_distance=150,
@@ -68,11 +68,9 @@ class Hotel(Recipe):
                             ],
                             [
                                 [padding, 0, motion_prm["height_load"] + motion_prm["height_tool"] + gap, 0, 0, 0],
-                                [padding, 0, motion_prm["height_load"], 0, 0, 0]
-                            ],
-                            [
+                                [padding, 0, motion_prm["height_load"], 0, 0, 0],
                                 motion_prm["contact"]
-                            ]
+                            ],
                         ]
 
         # update exit
@@ -80,7 +78,7 @@ class Hotel(Recipe):
         # the rim, then out to the out point — the last group is the tail
         # that fuses with the next motion
         motion_prm["exit"] = [[[0, 0, motion_prm["height_container"] + gap, 0, 0, 0]],
-                    [[60+gap, 0, motion_prm["height_container"] + 2*gap, 0, 0, 0]],
+                    [[45+gap, 0, motion_prm["height_container"] + 2*gap, 0, 0, 0]],
                     [
                         [self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]
                     ]]
