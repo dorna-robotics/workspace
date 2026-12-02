@@ -1,7 +1,7 @@
 # hotel_swap_2 — walk one plate through two hotels on a core_1000 bench
 
 Standalone BT mini-project on the **core_1000** chassis. Two
-`hotel_sbs_100h_4lvl` hotels (100 mm shelves, the base is the first shelf)
+`hotel_sbs_100h_4lvl_144` hotels (100 mm shelves on a 144 mm post, the bottom slab is the first shelf)
 stand side by side on `fixture_plate_6` (the +y side of the rail), their
 shelves opening toward the rail. One SBS plate starts on hotel A's top
 shelf and walks through levels 2-4 of both hotels (not the base shelf),
