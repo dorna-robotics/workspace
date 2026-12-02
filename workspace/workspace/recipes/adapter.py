@@ -39,6 +39,7 @@ class Adapter(Recipe):
         Same args as ``Recipe.pick``. Default padding=75 for the larger clearance.
         """
         # pick parameters
+        self._wire_verb("pick", anchor)
         motion_prm = self.pick_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, **kwargs)
         if not motion_prm:
             raise RecipeError("pick_setting failed — could not compute pick parameters")
@@ -67,6 +68,7 @@ class Adapter(Recipe):
             Same args as ``Recipe.place``. Default padding=75.
             """
             # place parameters
+            self._wire_verb("place", anchor)
             motion_prm = self.place_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, load_anchor=load_anchor, soft_approach=True, **kwargs)
             if not motion_prm:
                 raise RecipeError("place_setting failed — could not compute place parameters")

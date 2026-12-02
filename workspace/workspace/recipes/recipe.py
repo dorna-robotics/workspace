@@ -3089,6 +3089,7 @@ class Recipe:
             >>> rcp["inspector_1"].above("place", padding=80)  # 80mm above the inspector
             >>> rcp["tube_rack"].above("A1")                   # 50mm above whatever's at A1
         """
+        self._wire_verb("above", anchor)
         # A tool that declares ``lock_j5`` keeps its wrist pinned for the
         # WHOLE dip cycle — the hover included, so the dive and the lift
         # never carry a wrist roll. ONE rule for every dip site (needle,
@@ -3146,6 +3147,7 @@ class Recipe:
             >>> rcp["inspector_1"].stand("place", offset=[0, 0, 30, 0, 0, 0])
             >>> rcp["inspector_1"].stand("place", offset=[10, 0, 50, 0, 0, 45])
         """
+        self._wire_verb("stand", anchor)
         pick_prm = self.pick_setting(
             anchor, solid_name,
             component=component, actions=[], exit=False,

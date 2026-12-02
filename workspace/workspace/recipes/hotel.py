@@ -52,6 +52,7 @@ class Hotel(Recipe):
         """
         # anchor
         anchor = f"place_{level}"
+        self._wire_verb("pick", anchor)
 
         # pick parameters
         motion_prm = self.pick_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, top_anchor=f"top_{level}", **kwargs)
@@ -95,6 +96,7 @@ class Hotel(Recipe):
             """
             # anchor
             anchor = f"place_{level}"
+            self._wire_verb("place", anchor)
 
             # place parameters
             motion_prm = self.place_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, load_anchor=load_anchor, top_anchor=f"top_{level}", **kwargs)
