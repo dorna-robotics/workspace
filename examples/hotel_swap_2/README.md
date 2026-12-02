@@ -4,11 +4,11 @@ Standalone BT mini-project on the **core_1000** chassis. Two
 `hotel_sbs_100h_4lvl_144` hotels (100 mm shelves on a 144 mm post, the bottom slab is the first shelf)
 stand side by side on `fixture_plate_6` (the +y side of the rail), their
 shelves opening toward the rail. One SBS plate starts on hotel A's top
-shelf and walks through levels 2-4 of both hotels (not the base shelf),
-back to where it started:
+shelf and walks through every level of both hotels, back to where it
+started:
 
 ```
-A4 → B4 → B3 → B2 → A2 → A3 → A4
+A4 → B4 → B3 → B2 → B1 → A1 → A2 → A3 → A4
 ```
 
 ## What this teaches
@@ -27,12 +27,12 @@ cd examples/hotel_swap_2
 sudo python3 main.py
 ```
 
-Operator UI at `http://<ip>:5010/`. `step_count` (1–6) sets how many
-shelf moves to run; 6 is the full walk, back to hotel A's top shelf.
+Operator UI at `http://<ip>:5010/`. `step_count` (1–8) sets how many
+shelf moves to run; 8 is the full walk, back to hotel A's top shelf.
 
 Sim mode by default — works on any machine, no hardware needed.
 
 ## Checked
 
-- `sudo python3 -m workspace.bt.replay examples/hotel_swap_2 --batch 1 6` — solves and replays.
-- IK on a cache-free copy: approach start, contact and exit end on levels 2-4 of both hotels all solve with the normal arm.
+- `sudo python3 -m workspace.bt.replay examples/hotel_swap_2 --batch 1 8` — solves and replays.
+- IK on a cache-free copy: approach start, contact and exit end on all four levels of both hotels all solve with the normal arm.
