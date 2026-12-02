@@ -59,18 +59,18 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 9188
+      "byteLength": 9281
     },
     {
       "buffer": 0,
-      "byteOffset": 9188,
-      "byteLength": 18553
+      "byteOffset": 9281,
+      "byteLength": 18523
     }
   ],
   "buffers": [
     {
       "uri": "needle_dispense_arm.glb.bin",
-      "byteLength": 27741
+      "byteLength": 27804
     }
   ],
   "materials": [

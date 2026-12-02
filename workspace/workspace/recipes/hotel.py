@@ -1,6 +1,5 @@
 from copy import deepcopy
 from mergedeep import merge
-from dorna2 import pose as dorna_pose
 from workspace.recipes.recipe import Recipe, RecipeError
 
 
@@ -11,14 +10,12 @@ class Hotel(Recipe):
         target_offset=[0, 0, 10, 0, 180, 0],
         # motion
         jmove_vaj=[150, 750, 4500],
-        lmove_vaj=[300, 700, 3000],
-        fuse=False, # stop in front of the shelf, in and out
-        fuse_in=False,
+        lmove_vaj=[300, 800, 4000],  # short slide legs: accel + jerk bound them, not the 300 cap
         # IK
         left_approach=True,
-        base_distance=150,
-        rail_step=20, #10
-        rail_span=5, # 5    
+        base_distance=250,
+        rail_step=25, #10
+        rail_span=1, # 5    
         # calibration
         calibrate_abc = True, # True
     )
@@ -38,57 +35,64 @@ class Hotel(Recipe):
         )
         
     
-    def pick(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
+    def pick(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, fuse=False, motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
         """Pick a plate from the hotel shelf at ``level`` using a lateral slide-in approach.
 
         Hotels have side-loaded shelves, so the approach enters from the
         side (``size[0] + padding`` out in X), slides in, descends, picks.
         Exit mirrors that path.
 
+        The lift clears the shelf's own rim, ``top_{level}`` — not the
+        hotel's base ``top``, which would lift the plate the hotel's whole
+        height under the shelf, straight through the shelves above.
+
         Args:
             level: Integer shelf level — builds anchor ``place_{level}``.
             padding, gap: Side offset and clearance (mm).
+            fuse: False (default) — the exit runs to its own stop at the
+                Hotel's lmove speed, so the plate leaves the shelf at
+                slide speed. True — the exit's last group may merge into
+                the next travel (replay fusion), timed by joint limits.
         """
         # anchor
         anchor = f"place_{level}"
+        self._wire_verb("pick", anchor)
 
         # pick parameters
-        motion_prm = self.pick_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, **kwargs)
+        motion_prm = self.pick_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, top_anchor=f"top_{level}", **kwargs)
         if not motion_prm:
             raise RecipeError("pick_setting failed — could not compute pick parameters")
 
-        # height container: from this shelf's top, not the hotel's base
-        if getattr(self.component, "lift_from_shelf", False):
-            motion_prm["height_container"] = abs(dorna_pose.transform_pose([0, 0, 0, 0, 0, 0], from_frame=self.component.assembly[solid_name].pose(f"top_{level}"), to_frame=self.component.assembly[solid_name].pose(anchor))[2])
-
-        # update approach: in front of the shelf, stop before the standoffs, then the rest of the way in
+        # update approach
         motion_prm["approach"] = [
                             [
-                                [self.component.size[0] + padding, 0, motion_prm["height_load"] + motion_prm["height_tool"]+ gap, 0, 0, 0]
-                            ],
-                            [
-                                [self.component.size[0] / 2, 0, motion_prm["height_load"] + motion_prm["height_tool"]+ gap, 0, 0, 0]
+                                [self.component.size[0] + padding, 0, motion_prm["height_load"] + motion_prm["height_tool"]+ gap, 0, 0, 0],
+                                # 53.5 = half the micronic rack (129 / 2) - the SBS gripper's jaw offset (11):
+                                # the jaws stop at the plate's near edge
+                                [53.5 + gap, 0, motion_prm["height_load"] + motion_prm["height_tool"] + gap, 0, 0, 0],
                             ],
                             [
                                 [padding, 0, motion_prm["height_load"] + motion_prm["height_tool"] + gap, 0, 0, 0],
-                                [padding, 0, motion_prm["height_load"], 0, 0, 0]
-                            ],
-                            [
+                                [padding, 0, motion_prm["height_load"], 0, 0, 0],
                                 motion_prm["contact"]
-                            ]
+                            ],
                         ]
 
-        # update exit: out past the standoffs, stop, then out of the shelf
-        motion_prm["exit"] = [[[0, 0, motion_prm["height_container"] + gap, 0, 0, 0],
-                    [0, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
-                    [[self.component.size[0] / 2, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
-                    [[self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]]]
+        # update exit
+        # three groups: the lift off the shelf, a short slide out just above
+        # the rim, then out to the out point — with fuse=True the last
+        # group is the tail that fuses with the next motion
+        motion_prm["exit"] = [[[0, 0, motion_prm["height_container"] + gap, 0, 0, 0]],
+                    [[55+gap, 0, motion_prm["height_container"] + 2*gap, 0, 0, 0]],
+                    [
+                        [self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]
+                    ]]
 
         # run touch
-        return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs)
+        return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs, fuse=fuse)
 
 
-    def place(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, load_anchor="center", motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
+    def place(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, fuse=False, load_anchor="center", motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
             """Place a plate into the hotel shelf at ``level`` via a lateral slide-in.
 
             Mirror of ``pick`` — approaches from the side, slides in, lowers,
@@ -96,28 +100,26 @@ class Hotel(Recipe):
             """
             # anchor
             anchor = f"place_{level}"
+            self._wire_verb("place", anchor)
 
             # place parameters
-            motion_prm = self.place_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, load_anchor=load_anchor, **kwargs)
+            motion_prm = self.place_setting(anchor=anchor, solid_name=solid_name, approach=approach, exit=exit, attachment=attachment, trigger_io=trigger_io, padding=padding, gap=gap, load_anchor=load_anchor, top_anchor=f"top_{level}", **kwargs)
             if not motion_prm:
                 raise RecipeError("place_setting failed — could not compute place parameters")
 
-            # height container: from this shelf's top, not the hotel's base
-            if getattr(self.component, "lift_from_shelf", False):
-                motion_prm["height_container"] = abs(dorna_pose.transform_pose([0, 0, 0, 0, 0, 0], from_frame=self.component.assembly[solid_name].pose(f"top_{level}"), to_frame=self.component.assembly[solid_name].pose(anchor))[2])
-
-            # update approach: in front of the shelf, stop before the standoffs, then the rest of the way in
+            # update approach
             motion_prm["approach"] = [
                             [[self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
-                            [[self.component.size[0] / 2, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
-                            [[0, 0, motion_prm["height_container"] + padding, 0, 0, 0],
-                             [0, 0, motion_prm["height_container"] + gap, 0, 0, 0]],
-                            [motion_prm["contact"]]]
+                            [[60+gap, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
+                            [
+                                [0, 0, motion_prm["height_container"] + padding, 0, 0, 0],
+                                motion_prm["contact"]
+                            ]
+                            ]
 
-            # update exit: out past the standoffs, stop, then out of the shelf
-            motion_prm["exit"] = [[[padding, 0, max(motion_prm["height_load"], motion_prm["height_container"]) + motion_prm["height_tool"] + gap, 0, 0, 0]],
-                        [[self.component.size[0] / 2, 0, max(motion_prm["height_load"], motion_prm["height_container"]) + motion_prm["height_tool"] + gap, 0, 0, 0]],
-                        [[self.component.size[0] + padding, 0, max(motion_prm["height_load"], motion_prm["height_container"]) + motion_prm["height_tool"] + gap, 0, 0, 0]]]
+            # update exit
+            motion_prm["exit"] = [[[padding, 0, max(motion_prm["height_load"], motion_prm["height_container"]) + motion_prm["height_tool"] + gap, 0, 0, 0],
+                        [self.component.size[0] + padding, 0, max(motion_prm["height_load"], motion_prm["height_container"]) + motion_prm["height_tool"] + gap, 0, 0, 0]]]
 
             # run touch
-            return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs)
+            return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs, fuse=fuse)

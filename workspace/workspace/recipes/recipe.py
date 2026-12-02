@@ -621,8 +621,18 @@ class Recipe:
 
     @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def _solve_ik(self, target_solid, target_anchor, offset, tool_dict, j5_override=None):
-        """Solve IK for a single offset with optional calibration. Returns joint values."""
+        """Solve IK for a single offset with optional calibration. Returns joint values.
+
+        Calibration corrects the target pose and, where a multi-yaw probe
+        calibration stored one, adds the measured wrist correction to j5
+        after IK. A j5 pin (``j5_override``, e.g. a tool's ``lock_j5``)
+        wins over that correction."""
+        dj5 = 0.0
         if self.calibration:
+            cal = self.core.calibration
+            if cal.has_j5(self.calibration_name):
+                dj5 = cal.j5(target_solid.pose(anchor=target_anchor, offset=offset),
+                             dict_name=self.calibration_name)
             offset = self._calibrate_offset(target_solid, target_anchor, offset)
 
         J, C = self.core.IK(
@@ -647,6 +657,8 @@ class Recipe:
             # nearest 360°-equivalent of the live j5 (same shaft
             # angle, no unwinding); identity on a limited robot.
             J[5] = self.core.unwrap_j5(j5_override)
+        elif dj5:
+            J[5] = float(J[5]) + dj5
 
         return J
 
@@ -1999,7 +2011,7 @@ class Recipe:
             height_load = 0
         return tool, load_list, height_load
 
-    def _compute_pick_heights(self, component, solid_name, anchor, tool, load_list, tool_tcp_z_offset=0, tool_tip_z_offset=0):
+    def _compute_pick_heights(self, component, solid_name, anchor, tool, load_list, tool_tcp_z_offset=0, tool_tip_z_offset=0, top_anchor="top"):
         """Compute heights for pick operations. Returns (height_load, height_container, height_tool, pose_offset, tool_body)."""
         height_load = 0
         grab_z = 0.0
@@ -2023,7 +2035,7 @@ class Recipe:
         height_container = abs(
             dorna_pose.transform_pose(
                 [0, 0, 0, 0, 0, 0],
-                from_frame=component.assembly[solid_name].pose("top"),
+                from_frame=component.assembly[solid_name].pose(top_anchor),
                 to_frame=component.assembly[solid_name].pose(anchor), # "place"
             )[2]
         )
@@ -2465,9 +2477,15 @@ class Recipe:
         soft_exit=True,
         compliant=True,
         axis_offset=None,
+        top_anchor="top",
         **kwargs,
     ):
         """Compute the motion-parameter dict that ``pick`` (and friends) feed to ``touch``.
+
+        ``top_anchor`` names the container rim the item is lifted clear of
+        (``height_container``): the component's ``top`` by default; a
+        multi-slot container passes its slot's own rim (a hotel shelf's
+        ``top_<level>``).
 
         Call this directly when you need to tweak the returned fields before
         running the motion (see subclass overrides in ``adapter.py``, ``hotel.py``).
@@ -2554,6 +2572,7 @@ class Recipe:
         height_load, height_container, height_tool, pose_offset, tool_body = self._compute_pick_heights(
             component, solid_name, anchor, tool, load_list,
             tool_tcp_z_offset=tool_tcp_z_offset, tool_tip_z_offset=tool_tip_z_offset,
+            top_anchor=top_anchor,
         )
 
         # The axis moved sideways (a dip site's dip_offset): the grab
@@ -2785,9 +2804,13 @@ class Recipe:
         gravity_offset=1,
         soft_approach=True,
         soft_exit=False,
+        top_anchor="top",
         **kwargs,
     ):
         """Compute the motion-parameter dict for ``place`` / friends.
+
+        ``top_anchor``: the container rim the load is lowered past
+        (``height_container``) — see ``pick_setting``.
 
         Mirror of ``pick_setting`` for the reverse direction: assumes the
         gripper already holds the load (``solid_attached_to_tool``) and plans
@@ -2855,7 +2878,7 @@ class Recipe:
             -dorna_pose.transform_pose(
                 offset,
                 from_frame=component.assembly[solid_name].pose(anchor),
-                to_frame=component.assembly[solid_name].pose("top"),
+                to_frame=component.assembly[solid_name].pose(top_anchor),
             )[2],
             0,
         )
@@ -3074,6 +3097,7 @@ class Recipe:
             >>> rcp["inspector_1"].above("place", padding=80)  # 80mm above the inspector
             >>> rcp["tube_rack"].above("A1")                   # 50mm above whatever's at A1
         """
+        self._wire_verb("above", anchor)
         # A tool that declares ``lock_j5`` keeps its wrist pinned for the
         # WHOLE dip cycle — the hover included, so the dive and the lift
         # never carry a wrist roll. ONE rule for every dip site (needle,
@@ -3131,6 +3155,7 @@ class Recipe:
             >>> rcp["inspector_1"].stand("place", offset=[0, 0, 30, 0, 0, 0])
             >>> rcp["inspector_1"].stand("place", offset=[10, 0, 50, 0, 0, 45])
         """
+        self._wire_verb("stand", anchor)
         pick_prm = self.pick_setting(
             anchor, solid_name,
             component=component, actions=[], exit=False,
@@ -3600,7 +3625,25 @@ class Recipe:
             return [calibration_targets]
         return list(calibration_targets)
 
-    def calibrate(self, calibration_targets, tool_anchor, mode):
+    def calibrate(self, calibration_targets, tool_anchor, mode, yaws=1, retreat=None):
+        """Probe-calibrate ``calibration_targets`` (clb anchor name or list).
+
+        tool_anchor: the probe's production yaw (``tcp_<deg>``).
+        mode: "precise" (3-pocket jig, an off-axis vertical probe such as
+            probe_vertical_offset_22_5 / _50) or "simple".
+        yaws: precise mode only. 1 (default) = the production yaw only, no
+            j5. More (4 = every 90°, the production yaw last) probes each
+            anchor at that many yaws evenly spaced from ``tool_anchor`` and
+            stores the yaw-averaged pose plus the measured wrist (j5)
+            correction — set it explicitly for an off-axis vertical probe
+            (tool racks). A probe without a ``tcp_<deg>`` family (the
+            sideways probe_horizontal) is an error with yaws > 1.
+        retreat: offsets ``[x, y, z]`` in the clb anchor's frame, driven
+            after each yaw (e.g. up off the jig, out of a tool rack's open
+            front) so the wrist turns clear of the station. None = turn at
+            the staging point above the anchor.
+        See docs/calibration-guide.md.
+        """
         if self.core.current_tool() is None:
             raise RecipeError("no probe tool attached to the robot")
         if calibration_targets is None:
@@ -3613,7 +3656,7 @@ class Recipe:
 
         targets = self._resolve_calibration_targets(calibration_targets)
 
-        pc = ProbeCalibration(self, tool_anchor=tool_anchor, mode=mode)
+        pc = ProbeCalibration(self, tool_anchor=tool_anchor, mode=mode, yaws=yaws, retreat=retreat)
         for anchor in targets:
             # ProbeCalibration owns the whole approach: its gross staging move
             # uses the probe tool's tcp-anchor orientation, unlike above()

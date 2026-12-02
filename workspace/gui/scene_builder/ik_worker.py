@@ -14,8 +14,11 @@ Handshake (stdout, first line):
 Request  (stdin):  {"recipe": "anode", "offset": [x,y,z,a,b,c],
                     "params": {...}}   # optional per-SOLVE overrides:
                     # base_distance / rail_step / rail_span /
-                    # left_approach / ref_joints. Session scratch for
-                    # the builder's parameter experiments — never
+                    # left_approach / ref_joints / target_anchor (any
+                    # anchor of the target solid), and tcp — the point
+                    # the drag moves, xyzabc in the flange frame
+                    # (default all zeros = the flange). Session scratch
+                    # for the builder's parameter experiments — never
                     # persisted, never mutates the recipe's own row.
 Response (stdout): {"ok": true, "status": 2, "joints": [...], "solids": {name: world_pose6}}
 
@@ -208,6 +211,9 @@ def main(project_dir):
             if comp is not None:
                 solid = comp.assembly[row["target_solid_name"]]
                 row["anchor_world"] = _pose6(solid, row["target_anchor"])
+                # every anchor of the target solid — the builder can
+                # move the drag to any of them (params.target_anchor)
+                row["anchors"] = {a: _pose6(solid, a) for a in solid.anchors}
                 recipes[name] = (row, solid)
             info[name] = row
         except Exception as ex:
@@ -236,14 +242,20 @@ def main(project_dir):
             # Per-solve overrides — copy, never mutate the stored row.
             prm = dict(row)
             for k in ("base_distance", "rail_step", "rail_span",
-                      "left_approach", "ref_joints"):
+                      "left_approach", "ref_joints", "target_anchor"):
                 if k in (req.get("params") or {}):
                     prm[k] = req["params"][k]
             offset = req.get("offset") or prm["target_offset"]
+            # The point the drag moves, in the flange frame: the flange
+            # itself (all zeros, the default) or a builder-only tcp.
+            tcp = (req.get("params") or {}).get("tcp") or [0, 0, 0, 0, 0, 0]
             J, C = core.IK(
                 target_solid=solid,
                 target_anchor=prm["target_anchor"],
                 target_offset=[float(v) for v in offset],
+                tool_solid=core.robot_flange,
+                tool_anchor="output",
+                tool_offset=[float(v) for v in tcp],
                 base_distance=prm["base_distance"],
                 rail_step=prm["rail_step"],
                 rail_span=prm["rail_span"],

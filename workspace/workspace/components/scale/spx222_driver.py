@@ -67,9 +67,9 @@ class SPX222:
         # Drain any bytes the balance / serial-to-Ethernet bridge had
         # queued from a previous session BEFORE our first command. In the
         # field these are leftover ``ES`` (MT-SICS "not executable") echoes;
-        # if not flushed, the first ``I2`` read returns ``ES`` instead of
-        # the identity reply and the connect spuriously "fails" until a
-        # manual retry. Draining on connect makes the first handshake
+        # if not flushed, the first command's read returns ``ES`` instead
+        # of its reply and the connect spuriously "fails" until a manual
+        # retry. Draining on connect makes the first handshake
         # reliable. (Observed: ``b'ES\r\nES\r\n…'`` on a cold connect.)
         self._drain()
         return True
@@ -139,21 +139,17 @@ class SPX222:
             return ""
 
     # ==================================================
-    # Identity / connection check
+    # Connection check
     # ==================================================
-
-    def info(self) -> str:
-        """MT-SICS I2 → model + capacity, e.g. 'SPX222 220.90 g'. "" if silent."""
-        raw = self._query("I2")
-        if '"' in raw:                    # I2 A "SPX222 220.90 g"
-            return raw.split('"')[1].strip()
-        return ""
 
     def check_connection(self) -> bool:
         """True only if the balance actually answered — socket up AND talking.
-        Asks for a weight (SI), not the identity (I2): an SPX222 behind
-        the Ohaus Ethernet kit locks up — display and buttons included —
-        partway through an I2 reply, while SI answers every time."""
+        Asks for a weight (SI), never the identity (I2): an SPX222 behind
+        the Ohaus Ethernet kit can lock up partway through an I2 reply —
+        display and buttons included, until reset by hand — while SI
+        answers every time (veracyte bench, 2026-12-01). A balance in
+        standby or overload still answers SI, so this is a link test,
+        not a "ready to weigh" test (that is ``Reading.usable``)."""
         return self.weigh().connected
 
     # ==================================================
@@ -187,8 +183,8 @@ class SPX222:
     def wake(self, timeout: float = 10.0, poll: float = 0.5) -> Reading:
         """Bring a balance out of standby and wait until it weighs.
 
-        A balance in standby still answers the identity query (I2) but
-        every SI reads underload until someone presses On/Zero. Sends
+        A balance in standby still answers, but every SI reads underload
+        until someone presses On/Zero. Sends
         the Ohaus native ``ON`` (not MT-SICS: the reply is a raw
         ``OK!`` line, read as-is), then polls SI every ``poll`` s until
         the reading is usable (not underload / overload) or ``timeout``

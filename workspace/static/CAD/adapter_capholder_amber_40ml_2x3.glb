@@ -1,6 +1,6 @@
 {
   "asset": {
-    "generator": "glTF-Transform v4.5.1",
+    "generator": "glTF-Transform v4.4.0",
     "version": "2.0"
   },
   "accessors": [
@@ -12,11 +12,11 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 827,
+      "count": 828,
       "max": [
         2.749774932861328,
-        0.5999674797058105,
-        0.25050783157348633
+        0.600078821182251,
+        0.2505083680152893
       ],
       "min": [
         -2.749774932861328,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 827
+      "count": 828
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 2943
+      "byteLength": 2942
     }
   ],
   "buffers": [
     {
       "uri": "adapter_capholder_amber_40ml_2x3.glb.bin",
-      "byteLength": 2943
+      "byteLength": 2942
     }
   ],
   "materials": [

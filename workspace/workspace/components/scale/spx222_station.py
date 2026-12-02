@@ -97,8 +97,10 @@ class SPX222Station:
     def recover(self) -> bool:
         """(Re)establish the TCP link. ALWAYS attempts the real connect
         — sim does not change this (device-guide §16). Rebuilds the
-        driver, connects, verifies the balance answers (``SI``), then
-        WAKES it (``SPX222.wake``): a balance in standby answers SI but
+        driver, connects, verifies the balance answers (``SI`` — never
+        ``I2``, which can lock the balance up; see
+        ``SPX222.check_connection``), then WAKES it (``SPX222.wake``):
+        a balance in standby answers but
         weighs only underload until On/Zero is pressed — reported ok it
         was a green scale whose first weigh failed (bna, 2026-10-01).
         ok only when a usable reading came back; otherwise down, and

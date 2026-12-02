@@ -144,7 +144,7 @@ These declare the anchor + offset the constructor probes with
 |---|---|---|
 | `calibration` | `True` | If `True`, every IK solve passes through `_calibrate_offset` to apply the stored correction. Set `False` for sim or uncalibrated stations. |
 | `calibration_name` | `None` | Storage key for the calibration. If `None`, auto-generated as `{component.name}_{left_approach}_{base_distance}_{rail_step}_{rail_span}` — uniqueness depends on the IK params that produced the corrections. |
-| `calibrate_abc` | `False` | If `True`, calibration corrects the ABC rotation vector (degrees) as well as XYZ. `False` = position-only correction (the common case). |
+| `calibrate_abc` | `False` | If `True`, each calibration point is applied as a rigid motion: its measured rotation turns the target's orientation AND its position about the calibrated anchor (a tilted rack moves the slot with it), plus the measured shift. `False` = shift-only correction, orientation untouched (the common case). |
 | `calibration_targets` | `None` | `{solid_name: [anchor_names]}` mapping for `calibrate()` to walk. If `None`, auto-discovered from every assembly solid by collecting anchors prefixed `clb_`. |
 | `calibration_target_offset` | `[0,0,8,0,0,0]` | Offset applied during calibration touch — typically 8 mm above the calibration mark so the tool seats correctly. |
 | `calibration_tool_solid_name` | `"body"` | Sub-solid of the calibration tool that holds the probe anchor. |
@@ -305,6 +305,13 @@ pass is in the same frame `pick_setting` uses internally.
   normal careful approach with a short 10 mm pull-off. The clearance
   is measured above `max(height_load, height_container)`, so a small
   number still clears a tall stack; `exit=0` is rejected (use `False`).
+- **`height_container`** — how far the container's rim stands above
+  the slot: the component's `top` anchor by default. A container with
+  several slots passes the slot's own rim as `top_anchor=` to
+  `pick_setting` / `place_setting` — `Hotel` passes `top_<level>`.
+  Measured from the base `top`, a hotel's upper shelves would lift the
+  plate the hotel's whole height under the shelf, through the shelves
+  above.
 - **`target_offset`** — the exact final touch-down pose. For
   `pick`/`place` it's the anchor itself (transformed via `pose_offset`).
   For `above`/`stand` it's `None` so the motion stops at the single

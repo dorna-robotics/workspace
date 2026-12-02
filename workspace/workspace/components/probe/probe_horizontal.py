@@ -19,7 +19,8 @@ class ProbeHorizontal(Probe):
     # probing axis would tilt the flange off vertical. tcp_0 hangs the tool
     # flange-down, as the gripper is when it slides into a hotel.
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-69, 0, 4.5, 69.282032, 69.282032, 69.282032], "tip": [-69, 0, 4.5, 69.282032, 69.282032, 69.282032]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-69, 0, 4.5, 69.282032, 69.282032, 69.282032], "tip": [-70, 0, 4.5, 69.282032, 69.282032, 69.282032]}},
+        ball_radius=1.0,   # mm — the tcp is the ball centre
         collision_box=
             {"body": [
                 {"pose": [0.0, 25.5, 9 / 2, 0.0, 0.0, 0.0], "scale": [38, 89, 9]},

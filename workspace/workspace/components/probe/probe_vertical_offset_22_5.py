@@ -8,8 +8,11 @@ from workspace.components.factory import register
 from workspace.components.probe.probe import Probe
 
 
-@register("probe_vertical")
-class ProbeVertical(Probe):
+@register("probe_vertical_offset_22_5")
+class ProbeVerticalOffset22_5(Probe):
+    # The short straight-down probe, its tip ball 15 mm off the flange axis
+    # (formerly "probe_vertical") — precise mode on the three-pocket jig.
+    # Mesh: static/CAD/probe_vertical_offset_22_5.glb.
     # tcp abc = Rx(180): the rod meets the pocket straight down (tool +Z into
     # pocket -Z). That rod-tip position + straight-down orientation live once in
     # the DEFAULTS "tcp" below, which is only the BASE for the tcp_<deg> yaw
@@ -20,7 +23,11 @@ class ProbeVertical(Probe):
     TCP_YAWS = [0, 45, 90, 135, 180, -45, -90, -135]
 
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-15, 0, 28.5, 180, 0, 0], "tip": [-15, 0, 28.5, 180, 0, 0]}},
+        # tcp = centre of the 1 mm-radius tip ball (measured 28.0 on the
+        # bench), tip = its bottom; ball_radius takes the contact from the
+        # centre to the surface along the surface normal (ProbeCalibration).
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp": [-15, 0, 28.0, 180, 0, 0], "tip": [-15, 0, 29.0, 180, 0, 0]}},
+        ball_radius=1.0,
         collision_box=
             {"body": [
                 {"pose": [0, 0.0, (28.5/2), 0.0, 0.0, 0.0], "scale": [43, 43, 28.5], "padding_enabled": True},  # [xyzabc] , [lx,ly,lz]

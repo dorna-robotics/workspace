@@ -44,7 +44,7 @@ from dorna2.pose import xyzabc_to_T
 from workspace.j2 import render_text
 
 MAX_POINTS = 8          # a station with more (an SBS adapter has 24) gets its corners and middle
-PROBE = {"simple": "probe_vertical_50", "precise": "probe_vertical_offset", "sideways": "probe_horizontal"}
+PROBE = {"simple": "probe_vertical_50", "precise": "probe_vertical_offset_50", "sideways": "probe_horizontal"}
 # A station a long tool works at (a pipettor or a needle reaches lower than a
 # gripper) is probed with the long rod instead of probe_vertical_50 — when the
 # scene holds such a tool: its dip / dosing / pH sites and its tip racks. A
@@ -318,7 +318,7 @@ def build(main_py, port=5997):
         stations[alias]["shares"] = also
 
     # simple stations first (the 50 mm rod, then the long one), then the tool racks (the offset probe), then sideways points
-    rank = {"probe_vertical_50": 0, LONG_PROBE: 1, "probe_vertical_offset": 2, "probe_horizontal": 3}
+    rank = {"probe_vertical_50": 0, LONG_PROBE: 1, "probe_vertical_offset_50": 2, "probe_horizontal": 3}
     order = sorted(stations, key=lambda h: rank.get(stations[h]["probe"], 3))
     rail = getattr(core, "rail_cfg", None) or {}
     out = dict(ok=True, project=launch.get("project_name") or os.path.basename(project_dir),

@@ -5,8 +5,8 @@ from dorna2 import Solid
 from workspace.components.factory import register
 
 
-# Calibration block — the probing target the calibration runner's probes
-# touch (gui/calibration/run.py, components/probe_calibration.py). Mesh:
+# Calibration block — the probing target the calibration probes touch
+# (components/probe_calibration.py). Mesh:
 # static/CAD/calibration_block.glb. 50 x 25 x 12 mm; mm, Z up; z = 0 on the
 # station it is mounted on.
 #

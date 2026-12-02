@@ -1,0 +1,37 @@
+# hotel_swap_2 example — launch config.
+
+project_name: hotel_swap_2_example
+port:         5010
+scene:        [scene/core_1000.j2, scene/layout.j2]
+recipes:      recipes.j2
+actions:      actions.py
+checks:       checks.py
+
+plan_window:  4
+scheduler:    cpsat
+
+
+# Where the platform writes — relative to this folder, or absolute.
+# Not declared = off: run records stay in memory, no replay is saved,
+# a file parameter's Open has no folder.
+records:  records         # each run's rt.record files: <run>/records.jsonl, .csv
+replays:  replays         # replay recordings
+uploads:  uploads         # where a file parameter's Open browses
+
+# The file browser's tabs, in this order — display only: listing a
+# folder never makes anything be saved into it.
+# read_only: true = browse and download only.
+folders:
+  - {key: records,  label: Records,  path: records,  read_only: false}
+  - {key: uploads,  label: Uploads,  path: uploads,  read_only: false}
+  - {key: captures, label: Captures, path: captures, read_only: false}
+  - {key: replays,  label: Replays,  path: replays,  read_only: false}
+  - {key: log,      label: Log,      path: log,      read_only: true}   # the project's console, orchestrator-written
+default:
+  step_count:
+    type: int
+    default: 8
+    label: Step count
+    hint: Shelf moves of the walk A4 → B4 → B3 → B2 → B1 → A1 → A2 → A3 → A4. 8 = the full walk, back to hotel A's top shelf.
+    min: 1
+    max: 8

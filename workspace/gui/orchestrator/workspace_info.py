@@ -212,13 +212,14 @@ class _RunLog:
         try:
             from workspace.project_dirs import hand_back
             run_dir = os.path.join(self.log_dir, stamp)
-            fresh = not os.path.isdir(run_dir)
             os.makedirs(run_dir, exist_ok=True)
             files = tuple(open(os.path.join(run_dir, n), "a", buffering=1, encoding="utf-8")
                           for n in ("workspace.log", "steps.log"))
-            if fresh:
-                for p in (run_dir, *(f.name for f in files)):
-                    hand_back(p)
+            # Always, not only when this pump made the folder: the
+            # workspace writes into it too (robot.jsonl) and may get there
+            # first.
+            for p in (run_dir, *(f.name for f in files)):
+                hand_back(p)
             self.files = files
             self._prune()
         except Exception:

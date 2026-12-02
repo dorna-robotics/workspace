@@ -59,18 +59,18 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 5510
+      "byteLength": 5506
     },
     {
       "buffer": 0,
-      "byteOffset": 5510,
+      "byteOffset": 5506,
       "byteLength": 740
     }
   ],
   "buffers": [
     {
       "uri": "robot_A4.glb.bin",
-      "byteLength": 6250
+      "byteLength": 6246
     }
   ],
   "materials": [

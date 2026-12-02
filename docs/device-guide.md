@@ -337,7 +337,7 @@ per device, by `attach_device(reports_link_loss=...)`:
   with `ping()`. A device that
 must not be probed on its link can still opt in with a `ping()` that
 does no I/O (link flag only): the OHAUS SPX222 does, so a balance found
-in standby (it answers `I2`, weighs only underload until On/Zero) is
+in standby (it answers, but `SI` reads only underload until On/Zero) is
 `down` "balance in standby: press On/Zero" and turns `ok` by itself
 once someone presses the button — its `recover()` sends `ON`, polls `SI`
 for a usable reading, and never zeroes (a vial may be on the pan).

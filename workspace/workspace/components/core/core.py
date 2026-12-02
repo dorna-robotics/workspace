@@ -599,6 +599,16 @@ class Core:
             # Joints unchanged -> no geometry change -> don't touch scene
             return
 
+        self.set_tree_joints(joints)
+
+    def set_tree_joints(self, joints):
+        """Pose the kinematic tree at ``joints`` (j0..j5 + rail axis) —
+        forward kinematics on the scene itself. ``update_pose`` calls it
+        with the live joints; the probe calibration calls it with the
+        joints the controller latched at a probe trigger, then
+        ``update_pose`` puts the tree back on the live robot."""
+        joints = list(joints)
+
         # Update cached joints
         self._last_joints = joints
 
@@ -606,7 +616,6 @@ class Core:
         if hasattr(self.workspace, "_scene_dirty"):
             self.workspace._scene_dirty = True
 
-        # --- Apply new joint values to kinematic chain as before ---
         if self.has_rail:
             self.rail_carriage.attach_to(
                 parent=self.rail_base,
@@ -1837,10 +1846,26 @@ class Core:
             return v
         return str(v)
 
+    # The open run's robot.jsonl — class state, shared by every Core: the
+    # run folder is one per run, not per robot. ``_robot_run_dir`` is the
+    # folder the handle belongs to (None = no run open).
+    _robot_run_lock = threading.Lock()
+    _robot_run_dir = None
+    _robot_run_f = None
+
     def _robot_log_write(self, rec):
-        """Append one row to core/robot_log.jsonl. Same rotation rule
-        as the fusion journal: at boot, past 2 MB the file moves to
-        .old, one generation kept. Never raises, never blocks."""
+        """Append one row to core/robot_log.jsonl — the station's rolling
+        journal, written run or not. Same rotation rule as the fusion
+        journal: at boot, past 2 MB the file moves to .old, one
+        generation kept. While a run is open the same line also goes to
+        the run's own log/<stamp>/robot.jsonl (``_robot_run_write``),
+        which nothing rotates: the run's complete wire record. Never
+        raises, never blocks."""
+        try:
+            line = json.dumps(rec, separators=(",", ":")) + "\n"
+        except Exception:
+            return
+        self._robot_run_write(line)
         try:
             if getattr(self, "_robot_log_path", None) is None:
                 d = self._core_dir()
@@ -1855,9 +1880,49 @@ class Core:
                 except Exception:
                     pass
             with open(self._robot_log_path, "a") as f:
-                f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+                f.write(line)
         except Exception:
             pass
+
+    def _robot_run_write(self, line):
+        """The run's copy of a robot_log line: log/<stamp>/robot.jsonl
+        while ``rt.run_log_dir`` names an open run, nothing otherwise.
+        The file is opened once per run (line-buffered, so every line is
+        on disk when written) and closed on the first line after the run
+        ended. A folder that cannot be written is said once in the
+        console and not retried for that run. Never raises."""
+        try:
+            d = self.workspace.rt.run_log_dir
+        except Exception:
+            d = None
+        with Core._robot_run_lock:
+            if d != Core._robot_run_dir:
+                f = Core._robot_run_f
+                if f is not None:
+                    try:
+                        f.close()
+                    except Exception:
+                        pass
+                Core._robot_run_f = None
+                Core._robot_run_dir = d
+                if d:
+                    try:
+                        from workspace.project_dirs import hand_back
+                        os.makedirs(d, exist_ok=True)
+                        hand_back(d)
+                        f = open(os.path.join(d, "robot.jsonl"), "a",
+                                 buffering=1, encoding="utf-8")
+                        hand_back(f.name)
+                        Core._robot_run_f = f
+                    except Exception as ex:
+                        print(f"[robot_log] cannot write {d}/robot.jsonl: {ex} "
+                              f"— this run has no robot.jsonl", flush=True)
+            f = Core._robot_run_f
+            if f is not None:
+                try:
+                    f.write(line)
+                except Exception:
+                    pass
 
     def robot_journal(self, cmd, args, kwargs):
         """One JSONL line per command handed to the robot api

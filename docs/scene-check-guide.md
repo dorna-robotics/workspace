@@ -638,6 +638,12 @@ Agreed 2026-11-24. Three checks with different jobs. A decision rule
 combines them so the system is never silently wrong. Nothing here is in the
 vision server yet; sections 3, 4 and 14 are the measured parts.
 
+In the vision server and in each run's records the checks have plain names:
+check A is `place_state`, before/after is `place_change`, check B is
+`foreign_object`. What a run saves (photos, crops, every check result,
+every operator answer) and in which format is
+`docs/data-collection-guide.md`.
+
 ### 15.1 The three checks
 
 | Check | Question | Method | When it runs | Cost | Status |
@@ -705,14 +711,16 @@ does not know what a place should hold. That is why all three are kept.
   - the camera fit and the bench reference frame.
 - **What the workspace gives it:**
   - the plan state of every place;
-  - action events with the places they touch: "before" is taken when the
-    action starts, "after" when the robot is clear of the view.
-- **What it sends back:**
-  - per place: answer, confidence, sure / unsure;
-  - per action: pass / fail;
-  - from check B: boxes with scores.
+  - an event at every action's start and end, with the action's `args`:
+    "before" is the frame just before the start; "after" is 0.5 s after the
+    end in v1, "when the robot is clear of the view" later.
+- **What it sends back:** one `photo` record per saved image and one `check`
+  record per result (answer, confidence, the plan's expectation, pass; boxes
+  for `foreign_object`). The workspace prints them as `[episode]` lines, so
+  they land in the run's `episode.jsonl` (data-collection-guide §3-4).
 - **Operator questions:** a pause with the crop and the choices, through the
-  HMI (`docs/hmi-guide.md`). The answer is stored for the next adapter update.
+  HMI (`docs/hmi-guide.md`). The answer is an `operator_answered` record in
+  the run's folder, with its crop: the data for the next adapter update.
 - **Adapter update job:** retrain from the stored answers on demand or at
   night. Then test on held-out site photos before switching to the new
   adapter.

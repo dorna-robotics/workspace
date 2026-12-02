@@ -465,6 +465,22 @@ the workspace makes on the server (the workspace publishes it).
 - **A camera dies (USB)**: the vision server's per-camera AutoRecover
   reconnects it when it reappears; its own card goes red meanwhile. A
   read on it fails as above, so the run pauses on the server card too.
+- **When a camera is down — one rule, every driver: an open camera is
+  judged by its own session, never by a probe.** It is down only when
+  it cannot deliver a frame AND its session cannot be rebuilt. A GigE
+  (Hikrobot) camera has two authorities, both through one heal
+  (rebuild when the camera answers, else down): the SDK's session-lost
+  event (its control-channel heartbeat) between grabs, and a grab that
+  cannot be served. Broadcast discovery and ping probe the NETWORK —
+  on a streaming link their replies are lost with the camera fine
+  (2026-11-24: 5 false downs in 17 min; 2026-11-30: both cameras at
+  once, each a paused run) — so they only find a LOST camera coming
+  back. USB cameras use their own direct signal (uEye: the kernel's
+  sysfs device; OAK: its device handle). Every heal is logged in the
+  vision unit's journal (`camera.HikRobot: … session rebuilt …`) and
+  counted in `camera_info`'s `heals`, and so is every capture that lost
+  packets: a camera that needs them has a cable, a switch port or a PoE
+  budget to look at — read them before blaming the software.
 - **`get_img` fails**: an image is observability — logged, None, the
   server card untouched, the run goes on.
 - **Launch-time**: an unreachable server (or a bad serial) fails the

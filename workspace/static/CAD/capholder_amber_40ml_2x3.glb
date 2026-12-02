@@ -1,6 +1,6 @@
 {
   "asset": {
-    "generator": "glTF-Transform v4.5.1",
+    "generator": "glTF-Transform v4.4.0",
     "version": "2.0"
   },
   "accessors": [
@@ -12,11 +12,11 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1384,
+      "count": 1320,
       "max": [
         6.25,
-        1.2000000476837158,
-        4.25
+        1.2001769542694092,
+        4.249664306640625
       ],
       "min": [
         -6.25,
@@ -27,25 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1384
-    },
-    {
-      "type": "VEC2",
-      "componentType": 5126,
-      "count": 1384
+      "count": 1320
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 6069
+      "byteLength": 4020
     }
   ],
   "buffers": [
     {
       "uri": "capholder_amber_40ml_2x3.glb.bin",
-      "byteLength": 6069
+      "byteLength": 4020
     }
   ],
   "materials": [
@@ -75,8 +70,7 @@
         {
           "attributes": {
             "POSITION": 1,
-            "NORMAL": 2,
-            "TEXCOORD_0": 3
+            "NORMAL": 2
           },
           "mode": 4,
           "material": 0,
@@ -86,8 +80,7 @@
               "bufferView": 0,
               "attributes": {
                 "POSITION": 0,
-                "NORMAL": 1,
-                "TEXCOORD_0": 2
+                "NORMAL": 1
               }
             }
           }

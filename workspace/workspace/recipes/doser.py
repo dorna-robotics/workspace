@@ -60,6 +60,7 @@ class DosingSite(DipSite):
         ``pick_tip``); the pump's eject is also a Home, so the plunger
         ends homed either way.
         """
+        self._wire_verb("eject_tip", anchor)
         component, solid_name = self._resolve_attached_component()
 
         # find the pipette

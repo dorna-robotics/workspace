@@ -1,0 +1,66 @@
+# hotel_swap_2 example — layout on the core_1000 chassis.
+# Two hotels at the far end of fixture_plate_1, one SBS plate on hotel
+# A's top shelf, and the tool rack holding the SBS-width gripper.
+
+# Hotel A — 4-level SBS hotel (100 mm shelves, the base is level 1), its
+# back on fixture_plate_6's far edge (the +y side of the rail), its
+# shelves opening toward the rail (-y).
+hotel_0:
+  type: "hotel_sbs_100h_4lvl_144"
+  attach:
+    parent_name: "fixture_plate_6"
+    parent_solid: "body"
+    parent_anchor: "E2"
+    child_solid: "body"
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 180]
+
+# Hotel B — beside hotel A (+x), same edge, same orientation.
+hotel_1:
+  type: "hotel_sbs_100h_4lvl_144"
+  attach:
+    parent_name: "fixture_plate_6"
+    parent_solid: "body"
+    parent_anchor: "E7"
+    child_solid: "body"
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 180]
+
+# Tool rack — holds the SBS-width gripper, at the far end of the bench
+# (fixture_plate_8 / E17, where core_1000 benches keep their tool racks).
+# Not the core_500 examples' fixture_plate_5 / B18: on core_1000 that
+# spot is where the robot base stands at rail 0.
+tool_rack_144mm_1:
+  type: "tool_rack_144mm"
+  attach:
+    parent_name: "fixture_plate_8"
+    parent_solid: "body"
+    parent_anchor: "E17"
+    child_solid: "body"
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 90]
+
+# ── populated items ──────────────────────────────────────────────
+
+gripper_sbs_width_1:
+  type: "gripper_sbs_width"
+  has_tool_changer: true
+  attach:
+    parent_name: "tool_rack_144mm_1"
+    parent_solid: "body"
+    parent_anchor: "place"
+    child_solid: "tool_changer_tool_side"
+    child_anchor: "tool_rack_connection"
+    offset: [0, 0, 0, 0, 0, 0]
+
+# The one SBS plate, on hotel A's top shelf (level 4, place_3). The walk
+# moves it through every level of both hotels and back here.
+plate_0:
+  type: "rack_autosampler_2ml"
+  attach:
+    parent_name: "hotel_0"
+    parent_solid: "body"
+    parent_anchor: "place_3"
+    child_solid: "body"
+    child_anchor: "center"
+    offset: [0, 0, 0, 0, 0, 0]

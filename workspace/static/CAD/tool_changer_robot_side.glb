@@ -59,18 +59,18 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 5123
+      "byteLength": 5083
     },
     {
       "buffer": 0,
-      "byteOffset": 5123,
+      "byteOffset": 5083,
       "byteLength": 311
     }
   ],
   "buffers": [
     {
       "uri": "tool_changer_robot_side.glb.bin",
-      "byteLength": 5434
+      "byteLength": 5394
     }
   ],
   "materials": [

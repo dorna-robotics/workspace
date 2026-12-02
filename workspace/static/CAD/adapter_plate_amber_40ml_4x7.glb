@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 2256
+      "count": 2250
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 828,
+      "count": 824,
       "max": [
         10.249774932861328,
         0.5999674797058105,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 828
+      "count": 824
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 2614
+      "byteLength": 2636
     }
   ],
   "buffers": [
     {
       "uri": "adapter_plate_amber_40ml_4x7.glb.bin",
-      "byteLength": 2614
+      "byteLength": 2636
     }
   ],
   "materials": [

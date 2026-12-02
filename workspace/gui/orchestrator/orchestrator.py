@@ -317,6 +317,13 @@ class Orchestrator:
         # not), caches evaporate on reboot, and the SD sees no bytecode
         # writes at all. Cost: one recompile per module per boot.
         env.setdefault("PYTHONPYCACHEPREFIX", "/tmp/pycache")
+        # The project's log/ folder, so the workspace's own per-run
+        # writers (Runtime.run_log_dir -> robot.jsonl) land in the same
+        # log/<stamp>/ the pump fills. Unset = no project folder.
+        if ws.run_log_dir:
+            env["WORKSPACE_LOG_DIR"] = ws.run_log_dir
+        else:
+            env.pop("WORKSPACE_LOG_DIR", None)
 
         # Make sure <project_dir>/log/ exists before opening the log.
         ws.ensure_log_dir()

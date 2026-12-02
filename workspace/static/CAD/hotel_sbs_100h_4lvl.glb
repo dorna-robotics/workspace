@@ -7,40 +7,40 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 6618
+      "count": 49218
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1947,
+      "count": 16006,
       "max": [
-        2.1500000953674316,
-        2.8498687744140625,
-        2.1500000953674316
+        4.9899420738220215,
+        31.5,
+        7.4890265464782715
       ],
       "min": [
-        -2.1500000953674316,
+        -4.988999843597412,
         0,
-        -2.1500000953674316
+        -7.488999843597412
       ]
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1947
+      "count": 16006
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 6357
+      "byteLength": 38896
     }
   ],
   "buffers": [
     {
-      "uri": "probe_vertical.glb.bin",
-      "byteLength": 6357
+      "uri": "hotel_sbs_100h_4lvl.glb.bin",
+      "byteLength": 38896
     }
   ],
   "materials": [
@@ -65,7 +65,7 @@
   ],
   "meshes": [
     {
-      "name": "probe offset",
+      "name": "4 Level 100 Hotel",
       "primitives": [
         {
           "attributes": {
@@ -90,7 +90,7 @@
   ],
   "nodes": [
     {
-      "name": "probe offset",
+      "name": "4 Level 100 Hotel",
       "rotation": [
         0.7071068286895752,
         0,
