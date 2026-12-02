@@ -71,11 +71,14 @@ class Hotel(Recipe):
                         ]
 
         # update exit
-        # two groups: the lift off the shelf on its own, then up + out —
-        # the last group is the tail that fuses with the next motion
+        # three groups: the lift off the shelf, a short slide out just above
+        # the rim, then out to the out point — the last group is the tail
+        # that fuses with the next motion
         motion_prm["exit"] = [[[0, 0, motion_prm["height_container"] + gap, 0, 0, 0]],
-                    [[0, 0, motion_prm["height_container"] + padding, 0, 0, 0],
-                    [self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]]]
+                    [[60+gap, 0, motion_prm["height_container"] + 2*gap, 0, 0, 0]],
+                    [
+                        [self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]
+                    ]]
 
         # run touch
         return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs)
