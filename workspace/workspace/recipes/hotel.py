@@ -13,9 +13,9 @@ class Hotel(Recipe):
         lmove_vaj=[300, 800, 4000],  # short slide legs: accel + jerk bound them, not the 300 cap
         # IK
         left_approach=True,
-        base_distance=150,
-        rail_step=20, #10
-        rail_span=5, # 5    
+        base_distance=250,
+        rail_step=25, #10
+        rail_span=1, # 5    
         # calibration
         calibrate_abc = True, # True
     )
