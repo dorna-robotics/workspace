@@ -16,10 +16,10 @@ gripper:
 # both its limits. base_distance 250. ref_joints pinned to the top
 # shelf's contact pose: the recipe's own reference sat between the normal
 # and the elbow-down arm, and a fresh solve could land on either.
-# rail_span 0 — one rail position per target.
+# rail_span 1, rail_step 25 — three rail candidates per target (-25, 0, +25).
 hotel_a:
   class: workspace.recipes.hotel.Hotel
-  kwargs: {component: hotel_0, left_approach: true, base_distance: 250, rail_step: 20, rail_span: 0, ref_joints: [28, 76, -98, 0, -67, -62], speed_factor: {{ sf }}}
+  kwargs: {component: hotel_0, left_approach: true, base_distance: 250, rail_step: 25, rail_span: 1, ref_joints: [28, 76, -98, 0, -67, -62], speed_factor: {{ sf }}}
 hotel_b:
   class: workspace.recipes.hotel.Hotel
-  kwargs: {component: hotel_1, left_approach: true, base_distance: 250, rail_step: 20, rail_span: 0, ref_joints: [28, 76, -98, 0, -67, -62], speed_factor: {{ sf }}}
+  kwargs: {component: hotel_1, left_approach: true, base_distance: 250, rail_step: 25, rail_span: 1, ref_joints: [28, 76, -98, 0, -67, -62], speed_factor: {{ sf }}}
