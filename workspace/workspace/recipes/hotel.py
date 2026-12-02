@@ -62,6 +62,11 @@ class Hotel(Recipe):
         motion_prm["approach"] = [
                             [
                                 [self.component.size[0] + padding, 0, motion_prm["height_load"] + motion_prm["height_tool"]+ gap, 0, 0, 0],
+                                # 53.5 = half the micronic rack (129 / 2) - the SBS gripper's jaw offset (11):
+                                # the jaws stop at the plate's near edge
+                                [53.5 + gap, 0, motion_prm["height_load"] + motion_prm["height_tool"] + gap, 0, 0, 0],
+                            ],
+                            [
                                 [padding, 0, motion_prm["height_load"] + motion_prm["height_tool"] + gap, 0, 0, 0],
                                 [padding, 0, motion_prm["height_load"], 0, 0, 0]
                             ],
