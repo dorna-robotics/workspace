@@ -103,6 +103,7 @@ from gui.scene_builder.server import (
     ReplayFileHandler,
 )
 import socketio as _socketio
+from gui.account import routes as account_routes
 
 # ---------------------------------------------------------------------------
 # Landing page
@@ -287,6 +288,8 @@ LANDING_HTML = """<!DOCTYPE html>
   </main>
   <script src="/vendor/theme.js"></script>
   <script src="/vendor/nav.js"></script>
+  <script src="/vendor/confirm.js"></script>
+  <script src="/vendor/account.js"></script>
 </body>
 </html>"""
 
@@ -385,6 +388,9 @@ def make_app(port=5000):
         (r"/orchestrator/api/system/log", SystemLogHandler, dict(orch=orch)),
         (r"/orchestrator/api/system/summary", SystemSummaryHandler, dict(orch=orch)),
         (r"/orchestrator/api/workspace/([^/]+)/devices/([^/]+)/(recover|release)", WorkspaceDeviceCmdHandler, dict(orch=orch)),
+
+        # ---- Dorna account: sign-in on this unit (gui/account) ----
+        *account_routes(),
 
         # ---- Orchestrator WebSocket + GUI (catch-all last) ----
         (r"/orchestrator/ws/status", StatusWebSocket, dict(orch=orch)),
