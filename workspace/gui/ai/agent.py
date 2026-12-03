@@ -178,9 +178,27 @@ def get_session(sid=None, owner=None, create=True):
     return s
 
 
-def recent_sessions(owner, limit=10):
-    """The account's last ``limit`` conversations on this robot, newest
-    first — the ones with at least one message: {id, title, project, saved}."""
+def recent_sessions(owner, limit=30):
+    """This person's last ``limit`` chats, newest first — the ones with at least
+    one message: {id, title, project, saved, robot}. The account server's list
+    (every robot on the account; gui/account/sync.py) merged with this robot's
+    own, which covers chats not on the server yet and an offline robot; ``robot``
+    names the robot another robot's chat came from."""
+    from gui.account import sync
+    rows, deleted = sync.server_chats() if owner else (None, [])
+    sync.prune(deleted)
+    out = {r["id"]: r for r in _local_sessions(owner)}
+    me = sync.unit_id()
+    for r in rows or []:
+        if r.get("id") in out or not _valid_sid(str(r.get("id") or "")) or not r.get("turns"):
+            continue
+        out[r["id"]] = {"id": r["id"], "title": r.get("title") or "(untitled)", "project": r.get("project"),
+                        "saved": r.get("m"), "robot": None if r.get("unit") == me else r.get("unit_name")}
+    return sorted(out.values(), key=lambda r: r.get("saved") or 0, reverse=True)[:limit]
+
+
+def _local_sessions(owner):
+    from gui.account import sync
     d = _sessions_dir()
     try:
         names = [n for n in os.listdir(d) if n.endswith(".json") and _valid_sid(n[:-5])]
@@ -201,25 +219,63 @@ def recent_sessions(owner, limit=10):
         if not first:
             continue
         title = data.get("title") or " ".join(str(first).split())[:80]
-        out.append({"id": data.get("id") or n[:-5], "title": title,
-                    "project": data.get("project"), "saved": data.get("saved")})
-        if len(out) >= limit:
-            break
+        sid = data.get("id") or n[:-5]
+        out.append({"id": sid, "title": title, "project": data.get("project"), "saved": data.get("saved"),
+                    "robot": sync.foreign_name(sid)})
     return out
+
+
+def open_session(sid, owner):
+    """That chat, downloaded from the account server first when this robot
+    doesn't have it (blocking: call it off the event loop)."""
+    from gui.account import sync
+    if _valid_sid(sid) and sid not in _SESSIONS and not os.path.isfile(os.path.join(_sessions_dir(), f"{sid}.json")):
+        sync.download(sid)
+    return get_session(sid, owner=owner)
+
+
+def fork(s, owner):
+    """Another robot's chat, carried on here: a copy this robot owns (its
+    messages, attached files and pictures) — the original stays as it was."""
+    from gui.account import sync
+    c = Session(owner=owner)
+    c.project, c.title = s.project, s.title
+    c.messages = json.loads(json.dumps(s.messages, default=str))
+    c.transcript = json.loads(json.dumps(s.transcript, default=str))
+    for kind in ("uploads", "shots"):
+        src = os.path.dirname(data_path("ai", kind, s.id, "x"))
+        if os.path.isdir(src):
+            shutil.copytree(src, os.path.dirname(data_path("ai", kind, c.id, "x")), dirs_exist_ok=True)
+    c.save()
+    _SESSIONS[c.id] = c
+    return c
+
+
+def robot_of(s):
+    """The robot another robot's chat came from (None: this robot's own)."""
+    from gui.account import sync
+    return sync.foreign_name(s.id)
+
+
+def is_foreign(s):
+    return bool(robot_of(s))
 
 
 def rename_session(sid, owner, title):
     s = get_session(sid, owner=owner, create=False)
     if s is None or s.id != sid:
         return False
+    if is_foreign(s):
+        raise ValueError("this chat is another robot's — rename it there, or carry it on here first")
     s.title = " ".join(str(title or "").split())[:80] or None
     s.save()
     return True
 
 
 def delete_session(sid, owner):
-    """Forget that conversation: its file, its uploads and pictures (copies already
-    saved into a project stay there). False while a reply is running."""
+    """Forget that conversation, on every robot: its file, its uploads and pictures
+    here, and its record on the account server (copies already saved into a
+    project stay there). False while a reply is running."""
     s = get_session(sid, owner=owner, create=False)
     if s is None or s.id != sid:
         return None
@@ -232,6 +288,9 @@ def delete_session(sid, owner):
         pass
     for kind in ("uploads", "shots"):
         shutil.rmtree(os.path.dirname(data_path("ai", kind, sid, "x")), ignore_errors=True)
+    from gui.account import sync
+    sync.remove_local(sid)
+    sync.delete(sid)
     return True
 
 

@@ -605,6 +605,7 @@
     sid = j.id; ls.set(SID_KEY, sid);
     loaded = true;
     const last = renderTranscript(j.transcript, j.busy);
+    if (j.robot) note(`This chat is from ${j.robot}. Your next message carries it on here, as this robot's own copy.`);
     if (j.busy) follow(j.live_seq || 0, last || assistantBubble());
   }
 
@@ -764,7 +765,8 @@
       <button type="button" class="ai-iconbtn ai-hist-act ren" title="Rename" aria-label="Rename this chat">${PEN_ICON}</button>
       <button type="button" class="ai-iconbtn ai-hist-act del" title="Delete" aria-label="Delete this chat">${TRASH_ICON}</button>`;
     row.querySelector(".t").textContent = x.title;
-    row.querySelector(".m").textContent = (x.project ? x.project.replace(/_+/g, " ") + " · " : "") + ago(x.saved);
+    row.querySelector(".m").textContent = [x.project ? x.project.replace(/_+/g, " ") : "", x.robot ? `from ${x.robot}` : "", ago(x.saved)].filter(Boolean).join(" · ");
+    if (x.robot) row.querySelector(".ren").remove();          // another robot's chat: renamed there
     row.querySelector(".ai-hist-item").onclick = async () => {
       closeHist();
       if (busy || x.id === sid) return;
@@ -798,7 +800,7 @@
     };
     row.querySelector(".del").onclick = async () => {
       const ask = window.confirmDialog
-        ? confirmDialog({ title: "Delete this chat?", message: `“${x.title}” and the files attached to it are removed from this robot. Files already saved into a project stay there.`, confirm: "Delete", icon: "remove", variant: "danger" })
+        ? confirmDialog({ title: "Delete this chat?", message: `“${x.title}” and the files attached to it are deleted from your account, on every robot. Files already saved into a project stay there.`, confirm: "Delete", icon: "remove", variant: "danger" })
         : Promise.resolve(window.confirm(`Delete “${x.title}”?`));
       if (!(await ask)) return;
       const del = row.querySelector(".del"); del.disabled = true;

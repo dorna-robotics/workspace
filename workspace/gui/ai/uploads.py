@@ -106,10 +106,17 @@ def _index_path(sid):
 
 
 def records(sid):
+    """The chat's uploads; each one's ``path`` is where it is now (the chat may
+    have come from another robot, or be a copy of another chat)."""
     try:
-        return json.loads(_index_path(sid).read_text()) or []
+        recs = json.loads(_index_path(sid).read_text()) or []
     except (OSError, ValueError, UploadError):
         return []
+    d = _dir(sid)
+    for r in recs:
+        if isinstance(r, dict) and r.get("id") and r.get("file"):
+            r["path"] = str(d / r["id"] / r["file"])
+    return recs
 
 
 def _write_index(sid, recs):
