@@ -194,7 +194,7 @@ class Account:
                 self._pending = None
             self.report_projects_soon()      # outside the lock: it takes it
             try:                             # every project gets its repository (no click) —
-                from gui.home import github  # where the home page is installed; login works without it
+                from gui.home import github  # GitHub versions, where installed; login works without it
             except ImportError:
                 github = None
             if github is not None:
@@ -443,7 +443,7 @@ def _thumb(folder, cache):
 
 
 def local_projects(thumb_cache=None):
-    """This unit's projects as the home page lists them (the orchestrator's registry)."""
+    """This unit's projects (the orchestrator's registry)."""
     try:
         with open(_registry_path(), encoding="utf-8") as f:
             cards = json.load(f).get("workspaces") or []

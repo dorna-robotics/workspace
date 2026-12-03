@@ -1553,3 +1553,14 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sys-steps li.now .ic, .sys-big .ring { animation: none; } }
 
+
+/* ── A project's GitHub (github.js): versions, auto-save, people ───────── */
+.gh-body { display: flex; flex-direction: column; gap: var(--space-4); }
+.gh-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); font-size: var(--text-md); overflow-wrap: anywhere; }
+.gh-row .btn { min-height: 44px; flex-shrink: 0; }
+.gh-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.gh-vers li { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-md); }
+.gh-vers li.gh-row { flex-direction: row; }
+.gh-msg { width: 100%; min-height: 160px; resize: vertical; font-family: var(--mono); font-size: var(--text-sm); }
+#ghUser { flex: 1; min-width: 0; min-height: 44px; }
+#ghPerm { min-height: 44px; flex-shrink: 0; }

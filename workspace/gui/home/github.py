@@ -523,7 +523,7 @@ def autosave(d: str, name: str, email: str = "") -> Optional[str]:
         p = pull(d, name, email)
         if p.get("conflicts"):
             raise GitError("GitHub and this robot changed the same files (" + ", ".join(p["conflicts"][:5])
-                           + ") — open the project's GitHub panel (home page), or ask the assistant, to pull and decide.")
+                           + ") — open the project's GitHub panel, or ask the assistant, to pull and decide.")
         r = push(d, name)
         said.append(f"pulled {p.get('pulled', 0)} from GitHub")
     said.append(f"pushed {r['short']}")
@@ -655,10 +655,10 @@ class GitHubHandler(AuthedHandler):
         return P.project_dir(ws)
 
     def _gate(self):
-        from gui.home.handlers import logged_in
+        from gui.account import account
         if not self.ensure_auth():
             return False
-        if not logged_in():
+        if not account.logged_in():
             self.set_status(401)
             self.write({"error": "login required"})
             return False
