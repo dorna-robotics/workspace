@@ -237,7 +237,50 @@ function _verState(h, v) {
     html += `<div class="ver-err">${esc(v.fetch_error)}</div>`;
   }
   h.body.innerHTML = html;
-  _verFoot(h, [["Check again", "", () => loadVersion(h, true)], ["Get latest…", "btn-primary", () => _verConfirm(h, _ver.get(h))]]);
+  // A project linked through Dorna's GitHub with work here not on GitHub: Push changes
+  const local = v.dorna && ((v.changes || []).length || v.ahead);
+  _verFoot(h, [["Check again", "", () => loadVersion(h, true)],
+               ...(local ? [["Push changes…", "", () => _verPush(h, _ver.get(h))]] : []),
+               ["Get latest…", "btn-primary", () => _verConfirm(h, _ver.get(h))]]);
+}
+
+// Push changes (Dorna's GitHub only): this robot's changes saved as one
+// version — the message drafted from what changed, editable — and pushed.
+const _ghApi = () => `/workspace/${encodeURIComponent(wsName)}/github`;
+async function _verPush(h, v) {
+  _verBusy(h, "Reading what changed…");
+  const n = (v.changes || []).length;
+  let msg = "";
+  if (n) {
+    try { msg = (await apiFetch(_ghApi(), { method: "POST", body: JSON.stringify({ cmd: "draft" }) })).message || ""; }
+    catch { msg = ""; }
+  }
+  h.title.textContent = "Push changes to GitHub";
+  let html = "";
+  if (n) html += `<div class="ver-label">${n} change${n === 1 ? "" : "s"} on this robot</div>`
+    + `<div class="ver-sub">${esc(v.changes.slice(0, 8).join(", "))}${n > 8 ? ` … +${n - 8}` : ""}</div>`
+    + `<div class="ver-label">Version message</div>`
+    + `<textarea class="input kw-textarea" id="verPushMsg" rows="6" style="width:100%">${esc(msg)}</textarea>`;
+  if (v.ahead) html += `<div class="ver-sub">${v.ahead} saved version${v.ahead === 1 ? "" : "s"} not on GitHub yet go too.</div>`;
+  if (v.behind) html += _verWarn(`GitHub has ${v.behind} newer change${v.behind === 1 ? "" : "s"} — the push will be refused until they're brought in (Get latest). The version is still saved here.`, true);
+  if (v.run_active) html += _verWarn("A run is active — pushing only records the files; the run isn't touched.");
+  html += `<div class="ver-sub">Git-ignored data stays on this robot: records, uploads, calibration, scene/bench.j2.</div>`;
+  h.body.innerHTML = html;
+  _verFoot(h, [["Cancel", "", () => _verState(h, _ver.get(h))], ["Push", "btn-primary", async () => {
+    const message = n ? (h.body.querySelector("#verPushMsg")?.value || "").trim() : "";
+    if (n && !message) { h.body.querySelector("#verPushMsg")?.focus(); return; }
+    _verBusy(h, "Pushing to GitHub…");
+    let r, err = "";
+    try {
+      r = await apiFetch(_ghApi(), { method: "POST", body: JSON.stringify(n ? { cmd: "save", message } : { cmd: "push" }) });
+      err = r.push_error || "";
+    } catch (e) { err = String(e.message || e); }
+    window.dispatchEvent(new Event("github-changed"));
+    let out = err ? _verWarn(`Not pushed: ${esc(err)}`, true)
+                  : `<div class="ver-ok"><span class="tick">✓</span><div>Pushed <span class="ver-hash">${esc((r.github || r).short || "")}</span> to GitHub</div></div>`;
+    h.body.innerHTML = out;
+    _verFoot(h, [["Check again", "btn-primary", () => loadVersion(h, true)]]);
+  }]]);
 }
 
 function _verConfirm(h, v) {
