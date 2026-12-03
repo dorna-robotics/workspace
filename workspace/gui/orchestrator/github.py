@@ -172,9 +172,20 @@ def _branch(d: str) -> str:
     return b.strip()
 
 
+DORNA_AUTHOR = ("Dorna Robotics", "support@dorna.ai")
+
+
 def _who(email: str) -> List[str]:
-    email = email or "workspace@dorna.ai"
-    return ["-c", f"user.name={email.split('@')[0]}", "-c", f"user.email={email}"]
+    """The version's author: the logged-in person's own Dorna account — or, when that
+    is a Dorna team account (support on a customer's robot), Dorna Robotics, so no
+    staff member's own name or address lands in a customer's history."""
+    from gui.account import account
+    if (account.status() or {}).get("is_admin"):
+        name, email = DORNA_AUTHOR
+    else:
+        email = email or "workspace@dorna.ai"
+        name = email.split("@")[0]
+    return ["-c", f"user.name={name}", "-c", f"user.email={email}"]
 
 
 def _log(d: str, n: int = 5) -> List[dict]:
