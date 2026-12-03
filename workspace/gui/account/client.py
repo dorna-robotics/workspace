@@ -192,8 +192,12 @@ class Account:
                             "is_admin": bool(j.get("is_admin")), "server": server_url(), "at": time.time()})
                 self._pending = None
             self.report_projects_soon()      # outside the lock: it takes it
-            from gui.home import github      # every project gets its repository (no click)
-            github.kick()
+            try:                             # every project gets its repository (no click) —
+                from gui.home import github  # where the home page is installed; login works without it
+            except ImportError:
+                github = None
+            if github is not None:
+                github.kick()
             return {"status": "ok", "email": j.get("email")}
         if code == 428:
             return {"status": "pending"}
