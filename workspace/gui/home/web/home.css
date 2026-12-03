@@ -91,6 +91,10 @@
 .ic-btn:hover { background: var(--surface2); color: var(--text); }
 .ic-btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .ic-btn[hidden] { display: none; }
+/* the GitHub button: a dot while the project has changes not saved to GitHub (the title says so) */
+.gh-btn { position: relative; }
+.gh-btn.gh-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
 
 .pc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-5) 0; font-size: var(--text-sm); color: var(--muted); }
 .pc-meta:empty { display: none; }

@@ -23,8 +23,8 @@ and no GitHub account of its own:
   latest included) with no extra settings.
 * **Public**: no key.
 
-The clone keeps its link as ``origin``. Like every project, its versions also
-go to the account's own Dorna repository (auto-save).
+The clone keeps its link as ``origin``. Like every project, its first version
+goes to the account's own Dorna repository by itself; Save to GitHub the rest.
 
 Per-unit values: a clone that brings ``scene/bench.example.j2`` but no
 ``scene/bench.j2`` (git-ignored — this unit's addresses) gets one copied from
@@ -211,7 +211,7 @@ def import_project(orch, link: str, name: str = "", label: str = "") -> Dict:
                          "it isn't a Workspace project.")
     bench = _bench(target)
     added = [P._register(orch, name + suffix, m, label=label) for suffix, m in mains]
-    if dorna or not mains[0][0]:
+    if dorna or not mains[0][0]:             # one project: its first version on GitHub
         from gui.orchestrator import github as G
         G.kick(orch)
     return {"status": "ok", "added": added, "how": how, "bench": bench, "repo": f"{owner}/{repo}"}

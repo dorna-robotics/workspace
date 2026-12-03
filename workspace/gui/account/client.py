@@ -193,8 +193,8 @@ class Account:
                             "is_admin": bool(j.get("is_admin")), "server": server_url(), "at": time.time()})
                 self._pending = None
             self.report_projects_soon()      # outside the lock: it takes it
-            try:                             # every project gets its repository (no click) —
-                from gui.orchestrator import github  # GitHub versions, where installed; login works without it
+            try:                             # projects GitHub has nothing for: their first version
+                from gui.orchestrator import github  # where installed; login works without it
             except ImportError:
                 github = None
             if github is not None:

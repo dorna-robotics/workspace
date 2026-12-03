@@ -9,20 +9,27 @@ git as an ``http.extraHeader`` through the process environment
 (``GIT_CONFIG_COUNT``) — never on a command line, never in ``.git/config`` —
 and is scrubbed from every message.
 
+A project's first version goes to GitHub by itself (first_version(): only
+while GitHub has nothing for it). After that nothing reaches GitHub on its own:
+a person saves (Save to GitHub — a version and its push, in one step) when they
+choose, and the card shows a project with changes not saved to GitHub
+(summary()). A project's files on the robot are always saved as they are;
+GitHub holds the versions people chose to keep.
+
+    first_version(dir, name)     a project GitHub has nothing for: its first version
+                                 saved and pushed (kick(): every local project, in
+                                 the background — at start, login, make, import)
+    summary(dir)                 {unsaved, changes, ahead, linked} — local only, no network
     state(dir, name, fetch)      {git, changes, ahead, behind, url, versions, ...}
-    draft(dir)                   what changed, in words — the Save version text
-    save(dir, message, email)    everything as one commit (git init + .gitignore
-                                 for a project with no history yet)
+    draft(dir)                   what changed, in words — the Save to GitHub text
+    save(dir, message, email, name)  everything as one commit; a project with no
+                                 history starts one (on top of the repository's
+                                 versions when the old builder website made it)
     push(dir, name)              the saved versions (HEAD) to the repository's main
     pull(dir, name, email)       its main fetched and merged — or, when both sides
                                  changed the same lines, nothing changed and the
-                                 files named
-    ensure_repo(dir, name, email) the repository made and given the project's
-                                 versions, once, with no click (kick(): every local
-                                 project, in the background, while logged in)
-    autosave(dir, name, email)   unsaved changes saved and pushed once the project
-                                 has been quiet for AUTOSAVE_QUIET_S (the background
-                                 loop runs it for every project on GitHub)
+                                 files named (conflicts() + pull(resolved=…): the
+                                 assistant combines them)
     ignore(dir, name, patterns)  patterns added to .gitignore and those files taken
                                  out of the versions — they stay on this robot only
     mark_ai(dir)                 the assistant changed files here: the next version
@@ -77,8 +84,6 @@ scene/bench.j2
 """
 
 DEFAULT_AI_COAUTHOR = "Dorna AI <support@dorna.ai>"   # the account server's ai_coauthor replaces it
-AUTOSAVE_EVERY_S = 60
-AUTOSAVE_QUIET_S = 180           # no file changed for this long: the edit is finished
 
 _LOCKS: Dict[str, threading.Lock] = {}
 _URLS: Dict[str, str] = {}          # project → its repository's page (shown before a check)
@@ -206,14 +211,31 @@ def _counts(d: str, remote: Optional[str]):
     return ahead, behind
 
 
+def summary(d: str) -> dict:
+    """Is everything in this project on GitHub — from the project's own git only
+    (no network): {unsaved: bool, changes: n files, ahead: n versions not pushed,
+    linked: has it been on GitHub}. As of the last save or check."""
+    with _lock(d):
+        try:
+            own = _own(d)
+        except GitError:
+            return {"unsaved": False, "changes": 0, "ahead": 0, "linked": False, "error": "inside another repository"}
+        if not own:
+            return {"unsaved": True, "changes": 0, "ahead": 0, "linked": False}
+        remote = _rev(d, REF)
+        changes = len(_changes(d))
+        ahead = _counts(d, remote)[0] if remote else (1 if _rev(d, "HEAD") else 0)
+        return {"unsaved": bool(changes or ahead or not remote), "changes": changes, "ahead": ahead,
+                "linked": bool(remote)}
+
+
 def state(d: str, name: str, fetch: bool = True) -> dict:
     """The project against its GitHub repository (fetched first when ``fetch``;
     when that fails, ``github_error`` says why and the rest is the last known)."""
     with _lock(d):
         own = _own(d)
         out = {"git": own, "url": _URLS.get(name, ""), "checked": False, "changes": [],
-               "versions": [], "ahead": 0, "behind": 0, "on_github": False, "origin": "",
-               "autosave": _SAVED.get(name)}
+               "versions": [], "ahead": 0, "behind": 0, "on_github": False, "origin": ""}
         remote = None
         if fetch:                      # GitHub out of reach: the project's own state still shows
             try:
@@ -292,17 +314,40 @@ def _ai_coauthor() -> str:
     return (account.status() or {}).get("ai_coauthor") or DEFAULT_AI_COAUTHOR
 
 
-def save(d: str, message: str, email: str = "", by_ai: bool = False) -> dict:
+def _start(d: str, name: str) -> None:
+    """A new history. When the project's repository already holds versions the
+    old builder website made, this one continues them: main points at GitHub's
+    main and the index holds its files, so the first save is the robot's copy
+    as the next version on top (a fast-forward; the working files untouched).
+    A repository another robot made is left alone — the save stays here, and
+    the push says GitHub has other changes (Ask Dorna AI: pull + combine)."""
+    _git(d, "init", "-q", "-b", "main")
+    if not name:
+        return
+    try:
+        repo = _repo(name)
+        if repo.get("made_by") != "website":
+            return
+        remote = _fetch(d, _Auth(repo))
+    except GitError:
+        return                              # offline: a history of its own; the push says the rest
+    if remote:
+        _git(d, "update-ref", "refs/heads/main", remote)
+        _git(d, "read-tree", remote)
+
+
+def save(d: str, message: str, email: str = "", by_ai: bool = False, name: str = "") -> dict:
     """The project as it is, as one commit with ``message``. A project with no
-    history yet starts one (and a .gitignore, if it has none). When the
+    history yet starts one (_start; and a .gitignore, if it has none). When the
     assistant changed files since the last version (mark_ai), or saves it
     itself (by_ai), Dorna AI is the commit's co-author."""
     message = (message or "").strip()
     if not message:
         raise ValueError("A version needs a message.")
     with _lock(d):
-        if not _own(d):
-            _git(d, "init", "-q", "-b", "main")
+        started = not _own(d)
+        if started:
+            _start(d, name)
             gi = os.path.join(d, ".gitignore")
             if not os.path.exists(gi):
                 with open(gi, "w") as f:
@@ -315,6 +360,9 @@ def save(d: str, message: str, email: str = "", by_ai: bool = False) -> dict:
         elif _rev(d, "HEAD"):
             _branch(d)
         if not _changes(d):
+            h = _rev(d, "HEAD")
+            if started and h:                # the robot's copy is the website's last version as it is
+                return {"rev": h, "short": h[:7], "coauthor": None}
             raise ValueError("Nothing changed since the last version.")
         rd = os.path.realpath(d)
         ai = by_ai or rd in _AI_PENDING or os.path.exists(_ai_marker(d))
@@ -345,12 +393,102 @@ def push(d: str, name: str) -> dict:
         if rc:
             text = auth.scrub(err or out)
             if "rejected" in text or "non-fast-forward" in text or "fetch first" in text:
-                raise GitError("GitHub has changes this robot doesn't have (pushed from somewhere else) — "
-                               "Pull them in first, then push.")
+                raise GitError("GitHub has changes this robot doesn't have (saved from another robot or by a "
+                               "person) — the version is saved here; Ask Dorna AI to combine both, or Pull, "
+                               "then save to GitHub again.")
             raise GitError(f"push failed: {text.strip()[-300:]}")
         h = _rev(d, "HEAD")
         _git(d, "update-ref", REF, h)
         return {"url": repo.get("url"), "rev": h, "short": h[:7]}
+
+
+# ── The first version: by itself, once ──────────────────────────────────
+def first_version(d: str, name: str, email: str = "") -> str:
+    """A project GitHub has nothing for gets its first version there: saved (a
+    project with no history) and pushed. A repository that already holds a main
+    (another robot's, the old website's, a person's) is only fetched — what goes
+    on top of it is a person's Save. Never commits on top of a history: a
+    project with versions of its own only has them pushed."""
+    with _lock(d):
+        own = _own(d)
+        if own and _rev(d, REF):
+            return "on GitHub"
+        auth = _Auth(_repo(name))
+        rc, out, err = auth.git(d, "ls-remote", auth.remote, "refs/heads/main", check=False)
+        if rc:
+            raise GitError(f"couldn't read the project's GitHub repository: {auth.scrub(err).strip()[-300:]}")
+        there = bool(out.strip())
+        if own and there:
+            _fetch(d, auth)
+            return "already on GitHub (fetched)"
+        if own and not _rev(d, "HEAD"):
+            return "no version yet"
+    if there:
+        return "GitHub has versions from elsewhere — left for Save to GitHub"
+    if not own:
+        save(d, "First version", email, name=name)
+    return f"pushed {push(d, name)['short']}"
+
+
+_first = {"orch": None, "thread": None, "again": False, "done": set()}
+_first_lock = threading.Lock()
+FIRST_DELAY_S = 20
+
+
+def kick(orch=None, delay: float = FIRST_DELAY_S) -> None:
+    """A background pass soon: each local project GitHub has nothing for gets
+    its first version (first_version). A pass running now runs once more after."""
+    with _first_lock:
+        if orch is not None:
+            _first["orch"] = orch
+        if _first["orch"] is None:
+            return
+        t = _first["thread"]
+        if t and t.is_alive():
+            _first["again"] = True
+            return
+        _first["thread"] = threading.Thread(target=_first_loop, args=(delay,), name="github-first", daemon=True)
+        _first["thread"].start()
+
+
+def _first_loop(delay: float) -> None:
+    import time
+    time.sleep(delay)
+    while True:
+        try:
+            _first_pass(_first["orch"])
+        except Exception as e:                   # noqa: BLE001 — never takes the server down
+            print(f"[github] first versions: {e}")
+        with _first_lock:
+            if not _first["again"]:
+                _first["thread"] = None
+                return
+            _first["again"] = False
+
+
+def _first_pass(orch) -> None:
+    from gui.account import account
+    from gui.orchestrator import projects as P
+    if not account.logged_in():
+        return
+    st = account.status() or {}
+    acct, email = st.get("account") or "", st.get("email") or ""
+    for name, ws in sorted(list(orch.workspaces.items())):
+        key = (acct, name)
+        if key in _first["done"] or ws.is_remote():
+            continue
+        try:
+            said = first_version(P.project_dir(ws), name, email)
+        except GitError as e:
+            msg = str(e)
+            if any(w in msg for w in ("Log in", "logged in", "can't be reached", "isn't connected")):
+                print(f"[github] first versions paused: {msg}")
+                return                           # the next kick tries again
+            said = f"skipped: {msg}"
+        except (ValueError, OSError) as e:
+            said = f"skipped: {e}"
+        _first["done"].add(key)
+        print(f"[github] {name}: {said}")
 
 
 def _merge_tree(d: str, a: str, b: str):
@@ -491,196 +629,6 @@ def pull(d: str, name: str, email: str = "", resolved: Optional[Dict[str, Option
         return {"pulled": behind, "merged": not ff, "conflicts": [], "bench": _bench(d)}
 
 
-# ── Every project gets its repository, with no click ────────────────────
-def ensure_repo(d: str, name: str, email: str = "") -> str:
-    """The project's repository made (the account server makes it on the first
-    token) and given the project's versions. Never overwrites: a repository that
-    already holds a main (another robot's history of the same project, or pushes
-    from elsewhere) is only
-    fetched, and push / pull stay the person's. Unsaved edits are never
-    committed; a project with no history yet gets one, its first version."""
-    with _lock(d):
-        own = _own(d)
-        if own and _rev(d, REF):
-            return "on GitHub"
-        repo = _repo(name)
-        auth = _Auth(repo)
-        rc, out, err = auth.git(d, "ls-remote", auth.remote, "refs/heads/main", check=False)
-        if rc:
-            raise GitError(f"couldn't read the project's GitHub repository: {auth.scrub(err).strip()[-300:]}")
-        there = bool(out.strip())
-        if own:
-            if there:
-                _fetch(d, auth)
-                return "already on GitHub (fetched; push and pull are yours)"
-            if not _rev(d, "HEAD"):
-                return "no version saved yet"
-    if there:
-        return "already on GitHub from elsewhere (left as it is)"
-    if not own:
-        save(d, "First version", email)
-    r = push(d, name)
-    return f"pushed {r['short']}"
-
-
-_auto = {"orch": None, "thread": None, "again": False, "done": set()}
-_auto_lock = threading.Lock()
-AUTO_DELAY_S = 20
-
-
-def kick(orch=None, delay: float = AUTO_DELAY_S) -> None:
-    """A background pass soon: each local project not yet on GitHub gets its
-    repository (ensure_repo). Called at start, at login, and when a project is
-    made, imported or copied; a pass running now runs once more after."""
-    with _auto_lock:
-        if orch is not None:
-            _auto["orch"] = orch
-        if _auto["orch"] is None:
-            return
-        t = _auto["thread"]
-        if t and t.is_alive():
-            _auto["again"] = True
-            return
-        _auto["thread"] = threading.Thread(target=_auto_loop, args=(delay,), name="github-auto", daemon=True)
-        _auto["thread"].start()
-
-
-def _auto_loop(delay: float) -> None:
-    import time
-    time.sleep(delay)
-    while True:
-        try:
-            _auto_pass(_auto["orch"])
-        except Exception as e:                   # noqa: BLE001 — never takes the server down
-            print(f"[github] automatic repositories: {e}")
-        with _auto_lock:
-            if not _auto["again"]:
-                _auto["thread"] = None
-                return
-            _auto["again"] = False
-
-
-def _auto_pass(orch) -> None:
-    from gui.account import account
-    from gui.orchestrator import projects as P
-    if not account.logged_in():
-        return
-    st = account.status() or {}
-    acct, email = st.get("account") or "", st.get("email") or ""
-    for name, ws in sorted(list(orch.workspaces.items())):
-        key = (acct, name)
-        if key in _auto["done"] or ws.is_remote():
-            continue
-        try:
-            said = ensure_repo(P.project_dir(ws), name, email)
-        except GitError as e:
-            msg = str(e)
-            if any(w in msg for w in ("Log in", "logged in", "can't be reached", "isn't connected")):
-                print(f"[github] automatic repositories paused: {msg}")
-                return                           # the next kick tries again
-            said = f"skipped: {msg}"
-        except (ValueError, OSError) as e:
-            said = f"skipped: {e}"
-        _auto["done"].add(key)
-        print(f"[github] {name}: {said}")
-
-
-# ── Auto-save: every change reaches GitHub, with no click ───────────────
-_SAVED: Dict[str, dict] = {}        # project → {at, said, error} of its last auto-save
-
-
-_HELD: Dict[str, str] = {}        # project dir → HEAD when GitHub refused it as behind
-
-
-def autosave(d: str, name: str, email: str = "") -> Optional[str]:
-    """For a project already on GitHub: unsaved changes saved as a version once
-    no file changed for AUTOSAVE_QUIET_S, and what this robot has that GitHub
-    hasn't pushed. GitHub ahead (another robot, a person on github.com): never
-    pulled here — a project's files change only when a person presses Pull (a
-    running system is never changed under it). The versions stay saved on this
-    robot, the reason is kept (state(), the assistant), and the push is not
-    tried again until this robot saves something new or someone pulls. None:
-    nothing to do yet."""
-    import time
-    with _lock(d):
-        if not _own(d) or not _rev(d, REF):
-            return None                     # not on GitHub yet: ensure_repo's job
-        paths = _changes(d)
-        newest = 0.0
-        for p in paths:
-            try:
-                newest = max(newest, os.path.getmtime(os.path.join(d, p.split(" -> ")[-1])))
-            except OSError:
-                newest = time.time()        # deleted just now, or renamed: count it as fresh
-        ahead, _ = _counts(d, REF)
-        held = _HELD.get(os.path.realpath(d))
-        if held and not paths and held == _rev(d, "HEAD"):
-            return None                     # GitHub is newer; waiting for a person to pull
-    if paths and time.time() - newest < AUTOSAVE_QUIET_S:
-        return None
-    said = []
-    if paths:
-        title = (draft(d).splitlines() or ["Update"])[0]
-        r = save(d, f"Auto-save: {title}", email)
-        said.append(f"saved {r['short']}" + (" (with Dorna AI)" if r.get("coauthor") else ""))
-    elif not ahead:
-        return None
-    try:
-        r = push(d, name)
-    except GitError as e:
-        if "Pull them in first" not in str(e):
-            raise
-        _HELD[os.path.realpath(d)] = _rev(d, "HEAD")
-        raise GitError(("Saved on this robot" if said else "Not pushed") + ": GitHub has newer changes (another robot "
-                       "or a person). Nothing was changed here — press Pull on the project's GitHub button when it "
-                       "suits (not during a run), or ask Dorna AI to combine both; then auto-save pushes again.")
-    _HELD.pop(os.path.realpath(d), None)
-    said.append(f"pushed {r['short']}")
-    return ", ".join(said)
-
-
-def _autosave_loop() -> None:
-    import time
-    while True:
-        time.sleep(AUTOSAVE_EVERY_S)
-        try:
-            _autosave_pass(_auto["orch"])
-        except Exception as e:                   # noqa: BLE001 — never takes the server down
-            print(f"[github] auto-save: {e}")
-
-
-def _autosave_pass(orch) -> None:
-    import time
-    from gui.account import account
-    from gui.orchestrator import projects as P
-    if orch is None or not account.logged_in():
-        return
-    email = (account.status() or {}).get("email") or ""
-    for name, ws in sorted(list(orch.workspaces.items())):
-        if ws.is_remote():
-            continue
-        try:
-            said = autosave(P.project_dir(ws), name, email)
-        except (GitError, ValueError, OSError) as e:
-            _SAVED[name] = {"at": time.time(), "said": None, "error": str(e)}
-            if any(w in str(e) for w in ("Log in", "logged in", "can't be reached", "isn't connected")):
-                return
-            continue
-        if said:
-            _SAVED[name] = {"at": time.time(), "said": said, "error": None}
-            print(f"[github] {name}: {said}")
-
-
-_autosave_thread = {"t": None}
-
-
-def start_autosave() -> None:
-    t = _autosave_thread["t"]
-    if t is None or not t.is_alive():
-        _autosave_thread["t"] = threading.Thread(target=_autosave_loop, name="github-autosave", daemon=True)
-        _autosave_thread["t"].start()
-
-
 # ── Ignore: files that stay on this robot only ──────────────────────────
 def ignore(d: str, name: str, patterns: List[str], email: str = "", by_ai: bool = False) -> dict:
     """``patterns`` (gitignore lines, e.g. "flow/" or "data/*.csv") added to the
@@ -705,7 +653,7 @@ def ignore(d: str, name: str, patterns: List[str], email: str = "", by_ai: bool 
         gone = [p for p in tracked.split("\0") if p]
         for i in range(0, len(gone), 200):
             _git(d, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *gone[i:i + 200])
-    r = save(d, "Keep on this robot only: " + ", ".join(pats), email, by_ai=by_ai)
+    r = save(d, "Keep on this robot only: " + ", ".join(pats), email, by_ai=by_ai, name=name)
     out = {"ignored": pats, "untracked": gone, "saved": r["short"]}
     if _rev(d, REF):
         out["pushed"] = push(d, name)["short"]
@@ -745,7 +693,7 @@ def revoke(name: str, user: str) -> dict:
 # ── the routes: /orchestrator/api/workspace/<n>/github ───────────────────────────
 class GitHubHandler(AuthedHandler):
     """``GET  …/github?fetch=1``  the project against its repository (state())
-    ``POST …/github``  ``{cmd: draft|save|push|pull, message?, push?}``,
+    ``POST …/github``  ``{cmd: draft|save|push|pull, message?}`` (save: the version and its push),
                        ``{cmd: access}``, ``{cmd: grant, user, can_edit?}``, ``{cmd: revoke, user}``
 
     Logged in only (401 {error: "login required"}); a project on another
@@ -802,13 +750,12 @@ class GitHubHandler(AuthedHandler):
             d, cmd = self._dir(name), b.get("cmd")
             if cmd == "draft":
                 out = {"message": await self._off(draft, d)}
-            elif cmd == "save":
-                out = await self._off(save, d, str(b.get("message") or ""), await self._email())
-                if b.get("push"):
-                    try:
-                        out["github"] = await self._off(push, d, name)
-                    except (GitError, ValueError) as e:
-                        out["push_error"] = str(e)
+            elif cmd == "save":                 # Save to GitHub: the version, then its push
+                out = await self._off(save, d, str(b.get("message") or ""), await self._email(), False, name)
+                try:
+                    out["github"] = await self._off(push, d, name)
+                except (GitError, ValueError) as e:
+                    out["push_error"] = str(e)
             elif cmd == "push":
                 out = await self._off(push, d, name)
             elif cmd == "pull":
@@ -828,14 +775,44 @@ class GitHubHandler(AuthedHandler):
             self.write({"error": str(e)})
 
 
+class GitHubSummaryHandler(AuthedHandler):
+    """``GET /orchestrator/api/github_summary`` → {project: summary()} for the
+    cards' GitHub buttons (a dot: changes not saved to GitHub). Local git only;
+    {} while logged out (GitHub needs the login)."""
+
+    def initialize(self, orch):
+        self.orch = orch
+
+    def _all(self):
+        from gui.orchestrator import projects as P
+        out = {}
+        for name, ws in list(self.orch.workspaces.items()):
+            if ws.is_remote():
+                continue
+            try:
+                out[name] = summary(P.project_dir(ws))
+            except (GitError, ValueError, OSError):
+                pass
+        if any(not s["linked"] and n not in {k[1] for k in _first["done"]} for n, s in out.items()):
+            kick(self.orch, delay=0)         # a project added since: its first version
+        return out
+
+    async def get(self):
+        from gui.account import account
+        if not self.ensure_auth():
+            return
+        self.write(await asyncio.get_running_loop().run_in_executor(None, self._all)
+                   if account.logged_in() else {})
+
+
 def github_routes(orch):
     """The GitHub panel's routes, for gui/server.py make_app() — and, logged in,
-    the first automatic pass (kick)."""
+    the first pass (kick)."""
     from gui.account import account
-    _auto["orch"] = orch
+    from gui.orchestrator.github_import import ImportHandler
+    _first["orch"] = orch
     if account.logged_in():
         kick(orch, delay=60)
-    start_autosave()
-    from gui.orchestrator.github_import import ImportHandler
     return [(r"/orchestrator/api/workspace/([^/]+)/github", GitHubHandler, dict(orch=orch)),
+            (r"/orchestrator/api/github_summary", GitHubSummaryHandler, dict(orch=orch)),
             (r"/orchestrator/api/import_github", ImportHandler, dict(orch=orch))]

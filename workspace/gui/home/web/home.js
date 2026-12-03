@@ -56,6 +56,7 @@ async function refreshAccount() {
   $("btnImport").hidden = !loggedIn;
   cardHtml.clear();
   render();
+  loadGhSummary();
 }
 window.addEventListener("account:change", refreshAccount);
 setInterval(refreshAccount, 30000);
@@ -140,7 +141,7 @@ function cardInner(p) {
         <div class="pc-sub" title="${esc(p.path_to_file)}">${esc(sub || p.dir || p.node_url || "")}</div>
       </div>
       <div class="pc-tools">
-        <button class="ic-btn" data-act="github" title="GitHub" aria-label="GitHub">${I.git}</button>
+        ${ghButton(p)}
         <a class="ic-btn" data-act="dev" href="${devUrl(p.name)}" title="Developer" aria-label="Developer"${loggedIn ? "" : " hidden"}>${I.dev}</a>
         <button class="ic-btn" data-act="more" title="More" aria-label="More" aria-haspopup="menu">${I.more}</button>
       </div>
@@ -439,8 +440,10 @@ $("delGo").addEventListener("click", () => busy($("delGo"), "Deleting…", async
 
 // ---- GitHub: the project's repository, as on the website (gui/orchestrator/github.py) ----
 // One private repository per project in Dorna's organization (<account>_<project>),
-// reached with a token the account server hands out for it. Save version commits
-// everything; Push sends the versions; Check looks for changes made elsewhere (the
+// reached with a token the account server hands out for it. Its first version goes
+// there by itself; after that Save to GitHub (a version and its push) when the
+// person chooses — the card's GitHub button has a dot while changes aren't saved
+// to GitHub. Check looks for changes made elsewhere (the
 // website, another robot); Pull merges them in — or, when both changed the same
 // lines, changes nothing and names the files. A project's own origin (where it was
 // imported from) keeps its Get latest.
@@ -466,7 +469,22 @@ function vFoot(btns) {
   }
 }
 function vBusy(text) { $("verBody").innerHTML = `<div class="ver-busy">${esc(text)}</div>`; $("verFoot").querySelectorAll("button").forEach((b) => { b.disabled = true; }); }
-const vClose = () => hideModal("verModal");
+const vClose = () => { hideModal("verModal"); loadGhSummary(); };
+
+// The card's GitHub button: a dot while the project has changes not saved to
+// GitHub (/orchestrator/api/github_summary — each project's own git, no network).
+let ghSummary = {};
+async function loadGhSummary() {
+  if (!loggedIn) { ghSummary = {}; return; }
+  try { ghSummary = (await home("/orchestrator/api/github_summary")) || {}; } catch { return; }
+  render();
+}
+function ghButton(p) {
+  const s = ghSummary[p.name];
+  const what = !s?.unsaved ? "" : s.linked ? "changes not saved to GitHub" : "not on GitHub yet";
+  return `<button class="ic-btn gh-btn${what ? " gh-unsaved" : ""}" data-act="github" title="GitHub${what ? ` — ${what}` : ""}" aria-label="GitHub${what ? ` (${what})` : ""}">${I.git}</button>`;
+}
+setInterval(loadGhSummary, 30000);
 
 function ghRender() {
   const g = gh, n = (g.changes || []).length;
@@ -474,26 +492,25 @@ function ghRender() {
   const link = g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.url.replace("https://github.com/", ""))} ↗</a>` : "—";
   let line, btn = "";
   if (g.github_error) line = `GitHub can't be reached: ${g.github_error}`;
-  else if (!g.git) line = "No versions yet — Save version starts this project's history.";
+  else if (!g.git) line = "Not on GitHub yet — its first version goes there by itself in a minute or so.";
   else if (g.behind) {
     line = `GitHub has ${plural(g.behind, "newer change")}, made outside this robot.`;
     btn = `<button class="btn btn-primary" data-gh="pull">${ghBusy === "pull" ? "Pulling…" : "Pull"}</button>`;
   } else if (g.ahead || (!g.on_github && g.head)) {
-    line = g.ahead ? `${plural(g.ahead, "saved version")} not on GitHub yet.` : "The last version isn't on GitHub yet.";
+    line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
     btn = `<button class="btn btn-primary" data-gh="push">${ghBusy === "push" ? "Pushing…" : "Push"}</button>`;
-  } else line = g.head ? "Up to date with GitHub." : "Nothing saved yet.";
+  } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
   const vers = (g.versions || []).map((v) => `<li><b>${esc(v.title)}</b><span class="ver-sub">${esc(v.author)} · ${ago(v.at)} · <span class="ver-hash">${esc(v.short)}</span></span></li>`).join("");
   $("verBody").innerHTML = `
     <div class="gh-row"><span>${link}</span><button class="btn btn-ghost" data-gh="check" title="Look on GitHub for changes made outside this robot">${ghBusy === "check" ? "Checking…" : "Check"}</button></div>
-    <div class="gh-row"><span>${n ? `${plural(n, "change")} since the last version — not saved as a version yet.` : g.git ? "Everything is saved as a version." : "Nothing is saved as a version yet."}</span>
-      <button class="btn${btn ? "" : " btn-primary"}" data-gh="save"${n || !g.git ? "" : " disabled"}>Save version</button></div>
+    <div class="gh-row"><span>${n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet."}</span>
+      <button class="btn${btn ? "" : " btn-primary"}" data-gh="save"${n || !g.git ? "" : " disabled"}>Save to GitHub</button></div>
     <div class="gh-row"><span>${esc(line)}</span>${btn}</div>
     ${g.behind && g.ahead ? `<div class="ver-sub">Pull merges them with this project's own versions; then push the result.</div>` : ""}
     ${g.behind && g.launched ? vWarn("The project is launched — after a pull it keeps the old files until you relaunch it.") : ""}
     ${ghConflicts ? vWarn(ghConflicts.unsaved
-      ? `GitHub changed ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")}, which also ${ghConflicts.files.length === 1 ? "has" : "have"} unsaved changes here — nothing was changed. Save a version, then pull again.`
+      ? `GitHub changed ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")}, which also ${ghConflicts.files.length === 1 ? "has" : "have"} unsaved changes here — nothing was changed. Save to GitHub, then pull again.`
       : `GitHub and this project changed the same lines in ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")} — nothing was changed. Edit one side so they agree, then pull again.`, true) : ""}
-    ${g.git ? `<div class="ver-sub">${ghAuto(g.autosave)}</div>` : ""}
     <div class="gh-row"><span>People you invite can open it on github.com.</span><button class="btn btn-ghost" data-gh="people">People…</button></div>
     ${vers ? `<div class="ver-label">Saved versions</div><ul class="gh-vers">${vers}</ul>` : ""}
     ${g.origin ? `<div class="gh-row gh-origin"><span class="ver-sub">Imported from ${esc(g.origin)}</span><button class="btn btn-ghost" data-gh="latest">Get latest…</button></div>` : ""}`;
@@ -527,28 +544,20 @@ async function ghSave() {
   try { msg = (await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "draft" }) })).message; }
   catch (e) { toast(String(e.message || e), "bad"); return; }
   if (!msg) { toast("Nothing changed since the last version", ""); return; }
-  $("verTitle").textContent = "Save version";
+  $("verTitle").textContent = `Save to GitHub — ${verName}`;
   $("verBody").innerHTML = `<label class="ver-sub" for="ghMsg">What changed — written from the project's files; edit it as you like. The first line is its title.</label>
     <textarea class="input gh-msg" id="ghMsg" rows="8" spellcheck="true">${esc(msg)}</textarea>`;
-  const submit = async (push) => {
+  const submit = async () => {
     $("verFoot").querySelectorAll("button").forEach((b) => { b.disabled = true; });
     try {
-      const r = await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "save", message: $("ghMsg").value, push }) });
-      if (r.push_error) toast(`Saved version ${r.short}, but it isn't on GitHub yet: ${r.push_error}`, "bad");
-      else toast(r.github ? `Saved version ${r.short} and pushed it to GitHub` : `Saved version ${r.short}`, "ok");
+      const r = await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "save", message: $("ghMsg").value }) });
+      toast(r.push_error ? `Saved here as ${r.short}, but not on GitHub yet: ${r.push_error}` : `Saved to GitHub (${r.short})`, r.push_error ? "bad" : "ok");
       ghConflicts = null;
       await ghLoad(false);
     } catch (e) { toast(String(e.message || e), "bad"); $("verFoot").querySelectorAll("button").forEach((b) => { b.disabled = false; }); }
   };
-  vFoot([["Cancel", "", ghRender], ["Save only", "", () => submit(false)], ["Save & push", "btn-primary", () => submit(true)]]);
+  vFoot([["Cancel", "", ghRender], ["Save to GitHub", "btn-primary", submit]]);
   setTimeout(() => $("ghMsg").focus(), 50);
-}
-// Auto-save (github.py autosave): a version is saved and pushed a few minutes after
-// editing stops; files the user keeps local are in the project's .gitignore.
-function ghAuto(a) {
-  if (!a) return "Changes are saved as a version and pushed automatically a few minutes after editing stops.";
-  if (a.error) return `Auto-save didn't go through ${ago(a.at)}: ${esc(a.error)}`;
-  return `Auto-saved ${ago(a.at)}. Changes are saved and pushed a few minutes after editing stops.`;
 }
 
 // People: GitHub users invited to the project's repository (the account server
@@ -681,4 +690,5 @@ setInterval(() => {
   render();
   await refreshStatuses();
   schedulePoll();
+  loadGhSummary();
 })();
