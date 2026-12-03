@@ -6,7 +6,7 @@ folder is (github.py).
 A project is a registry card (``Orchestrator.workspaces[name]``) plus its
 FOLDER, the parent of ``path_to_file`` (main.py). New projects land in the
 projects folder — ``~/Downloads/projects`` on the bench, the convention every
-real project follows (CLAUDE.md), or ``WORKSPACE_PROJECTS_DIR``. What the
+real project follows, or ``WORKSPACE_PROJECTS_DIR``. What the
 server makes is handed to the invoking user (SUDO_UID): the GUI runs as
 root, the projects belong to the operator.
 """

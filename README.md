@@ -7,16 +7,11 @@ behaviour-tree-planned workflows from a single web UI.
 
 ## Documentation
 
-- **For human contributors**: start at [`docs/project-guide.md`](docs/project-guide.md)
-  for the workflow / project model, then the relevant guide for what
-  you're working on — [`device-guide.md`](docs/device-guide.md),
-  [`component-guide.md`](docs/component-guide.md),
-  [`recipe-guide.md`](docs/recipe-guide.md), or
-  [`bt-framework-guide.md`](docs/bt-framework-guide.md).
-- **For AI / Claude sessions**: read [`CLAUDE.md`](CLAUDE.md) and
-  [`.claude/skills/README.md`](.claude/skills/README.md) — the task-
-  focused playbook with conventions and pointers to canonical doc
-  sections.
+The guides (`docs/`), the skills (`.claude/skills/`) and `CLAUDE.md` live in
+Dorna's private knowledge repository, `dorna-builder/knowledge`. The on-robot
+AI reads them from Dorna's server; developers clone that repository and link
+the three paths into this checkout (its README says how). They are
+git-ignored here.
 
 # Installation
 
@@ -42,7 +37,7 @@ ls -d /dev/serial/by-id/*
 ```
 
 Paste the full `/dev/serial/by-id/<symlink>` path into the device's
-`port` field in scene yaml. See [`docs/device-guide.md` §9](docs/device-guide.md)
+`port` field in scene yaml. See the device guide §9 (`docs/device-guide.md`, knowledge repo)
 for the full discovery walk + caveats (generic CP2102 serials, etc.).
 
 # Server
