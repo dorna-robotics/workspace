@@ -1,6 +1,7 @@
 """The on-device assistant's routes — all 401 while this unit is offline.
 
     POST /ai/api/chat     {session?, text, context?: {page, project?, tab?}, attachments?: [upload id]} → NDJSON events
+                          (another robot's chat carries on as a copy: the first event names its id)
     POST /ai/api/upload   ?session=&name=&project=   raw file body (application/octet-stream, ≤ 100 MB)
                           → {ok, session, upload: {id, name, kind, size, project_path?}}
     GET  /ai/api/uploads  ?session=  → {uploads: [...]}
@@ -9,10 +10,14 @@
     POST /ai/api/cancel   {session}   (declines a waiting approval too)
     POST /ai/api/approve  {session, id, ok}   the user's Approve / Decline on a hardware action's card
     GET  /ai/api/shot     ?session=&id=   a picture a tool showed in the chat (images.py's shot store)
-    GET  /ai/api/session  ?id=         → {id, project, transcript, busy, live_seq} (a new one if unknown)
-    GET  /ai/api/sessions              → {sessions: [{id, title, project, saved}]} — the last 10 on this robot
+    GET  /ai/api/session  ?id=         → {id, project, transcript, busy, live_seq, robot} (downloaded from
+                                         the account server when not here; a new one if unknown; robot:
+                                         the robot another robot's chat came from)
+    GET  /ai/api/sessions              → {sessions: [{id, title, project, saved, robot}]} — this person's
+                                         last 30, from every robot on the account (gui/account/sync.py)
     POST /ai/api/session               → a fresh conversation
-    POST /ai/api/session/edit {id, title} renames one; {id, delete: true} deletes it (409 while it replies)
+    POST /ai/api/session/edit {id, title} renames one (this robot's own); {id, delete: true} deletes it,
+                                         on every robot (409 while it replies)
 """
 import json
 import os
@@ -93,7 +98,10 @@ class ChatHandler(_Json):
             self.set_status(400)
             self.write({"error": "empty message"})
             return
-        s = agent.get_session(data.get("session") or data.get("id"), owner=_owner())
+        loop, owner = tornado.ioloop.IOLoop.current(), _owner()
+        s = await loop.run_in_executor(None, agent.open_session, data.get("session") or data.get("id"), owner)
+        if agent.is_foreign(s):            # another robot's chat, carried on here: as this robot's own copy
+            s = await loop.run_in_executor(None, agent.fork, s, owner)
         if s.lock.locked():
             self.set_status(409)
             self.write({"error": "the assistant is still working on the previous message", "session": s.id})
@@ -193,8 +201,12 @@ class ShotHandler(_Json):
 
 class SessionHandler(_Json):
     @login_required
-    def get(self):
-        self.write(agent.get_session(self.get_argument("id", None), owner=_owner()).public())
+    async def get(self):
+        s = await tornado.ioloop.IOLoop.current().run_in_executor(
+            None, agent.open_session, self.get_argument("id", None), _owner())
+        out = s.public()
+        out["robot"] = await tornado.ioloop.IOLoop.current().run_in_executor(None, agent.robot_of, s)
+        self.write(out)
 
     @login_required
     def post(self):
@@ -210,7 +222,7 @@ class SessionsHandler(_Json):
     @login_required
     async def get(self):
         owner = _owner()
-        rows = await tornado.ioloop.IOLoop.current().run_in_executor(None, agent.recent_sessions, owner, 10)
+        rows = await tornado.ioloop.IOLoop.current().run_in_executor(None, agent.recent_sessions, owner)
         self.write({"sessions": rows})
 
 
@@ -224,7 +236,10 @@ class SessionEditHandler(_Json):
             if done is False:
                 raise tornado.web.HTTPError(409, "that chat is still replying — stop it first")
         else:
-            done = agent.rename_session(sid, _owner(), b.get("title"))
+            try:
+                done = agent.rename_session(sid, _owner(), b.get("title"))
+            except ValueError as e:
+                raise tornado.web.HTTPError(400, str(e))
         if not done:
             raise tornado.web.HTTPError(404, "no such chat")
         self.write({"ok": True})
