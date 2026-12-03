@@ -552,6 +552,52 @@ def _merge_tree(d: str, a: str, b: str):
     return lines[0], (lines[1:] if rc == 1 else [])
 
 
+# ── the Version panel (project_git) for a project linked through Dorna's GitHub ──
+def dorna_linked(d: str) -> bool:
+    """The project is its own repository with no ``origin`` of its own: its
+    remote is Dorna's GitHub, reached with the robot's short-lived key."""
+    try:
+        if not _own(d):
+            return False
+    except GitError:
+        return False
+    return _git(d, "remote", "get-url", "origin", check=False)[0] != 0
+
+
+def panel_version(d: str, name: str, fetch: bool = True) -> dict:
+    """project_git.version's answer, against Dorna's GitHub: fetched with the
+    robot's key; Get latest is the safe pull (pull), never a reset."""
+    from gui.orchestrator import project_git
+    ok, err = None, ""
+    if fetch:
+        try:
+            with _lock(d):
+                _fetch(d, _Auth(_repo(name)))
+            ok = True
+        except GitError as e:
+            ok, err = False, str(e)
+    info = project_git.version(d, fetch=False, ref="dorna/main" if _rev(d, REF) else None)
+    info.update(url=_URLS.get(name) or "Dorna's GitHub", reachable=ok, fetch_error=err, dorna=True)
+    return info
+
+
+DORNA_PLAN = ["Pull the changes from GitHub (this robot's unsaved edits are kept; "
+              "nothing changes if both sides edited the same lines)"]
+
+
+def panel_update(d: str, name: str, email: str) -> dict:
+    from gui.orchestrator import project_git
+    before = project_git.version(d, fetch=False, ref="dorna/main" if _rev(d, REF) else None)
+    r = pull(d, name, email)
+    if r.get("conflicts"):
+        why = ("this robot has unsaved edits to" if r.get("unsaved") else "both sides changed the same lines in")
+        raise GitError(f"Nothing changed: {why} {', '.join(r['conflicts'])}. "
+                       "Use the GitHub button on the project's card (Ask Dorna AI) to combine them.")
+    after = panel_version(d, name, fetch=False)
+    return {"ran": DORNA_PLAN, "from": before["head"], "to": after["head"], "stash": None, "backup": None,
+            "version": after}
+
+
 def pull_guard(orch, name: str) -> None:
     """Pull changes the project's files: never while a run is in progress (the
     button and the assistant both ask here first). Launched but idle is fine —

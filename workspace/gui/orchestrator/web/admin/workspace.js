@@ -210,7 +210,7 @@ function _verBusy(h, text) {
 function _verLocal(v) {
   const n = (v.changes || []).length, a = v.ahead || 0;
   if (!n && !a) return "no local changes";
-  return [n && `${n} uncommitted change${n === 1 ? "" : "s"}`, a && `${a} local commit${a === 1 ? "" : "s"} not on GitHub`]
+  return [n && (v.dorna ? `${n} change${n === 1 ? "" : "s"} not saved to GitHub` : `${n} uncommitted change${n === 1 ? "" : "s"}`), a && `${a} local commit${a === 1 ? "" : "s"} not on GitHub`]
     .filter(Boolean).join(" · ");
 }
 
@@ -249,17 +249,23 @@ function _verConfirm(h, v) {
   else if (v.launched) html += _verWarn("The project is launched — it keeps running the old code until you relaunch it.");
   if (v.reachable === false) html += _verWarn(`GitHub cannot be reached — this will fail: ${esc(v.fetch_error)}`, true);
   const n = (v.changes || []).length;
+  if (v.dorna) {           // linked through Dorna's GitHub: the safe pull, never a reset
+    if (n) html += _verWarn(`${n} change${n === 1 ? "" : "s"} not saved to GitHub — kept as they are. If GitHub changed the same files, nothing changes and they are named.`
+      + `<div class="ver-sub">${esc(v.changes.slice(0, 6).join(", "))}${n > 6 ? ` … +${n - 6}` : ""}</div>`);
+    if (v.ahead) html += _verWarn(`${v.ahead} saved version${v.ahead === 1 ? "" : "s"} not on GitHub yet — combined with GitHub's changes.`);
+  } else {
   if (n) html += _verWarn(`${n} uncommitted change${n === 1 ? "" : "s"} — set aside with <code>git stash</code>.`
     + `<div class="ver-sub">${esc(v.changes.slice(0, 6).join(", "))}${n > 6 ? ` … +${n - 6}` : ""} · bring back with <code>git stash pop</code></div>`);
   if (v.ahead) html += _verWarn(`${v.ahead} local commit${v.ahead === 1 ? "" : "s"} not on GitHub — kept on branch <code>backup/${esc(v.stamp)}</code>.`
     + `<div class="ver-sub">${(v.local_commits || []).slice(0, 4).map(c => esc(`${c.hash} ${c.subject}`)).join("<br>")}</div>`);
+  }
   if ((v.shared_with || []).length) html += _verWarn(`The same repository holds ${esc(v.shared_with.join(", "))} — they update too.`);
   if (v.plan_error) html += _verWarn(`Cannot update: ${esc(v.plan_error)}`, true);
   else html += `<div class="ver-label">Will run, in this order</div>
     <ul class="ver-cmds sh">${v.plan.map(c => `<li>${esc(c)}</li>`).join("")}</ul>`;
   html += `<div class="ver-sub">Git-ignored data is not touched: records, uploads, calibration, scene/bench.j2.</div>`;
   h.body.innerHTML = html;
-  const risky = v.platform || v.run_active || v.launched || n || v.ahead || v.reachable === false || v.plan_error;
+  const risky = v.platform || v.run_active || v.launched || (n && !v.dorna) || (v.ahead && !v.dorna) || v.reachable === false || v.plan_error;
   _verFoot(h, [["Cancel", "", () => _verState(h, _ver.get(h))], ["Get latest", risky ? "btn-warn" : "btn-primary", () => _verRun(h, v)]]);
 }
 

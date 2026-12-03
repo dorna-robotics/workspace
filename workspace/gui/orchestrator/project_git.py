@@ -76,12 +76,14 @@ def _commit(repo: str, ref: str) -> Optional[dict]:
     return {"hash": h, "subject": subject, "date": date}
 
 
-def version(project_dir: str, fetch: bool = True) -> dict:
+def version(project_dir: str, fetch: bool = True, ref: Optional[str] = None) -> dict:
     """What this bench runs and how it compares with the remote.
 
     ``fetch`` asks the remote first (``git fetch origin``); a failure is
     reported as ``reachable: False`` with git's own message, and the rest
-    is what the last successful fetch knew."""
+    is what the last successful fetch knew. ``ref``: compare with this
+    remote branch instead of ``origin/<branch>`` (a project linked through
+    Dorna's GitHub — github.panel_version fetches it)."""
     rc, repo, err = _git(project_dir, "rev-parse", "--show-toplevel", check=False)
     if rc != 0:
         return {"git": False, "error": err or "not a git repository"}
@@ -95,7 +97,7 @@ def version(project_dir: str, fetch: bool = True) -> dict:
         out["reachable"] = rc == 0
         out["fetch_error"] = "" if rc == 0 else err
         out["checked_at"] = time.time()
-    remote = f"origin/{branch}"
+    remote = ref or f"origin/{branch}"
     rc, _, _ = _git(repo, "rev-parse", "--verify", "--quiet", remote, check=False)
     out["remote_ref"] = remote if (rc == 0 and not out["detached"]) else None
     out["remote"] = _commit(repo, remote) if out["remote_ref"] else None
