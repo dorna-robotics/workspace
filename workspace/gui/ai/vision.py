@@ -1,5 +1,5 @@
 """The assistant's eyes on the bench: the project's cameras, through the
-vision server, on a PRIVATE session (gui/devmode/camera.py) — never a
+vision server, on a PRIVATE session (gui/ai/camera.py) — never a
 running project's VisionStation, whose failures fault the server.
 
     camera_view            a frame + objective stats (exposure, clipping, cast, sharpness)
@@ -17,7 +17,7 @@ import os
 import time
 import uuid
 
-from gui.devmode import vision_cfg
+from . import vision_cfg
 
 from . import images
 from .images import Shot
@@ -99,7 +99,7 @@ def _cameras(scene):
 def _resolve(session, a):
     """(project, camera name, (host, port, serial, cam_cfg)) — or a ToolError
     with the reason there is no picture (simulation, not wired)."""
-    from gui.devmode import camera
+    from . import camera
     name = _name(session, a)
     scene = _scene(name)
     cams = _cameras(scene)
@@ -118,7 +118,7 @@ def _resolve(session, a):
 
 
 def _grab(where):
-    from gui.devmode import camera
+    from . import camera
     try:
         jpg = camera.grab(*where, quality=GRAB_QUALITY)
     except Exception as e:
@@ -130,7 +130,7 @@ def _grab(where):
 
 
 def _call(where, fn):
-    from gui.devmode import camera
+    from . import camera
     try:
         return camera.call(*where, fn)
     except ToolError:
@@ -300,7 +300,7 @@ def t_roi_preview(session, a):
 
 
 def t_camera_settings(session, a):
-    from gui.devmode import camera
+    from . import camera
     name, comp, where = _resolve(session, a)
     if not _changes(a):
         cur = _call(where, camera.read_settings)

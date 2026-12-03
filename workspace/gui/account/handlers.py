@@ -7,7 +7,7 @@
     GET  /account/api/components    {all, types, library}
 
 ``login_required`` wraps a handler method: 401 {error: "login required"}
-when this unit is offline (Developer mode and the AI use it).
+when this unit is offline (what needs the account: the AI, GitHub).
 """
 import functools
 import hmac

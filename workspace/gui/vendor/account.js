@@ -234,12 +234,12 @@
         <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this robot.</p>
         ${phoneHtml(j)}
       </details>
-      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant and Developer mode.</p>`
+      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant and your projects' versions on GitHub.</p>`
     : `
       <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this robot.</p>
       ${phoneHtml(j)}
       <div class="acct-state"><span class="acct-spin"></span>Waiting for approval…</div>
-      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant and Developer mode.</p>`;
+      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant and your projects' versions on GitHub.</p>`;
     let qrDone = false;
     const drawQr = () => {
       if (qrDone) return; qrDone = true;

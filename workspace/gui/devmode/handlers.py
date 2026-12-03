@@ -45,7 +45,8 @@ import tornado.ioloop
 import tornado.web
 
 
-from . import access, camera, component_ai, component_kinds, convert, mesh_measure, params, parts, scene_edit, vision_cfg, workflow
+from gui.ai import camera, vision_cfg
+from . import access, component_ai, component_kinds, convert, mesh_measure, params, parts, scene_edit, workflow
 
 DEV_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(DEV_DIR, "web")

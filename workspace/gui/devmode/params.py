@@ -27,7 +27,7 @@ import gui.scene_builder.server as sb
 from workspace.components import factory as comp_factory
 from workspace.components.rack.rack import Rack
 
-from .camera import NETWORK_TYPES
+from gui.ai.camera import NETWORK_TYPES
 
 CAMERA_TYPES = ["d405", "ueye_xs", "hikrobot", "oak"]
 

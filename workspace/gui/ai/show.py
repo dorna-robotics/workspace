@@ -197,7 +197,7 @@ def t_show_excerpt(session, a):
 
 
 def t_setup_status(session, a):
-    from gui.devmode import camera
+    from . import camera
     from . import tools
     name = _name(session, a)
     scene = _scene(name)
