@@ -33,7 +33,7 @@ async function home(path, opts = {}) {
   const tok = getToken();
   if (tok) headers["X-Orch-Token"] = tok;
   if (opts.body && !(opts.body instanceof FormData)) headers["Content-Type"] = "application/json";
-  const res = await fetch("/home/api" + path, { ...opts, headers });
+  const res = await fetch((path.startsWith("/orchestrator/") ? "" : "/home/api") + path, { ...opts, headers });
   const text = await res.text();
   let j = {};
   try { j = text ? JSON.parse(text) : {}; } catch { j = { error: text }; }
@@ -437,7 +437,7 @@ $("delGo").addEventListener("click", () => busy($("delGo"), "Deleting…", async
   } catch (e) { showErr("delErr", String(e.message || e)); }
 }));
 
-// ---- GitHub: the project's repository, as on the website (gui/home/github.py) ----
+// ---- GitHub: the project's repository, as on the website (gui/orchestrator/github.py) ----
 // One private repository per project in Dorna's organization (<account>_<project>),
 // reached with a token the account server hands out for it. Save version commits
 // everything; Push sends the versions; Check looks for changes made elsewhere (the
@@ -445,7 +445,7 @@ $("delGo").addEventListener("click", () => busy($("delGo"), "Deleting…", async
 // lines, changes nothing and names the files. A project's own origin (where it was
 // imported from) keeps its Get latest.
 let verName = "", gh = null, ghBusy = "", ghConflicts = null;
-const ghApi = () => `/projects/${enc(verName)}/github`;
+const ghApi = () => `/orchestrator/api/workspace/${enc(verName)}/github`;   // gui/orchestrator/github.py
 const vWarn = (html, bad = false) => `<div class="ver-warn${bad ? " bad" : ""}"><span class="bang">!</span><div>${html}</div></div>`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const ago = (t) => {

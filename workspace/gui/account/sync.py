@@ -2,7 +2,7 @@
 
 Only the chats: ``~/.workspace/ai`` — each conversation, the files attached
 to it and the pictures the assistant showed. Projects are not copied here;
-they go to their own private GitHub repository (gui/home/github.py).
+they go to their own private GitHub repository (gui/orchestrator/github.py).
 
 While the unit is logged in, a background thread sends a manifest of those
 files — each one's relative path, size, mtime and sha256, and what was left

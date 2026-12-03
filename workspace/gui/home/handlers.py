@@ -30,7 +30,7 @@ import tornado.web
 
 from gui.orchestrator.handlers import AuthedHandler
 from gui.orchestrator.server import NoCacheStaticFileHandler
-from gui.home import projects as P
+from gui.orchestrator import projects as P
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
@@ -105,7 +105,7 @@ class _Base(AuthedHandler):
             out = await asyncio.get_running_loop().run_in_executor(None, fn, self.orch, *args)
             self.write(out)
             if fn in (P.new_project, P.import_git, P.import_zip, P.import_path, P.copy_project):
-                from gui.home import github           # the new project gets its repository
+                from gui.orchestrator import github           # the new project gets its repository
                 github.kick(self.orch)
         except (P.ProjectError, ValueError, RuntimeError, FileNotFoundError, OSError) as e:
             self.set_status(400)
