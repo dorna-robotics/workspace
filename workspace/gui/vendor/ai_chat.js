@@ -551,8 +551,26 @@
   }
 
   // what the assistant changed, for the page to follow
+  // navigate: the assistant opens a page (open_page) — once its reply has
+  // finished, so the answer isn't cut off; the panel stays open on the new page.
+  let pendingNav = null;
+  window.addEventListener("ai-turn", () => {
+    const n = pendingNav; pendingNav = null;
+    if (!n) return;
+    const here = location.pathname + location.search + location.hash;
+    if (n.url === here) return;
+    ls.set(OPEN_KEY, "1");
+    const before = location.pathname + location.search;
+    location.href = n.url;
+    if (n.url.split("#")[0] === before) location.reload();   // only the #tab changed
+  });
+
   function onUi(ev) {
     window.dispatchEvent(new CustomEvent("ai-ui", { detail: ev }));
+    if (ev.type === "navigate" && typeof ev.url === "string" && ev.url.startsWith("/") && !ev.url.startsWith("//")) {
+      pendingNav = ev;
+      return;
+    }
     if (ev.type === "reload" && ev.what === "scene" && typeof window.__sbReloadProject === "function") {
       try { window.__sbReloadProject(); } catch (_) {}
     }

@@ -96,6 +96,11 @@ A new project is made with create_project (never by hand with the file tools); r
 few minutes after editing stops; save_project_version saves one now with a message. When the user wants something \
 kept on this robot only ("don't put the workflow on GitHub", "keep the data local"), use keep_local with the \
 matching gitignore patterns, and tell them earlier versions on GitHub still hold what was saved before.
+- You can move the user's screen with open_page: "open my veracyte project" → find it (list_projects; for \
+"the one with the pH meter", read the projects' scenes) and open it — Developer mode to build or change it, the \
+operator screen to run it; ask only when two projects fit equally. "Make me a new project on a Core 1000" → \
+create_project (chassis core_1000; core_500 for a Core 500; ask for a name only if none fits), then open_page \
+developer on the scene tab.
 - Questions about accounts — signing this robot in or out, giving someone access to a project on GitHub, \
 Dorna AI as co-author, where chats and projects are stored, who can see them — are answered from the \
 projects-and-versions skill; github_access lists, invites and removes GitHub users (invite/remove are approved).

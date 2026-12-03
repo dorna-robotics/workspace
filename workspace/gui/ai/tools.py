@@ -120,6 +120,13 @@ TOOLS = [
           "project by hand with the file tools.",
           {"name": {"type": "string", "description": "letters, digits, - and _ (e.g. vial_capping)"},
            "chassis": {"type": "string", "enum": ["core_500", "core_1000"]}}, ["name", "chassis"]),
+    _tool("open_page", "Take the user's screen to a page of Workspace, as if they clicked there: the home page "
+          "(all projects), a project's operator screen (run it), or its Developer mode on a tab (scene, workflow, "
+          "hmi, calibration — to build or change it). The page changes when your reply finishes; the chat stays "
+          "open. Use it when the user asks to open, show or go to something, and after create_project.",
+          {"page": {"type": "string", "enum": ["home", "operator", "developer"]}, "project": _P,
+           "tab": {"type": "string", "enum": ["scene", "workflow", "hmi", "calibration"],
+                   "description": "developer: the tab (default scene)"}}, ["page"]),
     _tool("project_versions", "A project's version history on GitHub: its repository, unsaved changes, the last "
           "versions (who, when, what), whether GitHub has changes this robot doesn't, and the last auto-save. "
           "Changes are saved and pushed automatically a few minutes after editing stops.", {"project": _P}),
@@ -1228,6 +1235,25 @@ def t_create_project(session, a):
             "(registered on the home page; its GitHub repository follows in about a minute)"), []
 
 
+def t_open_page(session, a):
+    page = a["page"]
+    if page == "home":
+        return "the home page opens when this reply finishes", [{"type": "navigate", "url": "/", "label": "Projects"}]
+    name = _name(session, a)
+    q = urllib.parse.quote(name, safe="")
+    if page == "operator":
+        url, label = f"/orchestrator/workspace.html?name={q}&pendant=1", f"{name} — operator screen"
+    else:
+        tab = a.get("tab") or "scene"
+        try:
+            import gui.devmode.handlers  # noqa: F401 — Developer mode is part of this Workspace
+            url, label = f"/dev/?project={q}#{tab}", f"{name} — Developer, {tab}"
+        except ImportError:                 # an older Workspace: the project's full page
+            url, label = f"/orchestrator/workspace.html?name={q}", f"{name} — project page"
+    session.project = name
+    return f"{label} opens when this reply finishes", [{"type": "navigate", "url": url, "label": label}]
+
+
 def t_project_versions(session, a):
     name = _name(session, a)
     gh = _github()
@@ -1368,6 +1394,8 @@ LABELS = {
     "save_project_version": lambda a: "Saving a version to GitHub",
     "pull_project": lambda a: "Pulling changes from GitHub",
     "github_access": lambda a: {"add": f"Inviting {a.get('user')} on GitHub", "remove": f"Removing {a.get('user')} on GitHub"}.get(a.get("cmd"), "Who has it on GitHub"),
+    "open_page": lambda a: "Opening " + ("the home page" if a.get("page") == "home" else
+                                         f"{a.get('project') or 'the project'} ({a.get('page')}{', ' + a['tab'] if a.get('tab') else ''})"),
     "keep_local": lambda a: "Keeping " + ", ".join(a.get("patterns") or []) + " on this robot only",
     "read_docs": lambda a: f"Reading {a.get('path', '')}",
     "search_docs": lambda a: f"Searching for “{a.get('pattern', '')}”",

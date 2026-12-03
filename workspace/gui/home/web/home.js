@@ -7,12 +7,16 @@
 // and the Developer button; logged out is the offline mode: run the
 // projects that are here.
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isWaiting, fmtUptime, esc,
-         connectStatusWS, toast, getToken } from "/orchestrator/api.js";
+         connectStatusWS, getToken } from "/orchestrator/api.js";
+import { toast } from "/vendor/messages.js";
 
 const $ = (id) => document.getElementById(id);
 const grid = $("grid");
 const pendantUrl = (n) => `/orchestrator/workspace.html?name=${encodeURIComponent(n)}&pendant=1`;
-const devUrl = (n) => `/dev/?project=${encodeURIComponent(n)}`;
+// Developer mode (gui/devmode) where this Workspace has it; else the project's full page
+let hasDev = true;
+fetch("/dev/", { method: "HEAD", cache: "no-store" }).then((r) => { hasDev = r.status !== 404; if (!hasDev) render(); }).catch(() => {});
+const devUrl = (n) => hasDev ? `/dev/?project=${encodeURIComponent(n)}` : `/orchestrator/workspace.html?name=${encodeURIComponent(n)}`;
 const enc = encodeURIComponent;
 window.__toast = (m, k) => toast(m, k);
 window.__aiContext = { page: "home" };

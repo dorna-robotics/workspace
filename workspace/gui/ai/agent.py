@@ -65,10 +65,10 @@ def client():
     if not token:
         raise NotLoggedIn()
     if _CLIENT is None or _CLIENT[0] != token or _CLIENT[1] != server:
+        # auth_token alone: only the device bearer token goes out, even if ANTHROPIC_API_KEY is set
         c = anthropic.AsyncAnthropic(
-            api_key="device", auth_token=token, base_url=server + "/s/device/api/ai",
+            auth_token=token, base_url=server + "/s/device/api/ai",
             max_retries=2, timeout=anthropic.Timeout(600.0, connect=20.0))
-        c.api_key = None            # only the device bearer token goes out (no x-api-key header)
         _CLIENT = (token, server, c)
     return _CLIENT[2]
 
