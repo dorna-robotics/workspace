@@ -86,6 +86,7 @@ function failed(e, retry) {
 
 function autoLine(a) {
   if (!a) return "Changes are saved as a version and pushed automatically a few minutes after editing stops.";
+  if (a.error && /^(Saved on this robot|Not pushed):/.test(a.error)) return `Auto-save ${ago(a.at)} — ${esc(a.error)}`;
   if (a.error) return `Auto-save didn't go through ${ago(a.at)}: ${esc(a.error)}`;
   return `Auto-saved ${ago(a.at)}. Changes are saved and pushed a few minutes after editing stops.`;
 }
@@ -98,8 +99,10 @@ function render() {
   if (g.github_error) line = `GitHub can't be reached: ${g.github_error}`;
   else if (!g.git) line = "No versions yet — the first is saved automatically, or with Save version.";
   else if (g.behind) {
-    line = `GitHub has ${plural(g.behind, "newer change")}, made outside this robot.`;
-    act = `<button class="btn btn-primary" data-gh="pull">${busy === "pull" ? "Pulling…" : "Pull"}</button>`;
+    line = `GitHub has ${plural(g.behind, "newer change")}, made outside this robot. Nothing changes here until you pull.`;
+    act = g.run_active
+      ? `<button class="btn btn-primary" disabled title="A run is in progress — pull after it finishes">Pull</button>`
+      : `<button class="btn btn-primary" data-gh="pull">${busy === "pull" ? "Pulling…" : "Pull"}</button>`;
   } else if (g.ahead || (!g.on_github && g.head)) {
     line = g.ahead ? `${plural(g.ahead, "saved version")} not on GitHub yet.` : "The last version isn't on GitHub yet.";
     act = `<button class="btn btn-primary" data-gh="push">${busy === "push" ? "Pushing…" : "Push"}</button>`;
