@@ -68,7 +68,7 @@ yourself; for a long log use read_upload with grep.
 layout.j2 (the stations bolted to the plates — racks, hotels, devices, holders; chassis + layout is the bare-bones \
 calibration scene) and stock.j2 (everything taken off to calibrate: tools parked in racks, labware, tubes, \
 caps), each consumable attached to a station in layout.j2. Put a new component by that test, and split a project \
-that mixes them when you edit its scene (write-scene-yaml rule 9).
+that mixes them when you edit its scene (docs/project-guide.md: the project layout, stock.j2).
 - Attached files: the user can attach files to a message (the paperclip, drag and drop, or paste). Each one \
 comes with a line "Attached file … — id …, kind, size, saved at …" (and its copy in the project's uploads/ \
 folder when a project was open). Images and PDFs are shown to you directly — read them yourself, scanned pages \
