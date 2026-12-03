@@ -372,10 +372,82 @@ def pull_guard(orch, name: str) -> None:
                          "project's files).")
 
 
-def pull(d: str, name: str, email: str = "") -> dict:
+CONFLICT_TEXT_MAX = 40_000
+
+
+def conflicts(d: str, name: str) -> dict:
+    """What a Pull would meet, nothing changed: {behind, ahead, unsaved: [paths],
+    conflicts: [{path, text}]} — each conflicted file as git's merge leaves it,
+    both sides between <<<<<<< (this robot) / ======= / >>>>>>> (GitHub) markers.
+    The assistant reads this, writes the combined file, and pulls with
+    ``resolved`` (pull)."""
+    with _lock(d):
+        if not _own(d) or not _rev(d, "HEAD"):
+            raise ValueError("Save a version first.")
+        remote = _fetch(d, _Auth(_repo(name)))
+        head = _rev(d, "HEAD")
+        ahead, behind = _counts(d, remote)
+        out = {"behind": behind, "ahead": ahead, "unsaved": _changes(d), "conflicts": []}
+        if not behind or _git(d, "merge-base", "--is-ancestor", head, remote, check=False)[0] == 0:
+            return out
+        tree, paths = _merge_tree(d, "HEAD", REF)   # the markers name the sides: HEAD (this robot), GitHub's main
+        for path in paths:
+            rc, text, _ = _git(d, "show", f"{tree}:{path}", check=False)
+            if rc:
+                text = "(deleted on one side, changed on the other — resolve with the whole file, or null to delete it)"
+            out["conflicts"].append({"path": path, "text": text[:CONFLICT_TEXT_MAX]
+                                     + ("\n… (cut)" if len(text) > CONFLICT_TEXT_MAX else "")})
+        return out
+
+
+def _resolved_commit(d: str, head: str, remote: str, tree: str, conflicted: List[str],
+                     resolved: Dict[str, Optional[str]], email: str, by_ai: bool) -> str:
+    """The merge commit of head and remote: git's merged tree with each conflicted
+    file replaced by its resolved content (None: deleted). Built in a private
+    index — the working files and the real index are untouched until the
+    fast-forward after."""
+    missing = sorted(set(conflicted) - set(resolved))
+    extra = sorted(set(resolved) - set(conflicted))
+    if missing or extra:
+        raise ValueError((f"resolve every conflicted file: {', '.join(missing)}" if missing else "")
+                         + ("; " if missing and extra else "")
+                         + (f"not in conflict: {', '.join(extra)}" if extra else ""))
+    _, gitdir, _ = _git(d, "rev-parse", "--absolute-git-dir")
+    gitdir = gitdir.strip()
+    idx, blob = os.path.join(gitdir, "dorna-merge.index"), os.path.join(gitdir, "dorna-merge.blob")
+    env = {"GIT_INDEX_FILE": idx}
+    try:
+        _git(d, "read-tree", tree, secret_env=env)
+        for path, text in resolved.items():
+            if text is None:
+                _git(d, "update-index", "--force-remove", "--", path, secret_env=env)
+                continue
+            with open(blob, "w") as f:
+                f.write(text if text.endswith("\n") or not text else text + "\n")
+            _, h, _ = _git(d, "hash-object", "-w", blob)
+            _, ls, _ = _git(d, "ls-tree", head, "--", path)
+            mode = ls.split()[0] if ls.strip() else "100644"
+            _git(d, "update-index", "--add", "--cacheinfo", f"{mode},{h.strip()},{path}", secret_env=env)
+        _, new_tree, _ = _git(d, "write-tree", secret_env=env)
+    finally:
+        for f in (idx, blob):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    msg = "Merged the changes made on GitHub (the overlapping edits combined)"
+    if by_ai:
+        msg += f"\n\nCo-authored-by: {_ai_coauthor()}"
+    _, c, _ = _git(d, *_who(email), "commit-tree", new_tree.strip(), "-p", head, "-p", remote, "-m", msg)
+    return c.strip()
+
+
+def pull(d: str, name: str, email: str = "", resolved: Optional[Dict[str, Optional[str]]] = None,
+         by_ai: bool = False) -> dict:
     """What's on GitHub brought in: a fast-forward, or both sides merged as a new
     version. Nothing changes — and the files are named — when GitHub and this
-    project changed the same lines, or GitHub changed a file with unsaved edits
+    project changed the same lines (unless ``resolved`` gives each such file's
+    combined content: conflicts()), or GitHub changed a file with unsaved edits
     here. A scene/bench.example.j2 arriving without this unit's bench.j2 gets one
     (simulation on — github_import._bench). Returns {pulled, merged, conflicts,
     unsaved, bench}."""
@@ -393,18 +465,25 @@ def pull(d: str, name: str, email: str = "") -> dict:
         if not head:                       # a history just started, nothing in it yet
             raise ValueError("Save a version first — then Pull brings GitHub's changes in.")
         ff = _git(d, "merge-base", "--is-ancestor", head, remote, check=False)[0] == 0
-        tree = remote if ff else None
+        tree, commit = (remote if ff else None), None
         if not ff:
-            tree, conflicts = _merge_tree(d, head, remote)
-            if conflicts:
-                return {"pulled": 0, "merged": False, "conflicts": conflicts, "behind": behind}
+            tree, clashing = _merge_tree(d, head, remote)
+            if clashing and not resolved:
+                return {"pulled": 0, "merged": False, "conflicts": clashing, "behind": behind}
+            if clashing:
+                commit = _resolved_commit(d, head, remote, tree, clashing, resolved, email, by_ai)
+                _, tree, _ = _git(d, "rev-parse", f"{commit}^{{tree}}")
+                tree = tree.strip()
         # unsaved edits here to a file the pull changes: git would refuse anyway — say which
         _, moved, _ = _git(d, "diff", "--name-only", head, tree)
         clash = sorted(set(_changes(d)) & set(moved.splitlines()))
         if clash:
             return {"pulled": 0, "merged": False, "conflicts": clash, "unsaved": True, "behind": behind}
-        rc, out, err = _git(d, *_who(email), "merge", "--no-edit", "--allow-unrelated-histories",
-                            "-m", "Merged the changes made on GitHub", REF, check=False)
+        if commit:
+            rc, out, err = _git(d, "merge", "--ff-only", "-q", commit, check=False)
+        else:
+            rc, out, err = _git(d, *_who(email), "merge", "--no-edit", "--allow-unrelated-histories",
+                                "-m", "Merged the changes made on GitHub", REF, check=False)
         if rc:
             _git(d, "merge", "--abort", check=False)
             raise GitError(f"the merge didn't go: {(err or out).strip()[-300:]}")
@@ -554,7 +633,7 @@ def autosave(d: str, name: str, email: str = "") -> Optional[str]:
         _HELD[os.path.realpath(d)] = _rev(d, "HEAD")
         raise GitError(("Saved on this robot" if said else "Not pushed") + ": GitHub has newer changes (another robot "
                        "or a person). Nothing was changed here — press Pull on the project's GitHub button when it "
-                       "suits (not during a run), and auto-save pushes again.")
+                       "suits (not during a run), or ask Dorna AI to combine both; then auto-save pushes again.")
     _HELD.pop(os.path.realpath(d), None)
     said.append(f"pushed {r['short']}")
     return ", ".join(said)
