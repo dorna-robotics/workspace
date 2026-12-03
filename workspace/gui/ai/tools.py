@@ -17,6 +17,7 @@ the user approves first (hardware). The camera tools are in vision.py; the
 computer's own files and shell commands in system.py.
 """
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -55,7 +56,21 @@ def _tool(name, desc, props=None, required=()):
                              "additionalProperties": False}}
 
 
-_P = {"type": "string", "description": "The project's name (as on the projects page). Defaults to the project the user has open."}
+_P = {"type": "string", "description": "The project's name (as list_projects gives it). Defaults to the project the user has open."}
+
+# The pages this Workspace has: the projects page (gui/home) and Developer mode
+# (gui/devmode) where installed, else the orchestrator's own (open_page).
+def _have(mod):
+    try:
+        return importlib.util.find_spec(mod) is not None
+    except ImportError:
+        return False
+
+
+HAS_HOME, HAS_DEV = _have("gui.home.handlers"), _have("gui.devmode.handlers")
+_PAGES_DOC = ("projects: the list of all projects; operator: a project's operator screen, to run it; project: "
+              + ("the project in Developer mode on a tab (scene, workflow, hmi, calibration), to build or change it"
+                 if HAS_DEV else "the project's own page (its scene, files and logs), to build or change it"))
 
 TOOLS = [
     _tool("list_projects", "List the projects on this robot with their state (offline / idle / running …)."),
@@ -114,19 +129,19 @@ TOOLS = [
     _tool("read_hmi_spec", "The project's HMI: which files make the Main page (launch.yaml pendant:) and the Parameters "
           "page (setup:), the run-parameter schema file (default:), and what is in hmi/. Edit them with the file tools.",
           {"project": _P}),
-    _tool("create_project", "Make a new project on this robot, exactly as the home page's New project does: the "
-          "starter project copied into the projects folder (~/Downloads/projects/<name>), on the chosen chassis, "
-          "registered on the home page, and (logged in) given its private GitHub repository. Never make a "
+    _tool("create_project", "Make a new project on this robot: the starter project copied into the projects folder "
+          "(~/Downloads/projects/<name>), on the chosen chassis, added to this robot's projects, and (logged in) "
+          "given its private GitHub repository. Never make a "
           "project by hand with the file tools.",
           {"name": {"type": "string", "description": "letters, digits, - and _ (e.g. vial_capping)"},
            "chassis": {"type": "string", "enum": ["core_500", "core_1000"]}}, ["name", "chassis"]),
-    _tool("open_page", "Take the user's screen to a page of Workspace, as if they clicked there: the home page "
-          "(all projects), a project's operator screen (run it), or its Developer mode on a tab (scene, workflow, "
-          "hmi, calibration — to build or change it). The page changes when your reply finishes; the chat stays "
-          "open. Use it when the user asks to open, show or go to something, and after create_project.",
-          {"page": {"type": "string", "enum": ["home", "operator", "developer"]}, "project": _P,
-           "tab": {"type": "string", "enum": ["scene", "workflow", "hmi", "calibration"],
-                   "description": "developer: the tab (default scene)"}}, ["page"]),
+    _tool("open_page", "Take the user's screen to a page of Workspace, as if they clicked there — " + _PAGES_DOC
+          + ". The page changes when your reply finishes; the chat stays open. Use it when the user asks to open, "
+          "show or go to something, and after create_project.",
+          {"page": {"type": "string", "enum": ["projects", "operator", "project"]}, "project": _P,
+           **({"tab": {"type": "string", "enum": ["scene", "workflow", "hmi", "calibration"],
+                       "description": "page project: the Developer mode tab (default scene)"}} if HAS_DEV else {})},
+          ["page"]),
     _tool("project_versions", "A project's version history on GitHub: its repository, unsaved changes, the last "
           "versions (who, when, what), whether GitHub has changes this robot doesn't, and the last auto-save. "
           "Changes are saved and pushed automatically a few minutes after editing stops.", {"project": _P}),
@@ -1210,7 +1225,7 @@ def _github():
     try:
         from gui.home import github
     except ImportError:
-        raise ToolError("project versions need the home page's GitHub support, which this Workspace doesn't have")
+        raise ToolError("this Workspace has no GitHub support for projects")
     return github
 
 
@@ -1223,7 +1238,7 @@ def t_create_project(session, a):
     try:
         from gui.home import projects as P
     except ImportError:
-        raise ToolError("this Workspace has no home page to make projects with — use the Orchestrator's Add Workspace")
+        raise ToolError("this Workspace can't make projects — use the Orchestrator's Add Workspace")
     try:
         r = P.new_project(ORCH, a["chassis"], a["name"])
     except (P.ProjectError, ValueError, OSError) as e:
@@ -1232,24 +1247,23 @@ def t_create_project(session, a):
     _github().kick(ORCH)
     session.project = added.get("name") or a["name"]
     return (f"made {session.project} at {Path(added.get('path_to_file', '')).parent} on {a['chassis']} "
-            "(registered on the home page; its GitHub repository follows in about a minute)"), []
+            "(added to this robot's projects; its GitHub repository follows in about a minute)"), []
 
 
 def t_open_page(session, a):
     page = a["page"]
-    if page == "home":
-        return "the home page opens when this reply finishes", [{"type": "navigate", "url": "/", "label": "Projects"}]
+    if page == "projects":
+        url = "/" if HAS_HOME else "/orchestrator/"
+        return "the projects open when this reply finishes", [{"type": "navigate", "url": url, "label": "Projects"}]
     name = _name(session, a)
     q = urllib.parse.quote(name, safe="")
     if page == "operator":
         url, label = f"/orchestrator/workspace.html?name={q}&pendant=1", f"{name} — operator screen"
-    else:
+    elif HAS_DEV:
         tab = a.get("tab") or "scene"
-        try:
-            import gui.devmode.handlers  # noqa: F401 — Developer mode is part of this Workspace
-            url, label = f"/dev/?project={q}#{tab}", f"{name} — Developer, {tab}"
-        except ImportError:                 # an older Workspace: the project's full page
-            url, label = f"/orchestrator/workspace.html?name={q}", f"{name} — project page"
+        url, label = f"/dev/?project={q}#{tab}", f"{name} — Developer, {tab}"
+    else:
+        url, label = f"/orchestrator/workspace.html?name={q}", f"{name} — project page"
     session.project = name
     return f"{label} opens when this reply finishes", [{"type": "navigate", "url": url, "label": label}]
 
@@ -1394,8 +1408,8 @@ LABELS = {
     "save_project_version": lambda a: "Saving a version to GitHub",
     "pull_project": lambda a: "Pulling changes from GitHub",
     "github_access": lambda a: {"add": f"Inviting {a.get('user')} on GitHub", "remove": f"Removing {a.get('user')} on GitHub"}.get(a.get("cmd"), "Who has it on GitHub"),
-    "open_page": lambda a: "Opening " + ("the home page" if a.get("page") == "home" else
-                                         f"{a.get('project') or 'the project'} ({a.get('page')}{', ' + a['tab'] if a.get('tab') else ''})"),
+    "open_page": lambda a: "Opening " + ("the projects" if a.get("page") == "projects" else
+                                         f"{a.get('project') or 'the project'}" + (" (run)" if a.get("page") == "operator" else "")),
     "keep_local": lambda a: "Keeping " + ", ".join(a.get("patterns") or []) + " on this robot only",
     "read_docs": lambda a: f"Reading {a.get('path', '')}",
     "search_docs": lambda a: f"Searching for “{a.get('pattern', '')}”",
