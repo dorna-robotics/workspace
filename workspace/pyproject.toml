@@ -11,7 +11,10 @@ readme = "README.md"
 requires-python = ">=3.8"
 
 dependencies = [
-  "anthropic",          # gui/ai — the on-device assistant (optional: the chat says so when missing)
+  "anthropic>=0.85",    # gui/ai — the on-device assistant; 0.83 adds messages cache_control (0.82 raises TypeError), 0.85 adds thinking display
+  "Pillow",             # gui/ai/images.py imports it at load, and gui/server.py loads gui/ai: the server needs it. No floor: Pi OS ships 9.4 via apt
+  "pypdf",              # gui/ai/uploads.py — PDF page count, text extraction, trimming long PDFs (tools.py reads PDF pages through it)
+  "trimesh",            # gui/ai/tools.py — STL/OBJ/3MF → GLB conversion for the assistant
   "numpy",              # used in core.py and SimulationAPI
   "pyyaml",             # Workspace likely loads config.yaml
 "python-socketio",    # display.py client + server.py
