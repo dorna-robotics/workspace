@@ -1266,9 +1266,10 @@ def t_create_project(session, a):
 
 
 def _builder_project():
-    """The folder the Scene Builder has loaded ('' for none)."""
-    code, j = _local("GET", "/scene-builder/api/set_project", timeout=10)
-    return os.path.realpath(j["path"]) if code == 200 and isinstance(j, dict) and j.get("path") else ""
+    """The folder the Scene Builder has loaded ('' for none) — read in this process,
+    never over HTTP: approval() runs on the server's own loop."""
+    from gui.scene_builder import server as sb
+    return os.path.realpath(sb._project_path) if getattr(sb, "_project_path", None) else ""
 
 
 def _tab(a, allowed):
