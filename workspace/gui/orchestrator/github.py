@@ -48,6 +48,7 @@ import asyncio
 import base64
 import json
 import os
+import shutil
 import threading
 from typing import Dict, List, Optional
 
@@ -405,14 +406,22 @@ def push(d: str, name: str) -> dict:
 # ── The first version: by itself, once ──────────────────────────────────
 def first_version(d: str, name: str, email: str = "") -> str:
     """A project GitHub has nothing for gets its first version there: saved (a
-    project with no history) and pushed. A repository that already holds a main
-    (another robot's, the old website's, a person's) is only fetched — what goes
-    on top of it is a person's Save. Never commits on top of a history: a
-    project with versions of its own only has them pushed."""
+    project with no history) and pushed. A repository the old website filled
+    and nobody pushed to since gets this robot's copy on top (_continue_website);
+    one holding anyone else's versions (another robot's, a person's) is left
+    for a person's Save. A project with versions of its own only has them pushed."""
     with _lock(d):
         own = _own(d)
         if own and _rev(d, REF):
-            return "on GitHub"
+            _, subj, _ = _git(d, "log", "--format=%s", f"{REF}..HEAD", check=False)
+            if not subj.strip() or set(subj.split("\n")) - set(AUTO_TITLES):
+                return "on GitHub"               # anything a person saved is pushed by a person
+            unpushed = True                      # the first version, its push cut short
+        else:
+            unpushed = False
+    if unpushed:
+        return f"pushed {push(d, name)['short']}"
+    with _lock(d):
         auth = _Auth(_repo(name))
         rc, out, err = auth.git(d, "ls-remote", auth.remote, "refs/heads/main", check=False)
         if rc:
@@ -424,10 +433,40 @@ def first_version(d: str, name: str, email: str = "") -> str:
         if own and not _rev(d, "HEAD"):
             return "no version yet"
     if there:
-        return "GitHub has versions from elsewhere — left for Save to GitHub"
+        return _continue_website(d, name, email)
     if not own:
-        save(d, "First version", email, name=name)
+        save(d, AUTO_TITLES[0], email, name=name)
     return f"pushed {push(d, name)['short']}"
+
+
+WEBSITE_AUTHOR = "builder@dorna.ai"          # the old builder website's versions
+AUTO_TITLES = ("First version", "This robot's copy")   # the only versions saved by themselves
+
+
+def _continue_website(d: str, name: str, email: str) -> str:
+    """A repository the old builder website filled, holding only the website's
+    own versions: this robot's copy goes on top as the next version and is
+    pushed (a fast-forward: GitHub's history kept, the project's files
+    untouched). Versions a person or another robot pushed there since are
+    never covered over by this robot's copy — those wait for a person's Save."""
+    with _lock(d):
+        if _own(d):
+            return "on GitHub"
+        _start(d, name)
+        top = _rev(d, "HEAD")
+        authors = set(_git(d, "log", "--format=%ae", top)[1].split()) if top else set()
+        if not top or authors - {WEBSITE_AUTHOR}:
+            shutil.rmtree(os.path.join(d, ".git"), ignore_errors=True)   # made just now, by _start
+            return "GitHub has versions people pushed — left for Save to GitHub"
+        gi = os.path.join(d, ".gitignore")
+        if not os.path.exists(gi):
+            with open(gi, "w") as f:
+                f.write(IGNORE)
+    try:
+        save(d, AUTO_TITLES[1], email, name=name)
+    except ValueError:
+        pass                                     # the robot's copy is the website's version as it is
+    return f"continued the website's history, pushed {push(d, name)['short']}"
 
 
 _first = {"orch": None, "thread": None, "again": False, "done": set()}
