@@ -133,6 +133,7 @@ async function pull() {
   conflicts = (r.conflicts || []).length ? { files: r.conflicts, unsaved: !!r.unsaved } : null;
   if (conflicts) { toast(r.unsaved ? "Not pulled: save your changes first" : "Not pulled: GitHub and this project changed the same lines", "bad"); return; }
   toast(r.pulled ? (r.merged ? "Pulled and merged — push the result" : "Pulled the changes from GitHub") : "Already up to date", "ok");
+  if (r.bench?.length) toast("This robot's own settings file was made (scene/bench.j2, simulation on) — put this robot's addresses in it", "warn");
 }
 async function load(fetchIt) {
   if (fetchIt) waiting("Checking with GitHub…");

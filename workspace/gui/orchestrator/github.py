@@ -355,7 +355,9 @@ def pull(d: str, name: str, email: str = "") -> dict:
     """What's on GitHub brought in: a fast-forward, or both sides merged as a new
     version. Nothing changes — and the files are named — when GitHub and this
     project changed the same lines, or GitHub changed a file with unsaved edits
-    here. Returns {pulled, merged, conflicts, unsaved}."""
+    here. A scene/bench.example.j2 arriving without this unit's bench.j2 gets one
+    (simulation on — github_import._bench). Returns {pulled, merged, conflicts,
+    unsaved, bench}."""
     with _lock(d):
         if not _own(d):
             raise ValueError("Save a version first — then Pull brings GitHub's changes in.")
@@ -385,7 +387,8 @@ def pull(d: str, name: str, email: str = "") -> dict:
         if rc:
             _git(d, "merge", "--abort", check=False)
             raise GitError(f"the merge didn't go: {(err or out).strip()[-300:]}")
-        return {"pulled": behind, "merged": not ff, "conflicts": []}
+        from gui.orchestrator.github_import import _bench
+        return {"pulled": behind, "merged": not ff, "conflicts": [], "bench": _bench(d)}
 
 
 # ── Every project gets its repository, with no click ────────────────────
@@ -725,4 +728,6 @@ def github_routes(orch):
     if account.logged_in():
         kick(orch, delay=60)
     start_autosave()
-    return [(r"/orchestrator/api/workspace/([^/]+)/github", GitHubHandler, dict(orch=orch))]
+    from gui.orchestrator.github_import import ImportHandler
+    return [(r"/orchestrator/api/workspace/([^/]+)/github", GitHubHandler, dict(orch=orch)),
+            (r"/orchestrator/api/import_github", ImportHandler, dict(orch=orch))]

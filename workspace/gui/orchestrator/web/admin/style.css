@@ -1569,3 +1569,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   border-top: 1px solid var(--border2); min-width: 0; overflow-wrap: anywhere; }
 .gh-person:first-child { border-top: 0; }
 @media (max-width: 520px) { .gh-invite { grid-template-columns: minmax(0, 1fr) 120px; } .gh-invite .btn { grid-column: 1 / -1; } }
+.gh-key { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-3) var(--space-3); margin-bottom: var(--space-3); font-size: var(--text-md); }
+.gh-key p { margin: 0 0 6px; }
+.gh-key ol { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 4px; }
+.gh-key-text { box-sizing: border-box; font-family: var(--mono); font-size: var(--text-sm); resize: none; }
