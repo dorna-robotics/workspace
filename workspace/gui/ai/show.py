@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import images
 from .images import Shot
-from .tools import (ToolError, _P, _inside, _local, _name, _q, _runtime_get, _runtime_port, _scene, _tool,
+from .tools import (HAS_DEV, ToolError, _P, _inside, _local, _name, _q, _runtime_get, _runtime_port, _scene, _tool,
                     project_dir)
 
 MAX_LINES = 80
@@ -52,10 +52,12 @@ TOOLS = [
           ["source"]),
     _tool("setup_status", "The project's setup at a glance, for setting up a bench step by step: every device "
           "component real or simulated (and its connection settings), every camera wired to a vision server or "
-          "why not, the scene check, whether the project is launched and its devices' state, and the calibration "
-          "plan (what is calibrated and what still needs it) when the project has one.",
-          {"project": _P, "calibration": {"type": "boolean", "description": "Build the calibration plan too "
-                                                                            "(slower: up to a few minutes the first time)."}}),
+          "why not, the scene check, whether the project is launched and its devices' state"
+          + (", and the calibration plan (what is calibrated and what still needs it) when the project has one."
+             if HAS_DEV else "."),
+          {"project": _P, **({"calibration": {"type": "boolean", "description": "Build the calibration plan too "
+                                                                               "(slower: up to a few minutes the first time)."}}
+                             if HAS_DEV else {})}),
 ]
 
 LABELS = {
@@ -226,13 +228,13 @@ def t_setup_status(session, a):
     if tools._runtime_port(name):
         txt, _ = tools.t_list_devices(session, {"project": name})
         out.append("live devices:\n" + txt)
-    if a.get("calibration"):
+    if HAS_DEV and a.get("calibration"):      # the calibration plan is Developer mode's
         code, j = _local("GET", f"/dev/api/projects/{_q(name)}/calibration/plan", timeout=300)
         if code == 200 and isinstance(j, dict):
             out.append("calibration plan: " + json.dumps(j, default=str)[:6000])
         else:
             out.append(f"calibration plan: not available ({code}: {json.dumps(j, default=str)[:300]})")
-    else:
+    elif HAS_DEV:
         out.append("(calibration=true adds the calibration plan)")
     return "\n".join(out), []
 
