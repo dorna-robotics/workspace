@@ -14,7 +14,7 @@ server, ``DORNA_ACCOUNT_SERVER``) turns on the AI chat and Developer mode.
 
 The AI chats (~/.workspace/ai) are copied to the server for the Dorna
 team by sync.py (its own thread, started here); the projects go to their
-own GitHub repositories (gui/home/github.py), not to the server.
+own GitHub repositories (gui/orchestrator/github.py), not to the server.
 
 The token lives in ``~/.workspace/account.json`` (mode 600) and is never
 handed to a page: only this module and the AI client read it. Everything
@@ -194,7 +194,7 @@ class Account:
                 self._pending = None
             self.report_projects_soon()      # outside the lock: it takes it
             try:                             # every project gets its repository (no click) —
-                from gui.home import github  # GitHub versions, where installed; login works without it
+                from gui.orchestrator import github  # GitHub versions, where installed; login works without it
             except ImportError:
                 github = None
             if github is not None:

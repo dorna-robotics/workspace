@@ -106,8 +106,8 @@ import socketio as _socketio
 from gui.account import routes as account_routes
 from gui.ai.handlers import routes as ai_routes
 
-# A project's GitHub: its private repository, versions and who has access (gui/home/github.py)
-from gui.home.github import github_routes
+# A project's GitHub: its private repository, versions and who has access (gui/orchestrator/github.py)
+from gui.orchestrator.github import github_routes
 
 # ---------------------------------------------------------------------------
 # Landing page
@@ -363,7 +363,7 @@ def make_app(port=5000):
     routes = [
         # ---- Landing ----
         (r"/", LandingHandler),
-        # ---- A project's GitHub (gui/home/github.py; the orchestrator cards' GitHub button) ----
+        # ---- A project's GitHub (gui/orchestrator/github.py; the orchestrator cards' GitHub button) ----
         *github_routes(orch),
         (r"/unit.json", UnitHandler),
 
@@ -462,6 +462,9 @@ def main():
 
     # The orchestrator's handle on this IOLoop (Orchestrator.loop)
     orch.loop = tornado.ioloop.IOLoop.current()
+    # Projects made off the loop (the AI's create_project) register on it
+    from gui.orchestrator import projects
+    projects.set_loop(asyncio.get_event_loop())
     # Start orchestrator WS broadcast loop
     orch.loop.add_callback(_ws_poll_loop, orch)
 

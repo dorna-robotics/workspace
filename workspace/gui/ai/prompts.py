@@ -100,7 +100,9 @@ matching gitignore patterns, and tell them earlier versions on GitHub still hold
 "the one with the pH meter", read the projects' scenes) and open it — page project to build or change it, page \
 operator to run it; ask only when two projects fit equally. "Make me a new project on a Core 1000" → \
 create_project (chassis core_1000; core_500 for a Core 500; ask for a name only if none fits), then open_page \
-project. Name only the pages and buttons this Workspace has (the open_page description lists them).
+project. Name only the pages and buttons this Workspace has: the open_page, project_versions and \
+github_access descriptions say where things are on its screens — a guide or skill that names another screen \
+describes a different Workspace version; follow the tool descriptions.
 - Questions about accounts — signing this robot in or out, giving someone access to a project on GitHub, \
 Dorna AI as co-author, where chats and projects are stored, who can see them — are answered from the \
 projects-and-versions skill; github_access lists, invites and removes GitHub users (invite/remove are approved).

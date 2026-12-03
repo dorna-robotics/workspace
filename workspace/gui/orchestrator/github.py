@@ -1,7 +1,6 @@
-"""A project's GitHub on this robot — as on the AI builder website
-(builder/github_sync.py + versions.py there): one private repository per
-project in Dorna's organization, ``<account>_<project>``, which the website's
-project of the same name shares.
+"""A project's versions on GitHub: one private repository per project in
+Dorna's organization, ``<account>_<project>`` — shared by every robot on the
+account that has a project of that name.
 
 The account server holds the GitHub App; for each push or fetch this robot
 asks it (``POST /s/device/api/github/token``, the account's bearer token) for
@@ -392,9 +391,9 @@ def pull(d: str, name: str, email: str = "") -> dict:
 # ── Every project gets its repository, with no click ────────────────────
 def ensure_repo(d: str, name: str, email: str = "") -> str:
     """The project's repository made (the account server makes it on the first
-    token) and given the project's versions — as the website does for each new
-    project. Never overwrites: a repository that already holds a main (the
-    website's history of the same project, or pushes from elsewhere) is only
+    token) and given the project's versions. Never overwrites: a repository that
+    already holds a main (another robot's history of the same project, or pushes
+    from elsewhere) is only
     fetched, and push / pull stay the person's. Unsaved edits are never
     committed; a project with no history yet gets one, its first version."""
     with _lock(d):
@@ -460,7 +459,7 @@ def _auto_loop(delay: float) -> None:
 
 def _auto_pass(orch) -> None:
     from gui.account import account
-    from gui.home import projects as P
+    from gui.orchestrator import projects as P
     if not account.logged_in():
         return
     st = account.status() or {}
@@ -543,7 +542,7 @@ def _autosave_loop() -> None:
 def _autosave_pass(orch) -> None:
     import time
     from gui.account import account
-    from gui.home import projects as P
+    from gui.orchestrator import projects as P
     if orch is None or not account.logged_in():
         return
     email = (account.status() or {}).get("email") or ""
@@ -633,7 +632,7 @@ def revoke(name: str, user: str) -> dict:
     return _access_call("POST", {"project": name, "cmd": "remove", "user": user})
 
 
-# ── the routes: /home/api/projects/<n>/github ───────────────────────────
+# ── the routes: /orchestrator/api/workspace/<n>/github ───────────────────────────
 class GitHubHandler(AuthedHandler):
     """``GET  …/github?fetch=1``  the project against its repository (state())
     ``POST …/github``  ``{cmd: draft|save|push|pull, message?, push?}``,
@@ -646,7 +645,7 @@ class GitHubHandler(AuthedHandler):
         self.orch = orch
 
     def _dir(self, name):
-        from gui.home import projects as P
+        from gui.orchestrator import projects as P
         ws = self.orch.workspaces.get(name)
         if ws is None:
             raise ValueError(f"No project {name}.")
@@ -726,4 +725,4 @@ def github_routes(orch):
     if account.logged_in():
         kick(orch, delay=60)
     start_autosave()
-    return [(r"/home/api/projects/([^/]+)/github", GitHubHandler, dict(orch=orch))]
+    return [(r"/orchestrator/api/workspace/([^/]+)/github", GitHubHandler, dict(orch=orch))]

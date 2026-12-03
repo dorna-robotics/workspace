@@ -68,6 +68,9 @@ def _have(mod):
 
 
 HAS_HOME, HAS_DEV = _have("gui.home.handlers"), _have("gui.devmode.handlers")
+# Where a person does it themselves, on this Workspace's own screens
+_GITHUB_UI = ("the GitHub button on the project's card (" + ("the projects page" if HAS_HOME else "the Orchestrator")
+              + ") opens its versions; People… in it invites or removes someone")
 _PAGES_DOC = ("projects: the list of all projects; operator: a project's operator screen, to run it; project: "
               + ("the project in Developer mode on a tab (scene, workflow, hmi, calibration), to build or change it"
                  if HAS_DEV else "the project's own page (its scene, files and logs), to build or change it"))
@@ -142,7 +145,7 @@ TOOLS = [
            **({"tab": {"type": "string", "enum": ["scene", "workflow", "hmi", "calibration"],
                        "description": "page project: the Developer mode tab (default scene)"}} if HAS_DEV else {})},
           ["page"]),
-    _tool("project_versions", "A project's version history on GitHub: its repository, unsaved changes, the last "
+    _tool("project_versions", "On screen: " + _GITHUB_UI + ". A project's version history on GitHub: its repository, unsaved changes, the last "
           "versions (who, when, what), whether GitHub has changes this robot doesn't, and the last auto-save. "
           "Changes are saved and pushed automatically a few minutes after editing stops.", {"project": _P}),
     _tool("save_project_version", "Save the project as a version now, with a message, and push it to its GitHub "
@@ -157,7 +160,8 @@ TOOLS = [
           {"project": _P, "patterns": {"type": "array", "items": {"type": "string"}}}, ["patterns"]),
     _tool("github_access", "Who can open the project's private GitHub repository on github.com, and invite or "
           "remove a GitHub user by username (GitHub emails them the invitation; they accept it). list needs "
-          "nothing; add and remove ask the user to approve. Dorna's team always has it.",
+          "nothing; add and remove ask the user to approve. Dorna's team always has it. To do it themselves: "
+          + _GITHUB_UI + ".",
           {"project": _P, "cmd": {"type": "string", "enum": ["list", "add", "remove"]},
            "user": {"type": "string", "description": "a GitHub username (add, remove)"},
            "can_edit": {"type": "boolean", "description": "add: push changes too (default: view only)"}}, ["cmd"]),
@@ -1223,7 +1227,7 @@ def t_install_vision_model(session, a):
 
 def _github():
     try:
-        from gui.home import github
+        from gui.orchestrator import github
     except ImportError:
         raise ToolError("this Workspace has no GitHub support for projects")
     return github
@@ -1236,7 +1240,7 @@ def _email():
 
 def t_create_project(session, a):
     try:
-        from gui.home import projects as P
+        from gui.orchestrator import projects as P
     except ImportError:
         raise ToolError("this Workspace can't make projects — use the Orchestrator's Add Workspace")
     try:
@@ -1355,7 +1359,7 @@ def _mark_ai(session, name, args):
     if name not in PROJECT_WRITES and name not in FS_WRITES:
         return
     try:
-        from gui.home import github
+        from gui.orchestrator import github
     except ImportError:
         return
     dirs = set()

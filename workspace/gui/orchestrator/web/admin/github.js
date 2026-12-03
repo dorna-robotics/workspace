@@ -1,6 +1,6 @@
 // A project's GitHub, from its card (dashboard.js): its private repository in
 // Dorna's organization (<account>_<project>), reached with a key the account
-// server hands out per push (gui/home/github.py, /home/api/projects/<n>/github).
+// server hands out per push (gui/orchestrator/github.py, /orchestrator/api/workspace/<n>/github).
 //
 //   versions   saved automatically a few minutes after edits stop; Save version
 //              names one now; Push / Pull; Check looks for changes made elsewhere
@@ -41,7 +41,7 @@ async function api(opts = {}, query = "") {
   const tok = getToken();
   if (tok) headers["X-Orch-Token"] = tok;
   if (opts.body) headers["Content-Type"] = "application/json";
-  const res = await fetch(`/home/api/projects/${encodeURIComponent(name)}/github${query}`, { ...opts, headers });
+  const res = await fetch(`/orchestrator/api/workspace/${encodeURIComponent(name)}/github${query}`, { ...opts, headers });
   const text = await res.text();
   let j = {};
   try { j = text ? JSON.parse(text) : {}; } catch { j = { error: text }; }
