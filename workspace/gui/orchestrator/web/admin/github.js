@@ -2,8 +2,9 @@
 // Dorna's organization (<account>_<project>), reached with a key the account
 // server hands out per push (gui/orchestrator/github.py, /orchestrator/api/workspace/<n>/github).
 //
-//   versions   saved automatically a few minutes after edits stop; Save version
-//              names one now; Push / Pull; Check looks for changes made elsewhere
+//   versions   the first goes to GitHub by itself; after that Save to GitHub
+//              (a version and its push) when the person chooses; Pull;
+//              Check looks for changes made elsewhere
 //   people     GitHub users invited to the repository (can view / can edit);
 //              Dorna's team has every project through the organization
 //
@@ -34,7 +35,8 @@ function build() {
   overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && overlay.classList.contains("show")) close(); });
 }
-const close = () => overlay.classList.remove("show");
+// the cards' GitHub dots (dashboard.js) look again whenever the dialog closes
+const close = () => { overlay.classList.remove("show"); window.dispatchEvent(new Event("github-changed")); };
 
 async function api(opts = {}, query = "") {
   const headers = {};
@@ -75,7 +77,7 @@ function waiting(text) {
 }
 function loggedOut() {
   titleEl.textContent = `GitHub — ${name}`;
-  body.innerHTML = `<div class="ver-sub">Log in to use GitHub. Each project gets a private repository in your Dorna account: its versions are saved there automatically, and you can invite people to it.</div>`;
+  body.innerHTML = `<div class="ver-sub">Log in to use GitHub. Each project gets a private repository in your Dorna account: you save versions there when you choose, and you can invite people to it.</div>`;
   buttons([["Close", "", close], ...(window.dornaAccount ? [["Log in", "btn-primary", () => { close(); window.dornaAccount.login(); }]] : [])]);
 }
 function failed(e, retry) {
@@ -84,20 +86,13 @@ function failed(e, retry) {
   buttons([["Close", "", close], ["Try again", "btn-primary", retry]]);
 }
 
-function autoLine(a) {
-  if (!a) return "Changes are saved as a version and pushed automatically a few minutes after editing stops.";
-  if (a.error && /^(Saved on this robot|Not pushed):/.test(a.error)) return `Auto-save ${ago(a.at)} — ${esc(a.error)}`;
-  if (a.error) return `Auto-save didn't go through ${ago(a.at)}: ${esc(a.error)}`;
-  return `Auto-saved ${ago(a.at)}. Changes are saved and pushed a few minutes after editing stops.`;
-}
-
 function render() {
   const g = gh, n = (g.changes || []).length;
   titleEl.textContent = `GitHub — ${name}`;
   const link = g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.url.replace("https://github.com/", ""))} ↗</a>` : "—";
   let line, act = "";
   if (g.github_error) line = `GitHub can't be reached: ${g.github_error}`;
-  else if (!g.git) line = "No versions yet — the first is saved automatically, or with Save version.";
+  else if (!g.git) line = "Not on GitHub yet — its first version goes there by itself in a minute or so.";
   else if (g.behind) {
     line = `GitHub has ${plural(g.behind, "newer change")}, made outside this robot. Nothing changes here until you pull.`;
     act = g.run_active
@@ -105,21 +100,20 @@ function render() {
       : `<button class="btn btn-primary" data-gh="pull">${busy === "pull" ? "Pulling…" : "Pull"}</button>`;
     if (g.ahead || n) line += " This robot has changes too — Dorna AI can combine both and push.";
   } else if (g.ahead || (!g.on_github && g.head)) {
-    line = g.ahead ? `${plural(g.ahead, "saved version")} not on GitHub yet.` : "The last version isn't on GitHub yet.";
+    line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
     act = `<button class="btn btn-primary" data-gh="push">${busy === "push" ? "Pushing…" : "Push"}</button>`;
-  } else line = g.head ? "Up to date with GitHub." : "Nothing saved yet.";
+  } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
   const vers = (g.versions || []).map((v) => `<li><b>${esc(v.title)}</b><span class="ver-sub">${esc(v.author)} · ${ago(v.at)} · <span class="ver-hash">${esc(v.short)}</span></span></li>`).join("");
   const files = (fs) => fs.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
   body.innerHTML = `
     <div class="gh-row"><span>${link}</span><button class="btn btn-ghost" data-gh="check" title="Look on GitHub for changes made outside this robot">${busy === "check" ? "Checking…" : "Check"}</button></div>
-    <div class="gh-row"><span>${n ? `${plural(n, "change")} since the last version.` : g.git ? "Everything is saved as a version." : "Nothing is saved as a version yet."}</span>
-      <button class="btn${act ? "" : " btn-primary"}" data-gh="save"${n || !g.git ? "" : " disabled"}>Save version</button></div>
+    <div class="gh-row"><span>${n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet."}</span>
+      <button class="btn${act ? "" : " btn-primary"}" data-gh="save"${n || !g.git ? "" : " disabled"}>Save to GitHub</button></div>
     <div class="gh-row"><span>${esc(line)}</span>${act}</div>
     ${(g.behind && (g.ahead || n)) || conflicts ? `<div class="gh-row gh-ask"><span>Changes made on different systems? Dorna AI brings GitHub's in, combines any edits that overlap (asking you where they truly disagree) and pushes — after you approve.</span><button class="btn" data-gh="ask">Ask Dorna AI</button></div>` : ""}
-    ${g.git ? `<div class="ver-sub">${autoLine(g.autosave)}</div>` : ""}
     ${g.behind && g.launched ? warn("The project is launched — after a pull it keeps the old files until you relaunch it.") : ""}
     ${conflicts ? warn(conflicts.unsaved
-      ? `GitHub changed ${files(conflicts.files)}, which also ${conflicts.files.length === 1 ? "has" : "have"} unsaved changes here — nothing was changed. Save a version, then pull again — or ask Dorna AI.`
+      ? `GitHub changed ${files(conflicts.files)}, which also ${conflicts.files.length === 1 ? "has" : "have"} unsaved changes here — nothing was changed. Save to GitHub, then pull again — or ask Dorna AI.`
       : `GitHub and this project changed the same lines in ${files(conflicts.files)} — nothing was changed. Ask Dorna AI to combine them, or edit one side so they agree and pull again.`, true) : ""}
     <div class="gh-row"><span>People you invite can open it on github.com.</span><button class="btn btn-ghost" data-gh="people">People…</button></div>
     ${vers ? `<div class="ver-label">Saved versions</div><ul class="gh-vers">${vers}</ul>` : ""}`;
@@ -138,7 +132,7 @@ async function push() { await post({ cmd: "push" }); toast("Pushed to GitHub", "
 function ask() {
   const g = gh;
   const what = conflicts ? `the same lines were changed on both sides in ${conflicts.files.join(", ")}`
-    : `GitHub has ${plural(g.behind, "newer change")} and this robot has ${g.ahead ? plural(g.ahead, "saved version") + " not on GitHub" : ""}${g.ahead && (g.changes || []).length ? " and " : ""}${(g.changes || []).length ? plural(g.changes.length, "unsaved change") : ""}`;
+    : `GitHub has ${plural(g.behind, "newer change")} and this robot has ${g.ahead ? plural(g.ahead, "saved version") + " not on GitHub" : ""}${g.ahead && (g.changes || []).length ? " and " : ""}${(g.changes || []).length ? plural(g.changes.length, "change") + " not saved to GitHub" : ""}`;
   window.dispatchEvent(new CustomEvent("ask-ai", { detail: { level: "warn", label: "GitHub",
     title: `${name} was changed on different systems`,
     text: `${what}. Bring GitHub's changes in, combine them with this robot's (ask me where they truly disagree), then save and push.` } }));
@@ -160,19 +154,19 @@ async function save() {
   let msg = "";
   try { msg = (await post({ cmd: "draft" })).message; } catch (e) { toast(String(e.message || e), "bad"); return; }
   if (!msg) { toast("Nothing changed since the last version", ""); return; }
-  titleEl.textContent = "Save version";
+  titleEl.textContent = `Save to GitHub — ${name}`;
   body.innerHTML = `<label class="ver-sub" for="ghMsg">What changed — written from the project's files; edit it as you like. The first line is its title.</label>
     <textarea class="input gh-msg" id="ghMsg" rows="8" spellcheck="true">${esc(msg)}</textarea>`;
   const submit = async () => {
     foot.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     try {
-      const r = await post({ cmd: "save", message: body.querySelector("#ghMsg").value, push: true });
-      toast(r.push_error ? `Saved version ${r.short}, but it isn't on GitHub yet: ${r.push_error}` : `Saved version ${r.short} and pushed it`, r.push_error ? "bad" : "ok");
+      const r = await post({ cmd: "save", message: body.querySelector("#ghMsg").value });
+      toast(r.push_error ? `Saved here as ${r.short}, but not on GitHub yet: ${r.push_error}` : `Saved to GitHub (${r.short})`, r.push_error ? "bad" : "ok");
       conflicts = null;
       await load(!!r.push_error);
     } catch (e) { toast(String(e.message || e), "bad"); foot.querySelectorAll("button").forEach((b) => { b.disabled = false; }); }
   };
-  buttons([["Cancel", "", render], ["Save version", "btn-primary", submit]]);
+  buttons([["Cancel", "", render], ["Save to GitHub", "btn-primary", submit]]);
   setTimeout(() => body.querySelector("#ghMsg")?.focus(), 50);
 }
 

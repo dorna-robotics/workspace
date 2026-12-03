@@ -1554,7 +1554,11 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 @media (prefers-reduced-motion: reduce) { .sys-steps li.now .ic, .sys-big .ring { animation: none; } }
 
 
-/* ── A project's GitHub (github.js): versions, auto-save, people ───────── */
+/* ── A project's GitHub (github.js): versions, people ─────────────────── */
+/* the card's button: a dot while the project has changes not saved to GitHub (the title says so) */
+.gh-btn { position: relative; }
+.gh-btn.gh-unsaved::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
 .gh-body { overflow-x: hidden; }
 .gh-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--text-md); min-width: 0; }
 .gh-row > span { min-width: 0; overflow-wrap: anywhere; }

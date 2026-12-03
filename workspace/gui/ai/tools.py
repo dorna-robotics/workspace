@@ -156,11 +156,13 @@ TOOLS = [
            "tab": {"type": "string", "enum": sorted(set(OPERATOR_TABS) | set(BUILDER_TABS) | (set(DEV_TABS) if HAS_DEV else set())),
                    "description": "the page's tab to open on (the page's own list above)"}},
           ["page"]),
-    _tool("project_versions", "On screen: " + _GITHUB_UI + ". A project's version history on GitHub: its repository, unsaved changes, the last "
-          "versions (who, when, what), whether GitHub has changes this robot doesn't, and the last auto-save. "
-          "Changes are saved and pushed automatically a few minutes after editing stops.", {"project": _P}),
-    _tool("save_project_version", "Save the project as a version now, with a message, and push it to its GitHub "
-          "repository (instead of waiting for the auto-save). You are named as co-author.",
+    _tool("project_versions", "On screen: " + _GITHUB_UI + ". A project's version history on GitHub: its repository, "
+          "changes not saved to GitHub, the last versions (who, when, what), and whether GitHub has changes this "
+          "robot doesn't. Nothing is saved to GitHub on its own: the person saves when they choose (the card's "
+          "GitHub button shows a dot while there are changes not saved to GitHub).", {"project": _P}),
+    _tool("save_project_version", "Save to GitHub: the project as a version, with a message, pushed to its GitHub "
+          "repository — only when the user asks. You are named as co-author. When GitHub has changes from "
+          "elsewhere the version stays saved here: then reconcile (project_conflicts, pull_project).",
           {"project": _P, "message": {"type": "string", "description": "what changed, one line"}}, ["message"]),
     _tool("project_conflicts", "Before combining this robot's changes with newer ones on GitHub: what a pull would "
           "meet, nothing changed — how many versions each side has, unsaved edits here, and each file both sides "
@@ -1271,10 +1273,11 @@ def t_create_project(session, a):
     except (P.ProjectError, ValueError, OSError) as e:
         raise ToolError(str(e))
     added = (r.get("added") or [{}])[0]
-    _github().kick(ORCH)
     session.project = added.get("name") or a["name"]
+    _github().kick(ORCH)
     return (f"made {session.project} at {Path(added.get('path_to_file', '')).parent} on {a['chassis']} "
-            "(added to this robot's projects; its GitHub repository follows in about a minute)"), []
+            "(added to this robot's projects; its first version goes to GitHub by itself in about a minute — "
+            "later changes when the user saves them there)"), []
 
 
 def _builder_project():
@@ -1337,15 +1340,13 @@ def t_project_versions(session, a):
     except (gh.GitError, ValueError, OSError) as e:
         raise ToolError(str(e))
     if not st.get("git"):
-        return f"{name} has no version history yet (it gets one, and its GitHub repository, while logged in)", []
+        return (f"{name} has no versions yet — its first goes to GitHub by itself while logged in "
+                "(or Save to GitHub: save_project_version, when the user asks)"), []
     out = [f"repository: {st.get('url') or '(not on GitHub yet)'}" + ("" if st.get("checked") else
            f" — GitHub not reached: {st.get('github_error', '')}")]
     ch = st.get("changes") or []
-    out.append(f"unsaved changes: {len(ch)}" + (": " + ", ".join(ch[:15]) + (" …" if len(ch) > 15 else "") if ch else ""))
-    out.append(f"not yet on GitHub: {st.get('ahead', 0)} version(s); on GitHub, not here: {st.get('behind', 0)}")
-    au = st.get("autosave")
-    if au:
-        out.append("last auto-save: " + (au.get("said") or f"failed — {au.get('error')}"))
+    out.append(f"changes not saved to GitHub: {len(ch)} file(s)" + (": " + ", ".join(ch[:15]) + (" …" if len(ch) > 15 else "") if ch else ""))
+    out.append(f"saved here, not pushed: {st.get('ahead', 0)} version(s); on GitHub, not here: {st.get('behind', 0)}")
     for v in st.get("versions") or []:
         out.append(f"  {v['short']}  {v['author']}  {v['title']}")
     return "\n".join(out), []
@@ -1356,7 +1357,7 @@ def t_save_project_version(session, a):
     gh = _github()
     d = str(project_dir(name))
     try:
-        r = gh.save(d, a["message"], _email(), by_ai=True)
+        r = gh.save(d, a["message"], _email(), by_ai=True, name=name)
         try:
             p = gh.push(d, name)
             return f"saved {r['short']} and pushed it to {p.get('url')}", []

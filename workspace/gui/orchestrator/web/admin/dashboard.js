@@ -369,7 +369,7 @@ function render() {
         </a>
         <a class="btn btn-sm btn-ghost btn-icon desktop-link" title="Open the desktop view of ${esc(ws.name)}"
            href="${desktopUrl(ws.name)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></a>
-        <button class="btn btn-sm btn-ghost btn-icon gh-btn" title="GitHub — versions and who has access" aria-label="GitHub for ${esc(ws.name)}">${GIT_ICON}</button>
+        ${ghButton(ws)}
         <button class="btn btn-sm btn-ghost btn-icon remove-btn" title="Remove"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="wc-meta">
@@ -734,11 +734,29 @@ document.getElementById("gitKeyCopy").addEventListener("click", async () => {
 });
 
 
+// ---- GitHub: a dot on the card's button while it has changes not saved to GitHub ----
+// /github_summary reads each project's own git (no network); {} while logged out.
+let ghSummary = {};
+async function loadGitHubSummary() {
+  try { ghSummary = (await apiFetch("/github_summary")) || {}; } catch { return; }
+  render();
+  applyFilters();
+}
+function ghButton(ws) {
+  const s = ghSummary[ws.name];
+  const what = !s?.unsaved ? "" : s.linked ? "changes not saved to GitHub" : "not on GitHub yet";
+  return `<button class="btn btn-sm btn-ghost btn-icon gh-btn${what ? " gh-unsaved" : ""}"
+    title="GitHub — ${what || "versions and who has access"}" aria-label="GitHub for ${esc(ws.name)}${what ? ` (${what})` : ""}">${GIT_ICON}</button>`;
+}
+window.addEventListener("github-changed", loadGitHubSummary);
+setInterval(loadGitHubSummary, 30000);
+
 // ---- Init ----
 (async () => {
   try {
     await loadWorkspaces();
     await poll();
     schedulePoll();
+    loadGitHubSummary();
   } catch (err) { toast(String(err), "bad"); }
 })();
