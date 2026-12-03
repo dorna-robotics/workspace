@@ -560,6 +560,15 @@ a:hover { color: var(--accent-h); }
   border-bottom-color: var(--accent);
 }
 .topbar-actions { display: flex; align-items: center; gap: 4px; }
+/* the brand: Dorna's mark, the DORNA wordmark and the app's name (the
+   assistant's panel head) */
+.ws-brand { display: inline-flex; align-items: center; gap: 7px; flex: none; color: var(--text); text-decoration: none;
+  min-height: 44px; padding-right: var(--space-1); }
+.ws-brand-mark, .ws-brand-word { display: block; background: currentColor; flex: none;
+  -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+.ws-brand-mark { --m: url(/vendor/dorna-logo.svg); width: 22px; height: 22px; }
+.ws-brand-word { --m: url(/vendor/dorna-wordmark.svg); width: 62px; height: 11px; }
+.ws-brand-app { font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: -0.1px; }
 /* the page's name — which app and page this is, at a glance (the vision
    server's top bar has the same) */
 .topbar-title { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; color: var(--text); margin: 0; }
@@ -587,6 +596,10 @@ a:hover { color: var(--accent-h); }
   transition: width var(--motion-slow) var(--ease);
 }
 .progress-bar-fill.done { background: var(--green); }
+
+/* Page-wide covers stop at the assistant's docked panel (--aiw-on while
+   it is open): nothing opens under it. */
+html.ai-open :is(.confirm-overlay, .modal-overlay, .launch-card.lc-page) { right: var(--aiw-on); }
 
 /* ── Confirm Dialog ───────────────────────────────────────────────────── */
 .confirm-overlay {
@@ -757,3 +770,10 @@ html.theme-switching *::before,
 html.theme-switching *::after {
   transition: none !important;
 }
+
+/* "Ask AI" on an error / warning card (messages.js): only while the
+   assistant is on the page and can take it (ai_chat.js sets .ai-ready) */
+.msg-ask-ai { margin-right: auto; color: var(--accent); font-weight: 600; }
+.msg-ask-ai::before { content: "✦"; margin-right: var(--space-2); }
+html:not(.ai-ready) .msg-ask-ai { display: none; }
+html:not(.ai-ready) .msg-acts:not(:has(.btn:not(.msg-ask-ai))) { display: none; }

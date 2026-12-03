@@ -11,6 +11,7 @@ readme = "README.md"
 requires-python = ">=3.8"
 
 dependencies = [
+  "anthropic",          # gui/ai — the on-device assistant (optional: the chat says so when missing)
   "numpy",              # used in core.py and SimulationAPI
   "pyyaml",             # Workspace likely loads config.yaml
 "python-socketio",    # display.py client + server.py

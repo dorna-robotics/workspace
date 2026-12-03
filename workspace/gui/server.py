@@ -104,6 +104,7 @@ from gui.scene_builder.server import (
 )
 import socketio as _socketio
 from gui.account import routes as account_routes
+from gui.ai.handlers import routes as ai_routes
 
 # ---------------------------------------------------------------------------
 # Landing page
@@ -290,6 +291,7 @@ LANDING_HTML = """<!DOCTYPE html>
   <script src="/vendor/nav.js"></script>
   <script src="/vendor/confirm.js"></script>
   <script src="/vendor/account.js"></script>
+  <script src="/vendor/ai_chat.js"></script>
 </body>
 </html>"""
 
@@ -389,8 +391,9 @@ def make_app(port=5000):
         (r"/orchestrator/api/system/summary", SystemSummaryHandler, dict(orch=orch)),
         (r"/orchestrator/api/workspace/([^/]+)/devices/([^/]+)/(recover|release)", WorkspaceDeviceCmdHandler, dict(orch=orch)),
 
-        # ---- Dorna account: sign-in on this unit (gui/account) ----
+        # ---- Account + on-device AI (gui/account, gui/ai) ----
         *account_routes(),
+        *ai_routes(orch),
 
         # ---- Orchestrator WebSocket + GUI (catch-all last) ----
         (r"/orchestrator/ws/status", StatusWebSocket, dict(orch=orch)),
