@@ -162,9 +162,20 @@ TOOLS = [
     _tool("save_project_version", "Save the project as a version now, with a message, and push it to its GitHub "
           "repository (instead of waiting for the auto-save). You are named as co-author.",
           {"project": _P, "message": {"type": "string", "description": "what changed, one line"}}, ["message"]),
-    _tool("pull_project", "Bring in changes made on GitHub (another robot, or a person on github.com) — only when "
-          "the user asks: pulling is never automatic, and it waits for the user's approval. Refused during a run. "
-          "Nothing changes, and the files are named, when both sides changed the same lines.", {"project": _P}),
+    _tool("project_conflicts", "Before combining this robot's changes with newer ones on GitHub: what a pull would "
+          "meet, nothing changed — how many versions each side has, unsaved edits here, and each file both sides "
+          "changed in the same lines, as git's merge leaves it (<<<<<<< this robot / ======= / >>>>>>> GitHub).",
+          {"project": _P}),
+    _tool("pull_project", "Bring in changes made on GitHub (another robot, or a person on github.com), merge them "
+          "with this robot's, and push the result — only when the user asks: pulling is never automatic, and it "
+          "waits for the user's approval. Refused during a run. Without `resolved`, nothing changes and the files "
+          "are named when both sides changed the same lines. To reconcile: save_project_version first if there are "
+          "unsaved edits, then project_conflicts, then write each conflicted file's combined content — keep both "
+          "sides' intent, no conflict markers; ask the user only where the two sides truly contradict (e.g. two "
+          "different positions for the same thing) — and call this again with `resolved`.",
+          {"project": _P, "resolved": {"type": "object", "description": "conflicted path → its whole combined "
+                                       "content (a string), or null to delete the file; every conflicted file",
+                                       "additionalProperties": {"type": ["string", "null"]}}}),
     _tool("keep_local", "Keep files on this robot only: gitignore patterns (e.g. flow/ or data/*.csv) added to the "
           "project's .gitignore, those files taken out of the versions (they stay on disk), saved and pushed. "
           "Earlier versions on GitHub still hold what was saved before. To share them again, remove the lines "
@@ -1355,19 +1366,55 @@ def t_save_project_version(session, a):
         raise ToolError(str(e))
 
 
-def t_pull_project(session, a):
+def t_project_conflicts(session, a):
     name = _name(session, a)
     gh = _github()
     try:
+        r = gh.conflicts(str(project_dir(name)), name)
+    except (gh.GitError, ValueError, OSError) as e:
+        raise ToolError(str(e))
+    out = [f"GitHub has {r['behind']} version(s) this robot hasn't; this robot has {r['ahead']} GitHub hasn't."]
+    if r["unsaved"]:
+        out.append("unsaved edits here (save_project_version before pulling): " + ", ".join(r["unsaved"][:40]))
+    if not r["conflicts"]:
+        out.append("no overlapping edits: pull_project merges them as they are." if r["behind"] else
+                   "nothing to pull.")
+    for c in r["conflicts"]:
+        out.append(f"── {c['path']} (in conflict) ──\n{c['text']}")
+    return "\n".join(out), []
+
+
+def t_pull_project(session, a):
+    name = _name(session, a)
+    gh = _github()
+    d = str(project_dir(name))
+    resolved = a.get("resolved") or None
+    if resolved is not None and (not isinstance(resolved, dict)
+                                 or not all(isinstance(v, (str, type(None))) for v in resolved.values())):
+        raise ToolError("resolved: {path: the whole combined content, or null to delete}")
+    try:
         gh.pull_guard(ORCH, name)
-        r = gh.pull(str(project_dir(name)), name, _email())
+        r = gh.pull(d, name, _email(), resolved=resolved, by_ai=bool(resolved))
     except (gh.GitError, ValueError, OSError) as e:
         raise ToolError(str(e))
     if r.get("conflicts"):
-        why = "unsaved edits here" if r.get("unsaved") else "both sides changed the same lines"
-        return f"nothing pulled ({why}): " + ", ".join(r["conflicts"]), []
-    return (f"pulled {r.get('pulled', 0)} version(s)" + (" and merged them" if r.get("merged") else "")
-            if r.get("pulled") else "already up to date with GitHub"), []
+        if r.get("unsaved"):
+            return ("nothing pulled: unsaved edits here to files GitHub changed (" + ", ".join(r["conflicts"])
+                    + ") — save_project_version, then pull again"), []
+        return ("nothing pulled: both sides changed the same lines in " + ", ".join(r["conflicts"])
+                + " — project_conflicts shows them; pull again with `resolved`"), []
+    if not r.get("pulled"):
+        said = "already up to date with GitHub"
+    else:
+        said = f"pulled {r['pulled']} version(s)" + (" and merged them" if r.get("merged") else "")
+    if r.get("bench"):
+        said += "; made this robot's scene/bench.j2 (simulation on) — its addresses still to fill in"
+    try:
+        p = gh.push(d, name)
+        said += f"; pushed {p.get('short') or ''}".rstrip()
+    except (gh.GitError, ValueError) as e:
+        said += f"; not pushed: {e}"
+    return said, []
 
 
 def t_keep_local(session, a):
@@ -1457,7 +1504,8 @@ LABELS = {
     "create_project": lambda a: f"Making the project {a.get('name', '')}",
     "project_versions": lambda a: "Checking the project's versions",
     "save_project_version": lambda a: "Saving a version to GitHub",
-    "pull_project": lambda a: "Pulling changes from GitHub",
+    "project_conflicts": lambda a: "Comparing this robot's changes with GitHub's",
+    "pull_project": lambda a: "Combining the changes from GitHub" if a.get("resolved") else "Pulling changes from GitHub",
     "github_access": lambda a: {"add": f"Inviting {a.get('user')} on GitHub", "remove": f"Removing {a.get('user')} on GitHub"}.get(a.get("cmd"), "Who has it on GitHub"),
     "open_page": lambda a: "Opening " + {"projects": "the projects", "system": "the System page",
                                          "scene_builder": f"the Scene Builder{' with ' + a['project'] if a.get('project') else ''}",
@@ -1512,8 +1560,11 @@ def approval(session, name, args):
             return (f"Open {args['project']} in the Scene Builder — the scene open there now "
                     f"({os.path.basename(have)}) is cleared, as New Scene does; anything not saved to its files is lost.")
     if name == "pull_project":
-        return (f"Pull the changes on GitHub into {proj} — its files on this robot change to include them "
-                "(never during a run; unsaved edits here are never overwritten).")
+        res = args.get("resolved") or {}
+        return (f"Pull the changes on GitHub into {proj}"
+                + (f", with the overlapping edits in {', '.join(sorted(res))} combined" if res else "")
+                + ", and push the result — its files on this robot change to include them (never during a run; "
+                "unsaved edits here are never overwritten).")
     if name == "github_access" and args.get("cmd") in ("add", "remove"):
         if args["cmd"] == "add":
             return (f"Invite the GitHub user {args.get('user')} to {proj}'s private repository "

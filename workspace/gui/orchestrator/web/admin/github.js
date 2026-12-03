@@ -103,6 +103,7 @@ function render() {
     act = g.run_active
       ? `<button class="btn btn-primary" disabled title="A run is in progress — pull after it finishes">Pull</button>`
       : `<button class="btn btn-primary" data-gh="pull">${busy === "pull" ? "Pulling…" : "Pull"}</button>`;
+    if (g.ahead || n) line += " This robot has changes too — Dorna AI can combine both and push.";
   } else if (g.ahead || (!g.on_github && g.head)) {
     line = g.ahead ? `${plural(g.ahead, "saved version")} not on GitHub yet.` : "The last version isn't on GitHub yet.";
     act = `<button class="btn btn-primary" data-gh="push">${busy === "push" ? "Pushing…" : "Push"}</button>`;
@@ -114,14 +115,15 @@ function render() {
     <div class="gh-row"><span>${n ? `${plural(n, "change")} since the last version.` : g.git ? "Everything is saved as a version." : "Nothing is saved as a version yet."}</span>
       <button class="btn${act ? "" : " btn-primary"}" data-gh="save"${n || !g.git ? "" : " disabled"}>Save version</button></div>
     <div class="gh-row"><span>${esc(line)}</span>${act}</div>
+    ${(g.behind && (g.ahead || n)) || conflicts ? `<div class="gh-row gh-ask"><span>Changes made on different systems? Dorna AI brings GitHub's in, combines any edits that overlap (asking you where they truly disagree) and pushes — after you approve.</span><button class="btn" data-gh="ask">Ask Dorna AI</button></div>` : ""}
     ${g.git ? `<div class="ver-sub">${autoLine(g.autosave)}</div>` : ""}
     ${g.behind && g.launched ? warn("The project is launched — after a pull it keeps the old files until you relaunch it.") : ""}
     ${conflicts ? warn(conflicts.unsaved
-      ? `GitHub changed ${files(conflicts.files)}, which also ${conflicts.files.length === 1 ? "has" : "have"} unsaved changes here — nothing was changed. Save a version, then pull again.`
-      : `GitHub and this project changed the same lines in ${files(conflicts.files)} — nothing was changed. Edit one side so they agree, then pull again.`, true) : ""}
+      ? `GitHub changed ${files(conflicts.files)}, which also ${conflicts.files.length === 1 ? "has" : "have"} unsaved changes here — nothing was changed. Save a version, then pull again — or ask Dorna AI.`
+      : `GitHub and this project changed the same lines in ${files(conflicts.files)} — nothing was changed. Ask Dorna AI to combine them, or edit one side so they agree and pull again.`, true) : ""}
     <div class="gh-row"><span>People you invite can open it on github.com.</span><button class="btn btn-ghost" data-gh="people">People…</button></div>
     ${vers ? `<div class="ver-label">Saved versions</div><ul class="gh-vers">${vers}</ul>` : ""}`;
-  const acts = { check: () => act_("check", () => load(true)), save, push: () => act_("push", push), pull: () => act_("pull", pull), people: () => showPeople(true) };
+  const acts = { check: () => act_("check", () => load(true)), save, push: () => act_("push", push), pull: () => act_("pull", pull), people: () => showPeople(true), ask };
   body.querySelectorAll("[data-gh]").forEach((b) => b.addEventListener("click", acts[b.dataset.gh]));
   buttons([["Close", "", close]]);
 }
@@ -131,6 +133,17 @@ async function act_(what, fn) {
   try { await fn(); } catch (e) { toast(String(e.message || e), "bad"); } finally { busy = ""; await load(false); }
 }
 async function push() { await post({ cmd: "push" }); toast("Pushed to GitHub", "ok"); }
+// hand it to the assistant (vendor/ai_chat.js takes "ask-ai"): it reconciles with
+// project_conflicts + pull_project (resolved), each pull behind an Approve card
+function ask() {
+  const g = gh;
+  const what = conflicts ? `the same lines were changed on both sides in ${conflicts.files.join(", ")}`
+    : `GitHub has ${plural(g.behind, "newer change")} and this robot has ${g.ahead ? plural(g.ahead, "saved version") + " not on GitHub" : ""}${g.ahead && (g.changes || []).length ? " and " : ""}${(g.changes || []).length ? plural(g.changes.length, "unsaved change") : ""}`;
+  window.dispatchEvent(new CustomEvent("ask-ai", { detail: { level: "warn", label: "GitHub",
+    title: `${name} was changed on different systems`,
+    text: `${what}. Bring GitHub's changes in, combine them with this robot's (ask me where they truly disagree), then save and push.` } }));
+}
+
 async function pull() {
   const r = await post({ cmd: "pull" });
   conflicts = (r.conflicts || []).length ? { files: r.conflicts, unsaved: !!r.unsaved } : null;
@@ -156,7 +169,7 @@ async function save() {
       const r = await post({ cmd: "save", message: body.querySelector("#ghMsg").value, push: true });
       toast(r.push_error ? `Saved version ${r.short}, but it isn't on GitHub yet: ${r.push_error}` : `Saved version ${r.short} and pushed it`, r.push_error ? "bad" : "ok");
       conflicts = null;
-      await load(false);
+      await load(!!r.push_error);
     } catch (e) { toast(String(e.message || e), "bad"); foot.querySelectorAll("button").forEach((b) => { b.disabled = false; }); }
   };
   buttons([["Cancel", "", render], ["Save version", "btn-primary", submit]]);
