@@ -75,7 +75,7 @@ scene/bench.j2
 .workspace/
 """
 
-DEFAULT_AI_COAUTHOR = "Dorna AI <ai@dorna.ai>"   # the account server's ai_coauthor replaces it
+DEFAULT_AI_COAUTHOR = "Dorna AI <support@dorna.ai>"   # the account server's ai_coauthor replaces it
 AUTOSAVE_EVERY_S = 60
 AUTOSAVE_QUIET_S = 180           # no file changed for this long: the edit is finished
 
