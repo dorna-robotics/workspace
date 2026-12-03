@@ -162,8 +162,9 @@ TOOLS = [
     _tool("save_project_version", "Save the project as a version now, with a message, and push it to its GitHub "
           "repository (instead of waiting for the auto-save). You are named as co-author.",
           {"project": _P, "message": {"type": "string", "description": "what changed, one line"}}, ["message"]),
-    _tool("pull_project", "Bring in changes made on GitHub (another robot, or a person on github.com). Nothing "
-          "changes, and the files are named, when both sides changed the same lines.", {"project": _P}),
+    _tool("pull_project", "Bring in changes made on GitHub (another robot, or a person on github.com) — only when "
+          "the user asks: pulling is never automatic, and it waits for the user's approval. Refused during a run. "
+          "Nothing changes, and the files are named, when both sides changed the same lines.", {"project": _P}),
     _tool("keep_local", "Keep files on this robot only: gitignore patterns (e.g. flow/ or data/*.csv) added to the "
           "project's .gitignore, those files taken out of the versions (they stay on disk), saved and pushed. "
           "Earlier versions on GitHub still hold what was saved before. To share them again, remove the lines "
@@ -1358,6 +1359,7 @@ def t_pull_project(session, a):
     name = _name(session, a)
     gh = _github()
     try:
+        gh.pull_guard(ORCH, name)
         r = gh.pull(str(project_dir(name)), name, _email())
     except (gh.GitError, ValueError, OSError) as e:
         raise ToolError(str(e))
@@ -1509,6 +1511,9 @@ def approval(session, name, args):
         if have and have != want:
             return (f"Open {args['project']} in the Scene Builder — the scene open there now "
                     f"({os.path.basename(have)}) is cleared, as New Scene does; anything not saved to its files is lost.")
+    if name == "pull_project":
+        return (f"Pull the changes on GitHub into {proj} — its files on this robot change to include them "
+                "(never during a run; unsaved edits here are never overwritten).")
     if name == "github_access" and args.get("cmd") in ("add", "remove"):
         if args["cmd"] == "add":
             return (f"Invite the GitHub user {args.get('user')} to {proj}'s private repository "

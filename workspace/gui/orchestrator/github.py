@@ -363,6 +363,15 @@ def _merge_tree(d: str, a: str, b: str):
     return lines[0], (lines[1:] if rc == 1 else [])
 
 
+def pull_guard(orch, name: str) -> None:
+    """Pull changes the project's files: never while a run is in progress (the
+    button and the assistant both ask here first). Launched but idle is fine —
+    the next launch uses the new files."""
+    if orch is not None and name in orch.workspaces and _run_state(orch, name)["run_active"]:
+        raise ValueError(f"A run is in progress on {name} — pull after it finishes (pulling changes the "
+                         "project's files).")
+
+
 def pull(d: str, name: str, email: str = "") -> dict:
     """What's on GitHub brought in: a fast-forward, or both sides merged as a new
     version. Nothing changes — and the files are named — when GitHub and this
@@ -501,13 +510,18 @@ def _auto_pass(orch) -> None:
 _SAVED: Dict[str, dict] = {}        # project → {at, said, error} of its last auto-save
 
 
+_HELD: Dict[str, str] = {}        # project dir → HEAD when GitHub refused it as behind
+
+
 def autosave(d: str, name: str, email: str = "") -> Optional[str]:
     """For a project already on GitHub: unsaved changes saved as a version once
     no file changed for AUTOSAVE_QUIET_S, and what this robot has that GitHub
-    hasn't pushed. GitHub ahead (another robot, a person on github.com): its
-    changes are pulled in first when they merge cleanly; when they clash the
-    project is left alone and the reason kept (state(), the assistant) until a
-    person pulls. None: nothing to do yet."""
+    hasn't pushed. GitHub ahead (another robot, a person on github.com): never
+    pulled here — a project's files change only when a person presses Pull (a
+    running system is never changed under it). The versions stay saved on this
+    robot, the reason is kept (state(), the assistant), and the push is not
+    tried again until this robot saves something new or someone pulls. None:
+    nothing to do yet."""
     import time
     with _lock(d):
         if not _own(d) or not _rev(d, REF):
@@ -520,6 +534,9 @@ def autosave(d: str, name: str, email: str = "") -> Optional[str]:
             except OSError:
                 newest = time.time()        # deleted just now, or renamed: count it as fresh
         ahead, _ = _counts(d, REF)
+        held = _HELD.get(os.path.realpath(d))
+        if held and not paths and held == _rev(d, "HEAD"):
+            return None                     # GitHub is newer; waiting for a person to pull
     if paths and time.time() - newest < AUTOSAVE_QUIET_S:
         return None
     said = []
@@ -534,12 +551,11 @@ def autosave(d: str, name: str, email: str = "") -> Optional[str]:
     except GitError as e:
         if "Pull them in first" not in str(e):
             raise
-        p = pull(d, name, email)
-        if p.get("conflicts"):
-            raise GitError("GitHub and this robot changed the same files (" + ", ".join(p["conflicts"][:5])
-                           + ") — open the project's GitHub panel, or ask the assistant, to pull and decide.")
-        r = push(d, name)
-        said.append(f"pulled {p.get('pulled', 0)} from GitHub")
+        _HELD[os.path.realpath(d)] = _rev(d, "HEAD")
+        raise GitError(("Saved on this robot" if said else "Not pushed") + ": GitHub has newer changes (another robot "
+                       "or a person). Nothing was changed here — press Pull on the project's GitHub button when it "
+                       "suits (not during a run), and auto-save pushes again.")
+    _HELD.pop(os.path.realpath(d), None)
     said.append(f"pushed {r['short']}")
     return ", ".join(said)
 
@@ -717,6 +733,7 @@ class GitHubHandler(AuthedHandler):
             elif cmd == "push":
                 out = await self._off(push, d, name)
             elif cmd == "pull":
+                await asyncio.get_running_loop().run_in_executor(_status_pool, pull_guard, self.orch, name)
                 out = await self._off(pull, d, name, await self._email())
             elif cmd == "access":
                 out = await self._off(access, name)
