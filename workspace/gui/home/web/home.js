@@ -515,6 +515,7 @@ async function ghPull() {
   ghConflicts = (r.conflicts || []).length ? { files: r.conflicts, unsaved: !!r.unsaved } : null;
   if (ghConflicts) { toast(r.unsaved ? "Not pulled: save your changes first" : "Not pulled: GitHub and this project changed the same lines", "bad"); return; }
   toast(r.pulled ? (r.merged ? "Pulled and merged with this project's versions — push the result" : "Pulled the changes from GitHub") : "Already up to date", "ok");
+  if (r.bench?.length) toast("This robot's own settings file was made (scene/bench.j2, simulation on) — put this robot's addresses in it", "warn");
 }
 async function ghLoad(fetchIt) {
   if (fetchIt) vBusy("Checking with GitHub…");

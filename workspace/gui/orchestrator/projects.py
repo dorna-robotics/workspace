@@ -387,6 +387,39 @@ def _set_launch_key(text: str, key: str, value: str) -> str:
     return text + f"\n{key}: {value}\n"
 
 
+BENCH = """{{# THIS unit's values — git-ignored, one per unit (robot). {chassis}.j2
+   imports it:  {{% import "bench.j2" as bench %}} ... ip: "{{{{ bench.robot_ip }}}}"
+   The project's files are shared by every unit that has it (GitHub); a
+   unit's own addresses, serial ports and measured offsets live here only.
+   New unit: copy bench.example.j2 to bench.j2 and fill it in. A device
+   added to layout.j2 puts its address here too. #}}
+
+{{# simulation — robot_sim: the robot ({chassis}.j2) #}}
+{{% set robot_sim = {sim} %}}
+
+{{# addresses #}}
+{{% set robot_ip  = "{ip}" %}}
+"""
+
+
+def _unit_values(scene_dir: str, chassis: str, src_chassis: str) -> None:
+    """The chassis copied with its unit-specific values (simulation, the
+    robot's address) read from scene/bench.j2 — git-ignored, so several units
+    share one project — and bench.example.j2, the committed template."""
+    with open(src_chassis) as f:
+        text = f.read()
+    head = '  simulation: true\n  ip: ""\n'
+    if head not in text:
+        raise ProjectError(f"The {chassis} chassis template has changed — its core block isn't recognised.")
+    text = text.replace(head, '  simulation: {{ bench.robot_sim }}\n  ip: "{{ bench.robot_ip }}"\n', 1)
+    text = text.replace("\ncore:\n", '\n{%- import "bench.j2" as bench -%}\ncore:\n', 1)
+    with open(os.path.join(scene_dir, f"{chassis}.j2"), "w") as f:
+        f.write(text)
+    for fn in ("bench.j2", "bench.example.j2"):
+        with open(os.path.join(scene_dir, fn), "w") as f:
+            f.write(BENCH.format(chassis=chassis, sim="true", ip=""))
+
+
 @locked
 def new_project(orch, chassis: str, name: str = "") -> Dict:
     if chassis not in CHASSIS:
@@ -402,7 +435,7 @@ def new_project(orch, chassis: str, name: str = "") -> Dict:
         for f in os.listdir(scene_dir):
             if f.startswith("core_") and f.endswith(".j2"):
                 os.remove(os.path.join(scene_dir, f))
-        shutil.copyfile(src_chassis, os.path.join(scene_dir, f"{chassis}.j2"))
+        _unit_values(scene_dir, chassis, src_chassis)
         lp = os.path.join(target, "launch.yaml")
         with open(lp) as f:
             text = f.read()
