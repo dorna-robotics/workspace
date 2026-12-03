@@ -21,6 +21,15 @@ and is scrubbed from every message.
     ensure_repo(dir, name, email) the repository made and given the project's
                                  versions, once, with no click (kick(): every local
                                  project, in the background, while logged in)
+    autosave(dir, name, email)   unsaved changes saved and pushed once the project
+                                 has been quiet for AUTOSAVE_QUIET_S (the background
+                                 loop runs it for every project on GitHub)
+    ignore(dir, name, patterns)  patterns added to .gitignore and those files taken
+                                 out of the versions — they stay on this robot only
+    mark_ai(dir)                 the assistant changed files here: the next version
+                                 names Dorna AI as co-author
+    access(name) / grant(name, user, can_edit) / revoke(name, user)
+                                 people's own GitHub accounts on the repository
 
 The project's own remotes (origin — where it was imported from) are never
 touched: the repository is reached by URL and fetched into
@@ -66,6 +75,10 @@ scene/bench.j2
 !.ai/isolate.json
 .workspace/
 """
+
+DEFAULT_AI_COAUTHOR = "Dorna AI <ai@dorna.ai>"   # the account server's ai_coauthor replaces it
+AUTOSAVE_EVERY_S = 60
+AUTOSAVE_QUIET_S = 180           # no file changed for this long: the edit is finished
 
 _LOCKS: Dict[str, threading.Lock] = {}
 _URLS: Dict[str, str] = {}          # project → its repository's page (shown before a check)
@@ -188,7 +201,8 @@ def state(d: str, name: str, fetch: bool = True) -> dict:
     with _lock(d):
         own = _own(d)
         out = {"git": own, "url": _URLS.get(name, ""), "checked": False, "changes": [],
-               "versions": [], "ahead": 0, "behind": 0, "on_github": False, "origin": ""}
+               "versions": [], "ahead": 0, "behind": 0, "on_github": False, "origin": "",
+               "autosave": _SAVED.get(name)}
         remote = None
         if fetch:                      # GitHub out of reach: the project's own state still shows
             try:
@@ -242,9 +256,36 @@ def draft(d: str) -> str:
     return "Update " + ", ".join(list(kinds)[:3]) + "\n\n" + "\n".join(f"- {l}" for l in lines)
 
 
-def save(d: str, message: str, email: str = "") -> dict:
+def _ai_marker(d: str) -> str:
+    return os.path.join(d, ".git", "dorna-ai-edited")
+
+
+_AI_PENDING = set()                 # projects the assistant changed before they had a history
+
+
+def mark_ai(d: str) -> None:
+    """The assistant changed files in this project: the next version names
+    Dorna AI as co-author. The mark lives in .git (never versioned)."""
+    d = os.path.realpath(d)
+    if os.path.isdir(os.path.join(d, ".git")):
+        try:
+            open(_ai_marker(d), "a").close()
+            return
+        except OSError:
+            pass
+    _AI_PENDING.add(d)
+
+
+def _ai_coauthor() -> str:
+    from gui.account import account
+    return (account.status() or {}).get("ai_coauthor") or DEFAULT_AI_COAUTHOR
+
+
+def save(d: str, message: str, email: str = "", by_ai: bool = False) -> dict:
     """The project as it is, as one commit with ``message``. A project with no
-    history yet starts one (and a .gitignore, if it has none)."""
+    history yet starts one (and a .gitignore, if it has none). When the
+    assistant changed files since the last version (mark_ai), or saves it
+    itself (by_ai), Dorna AI is the commit's co-author."""
     message = (message or "").strip()
     if not message:
         raise ValueError("A version needs a message.")
@@ -264,10 +305,20 @@ def save(d: str, message: str, email: str = "") -> dict:
             _branch(d)
         if not _changes(d):
             raise ValueError("Nothing changed since the last version.")
+        rd = os.path.realpath(d)
+        ai = by_ai or rd in _AI_PENDING or os.path.exists(_ai_marker(d))
+        if ai:
+            message += f"\n\nCo-authored-by: {_ai_coauthor()}"
         _git(d, "add", "-A")
         _git(d, *_who(email), "commit", "-q", "-m", message)
+        if ai:
+            _AI_PENDING.discard(rd)
+            try:
+                os.remove(_ai_marker(d))
+            except OSError:
+                pass
         h = _rev(d, "HEAD") or ""
-        return {"rev": h, "short": h[:7]}
+        return {"rev": h, "short": h[:7], "coauthor": "Dorna AI" if ai else None}
 
 
 # ── Push / Pull ─────────────────────────────────────────────────────────
@@ -432,10 +483,161 @@ def _auto_pass(orch) -> None:
         print(f"[github] {name}: {said}")
 
 
+# ── Auto-save: every change reaches GitHub, with no click ───────────────
+_SAVED: Dict[str, dict] = {}        # project → {at, said, error} of its last auto-save
+
+
+def autosave(d: str, name: str, email: str = "") -> Optional[str]:
+    """For a project already on GitHub: unsaved changes saved as a version once
+    no file changed for AUTOSAVE_QUIET_S, and what this robot has that GitHub
+    hasn't pushed. GitHub ahead (another robot, a person on github.com): its
+    changes are pulled in first when they merge cleanly; when they clash the
+    project is left alone and the reason kept (state(), the assistant) until a
+    person pulls. None: nothing to do yet."""
+    import time
+    with _lock(d):
+        if not _own(d) or not _rev(d, REF):
+            return None                     # not on GitHub yet: ensure_repo's job
+        paths = _changes(d)
+        newest = 0.0
+        for p in paths:
+            try:
+                newest = max(newest, os.path.getmtime(os.path.join(d, p.split(" -> ")[-1])))
+            except OSError:
+                newest = time.time()        # deleted just now, or renamed: count it as fresh
+        ahead, _ = _counts(d, REF)
+    if paths and time.time() - newest < AUTOSAVE_QUIET_S:
+        return None
+    said = []
+    if paths:
+        title = (draft(d).splitlines() or ["Update"])[0]
+        r = save(d, f"Auto-save: {title}", email)
+        said.append(f"saved {r['short']}" + (" (with Dorna AI)" if r.get("coauthor") else ""))
+    elif not ahead:
+        return None
+    try:
+        r = push(d, name)
+    except GitError as e:
+        if "Pull them in first" not in str(e):
+            raise
+        p = pull(d, name, email)
+        if p.get("conflicts"):
+            raise GitError("GitHub and this robot changed the same files (" + ", ".join(p["conflicts"][:5])
+                           + ") — open the project's GitHub panel (home page), or ask the assistant, to pull and decide.")
+        r = push(d, name)
+        said.append(f"pulled {p.get('pulled', 0)} from GitHub")
+    said.append(f"pushed {r['short']}")
+    return ", ".join(said)
+
+
+def _autosave_loop() -> None:
+    import time
+    while True:
+        time.sleep(AUTOSAVE_EVERY_S)
+        try:
+            _autosave_pass(_auto["orch"])
+        except Exception as e:                   # noqa: BLE001 — never takes the server down
+            print(f"[github] auto-save: {e}")
+
+
+def _autosave_pass(orch) -> None:
+    import time
+    from gui.account import account
+    from gui.home import projects as P
+    if orch is None or not account.logged_in():
+        return
+    email = (account.status() or {}).get("email") or ""
+    for name, ws in sorted(list(orch.workspaces.items())):
+        if ws.is_remote():
+            continue
+        try:
+            said = autosave(P.project_dir(ws), name, email)
+        except (GitError, ValueError, OSError) as e:
+            _SAVED[name] = {"at": time.time(), "said": None, "error": str(e)}
+            if any(w in str(e) for w in ("Log in", "logged in", "can't be reached", "isn't connected")):
+                return
+            continue
+        if said:
+            _SAVED[name] = {"at": time.time(), "said": said, "error": None}
+            print(f"[github] {name}: {said}")
+
+
+_autosave_thread = {"t": None}
+
+
+def start_autosave() -> None:
+    t = _autosave_thread["t"]
+    if t is None or not t.is_alive():
+        _autosave_thread["t"] = threading.Thread(target=_autosave_loop, name="github-autosave", daemon=True)
+        _autosave_thread["t"].start()
+
+
+# ── Ignore: files that stay on this robot only ──────────────────────────
+def ignore(d: str, name: str, patterns: List[str], email: str = "", by_ai: bool = False) -> dict:
+    """``patterns`` (gitignore lines, e.g. "flow/" or "data/*.csv") added to the
+    project's .gitignore, the files they match taken out of the versions (they
+    stay on disk, on this robot only), saved as a version and pushed. A path
+    already in the history stays in that history — only later versions leave
+    it out."""
+    pats = [str(p).strip() for p in patterns or [] if str(p).strip()]
+    if not pats or any("\n" in p or p.startswith("!") for p in pats):
+        raise ValueError("patterns: gitignore lines such as flow/ or data/*.csv (no ! lines)")
+    with _lock(d):
+        if not _own(d):
+            raise ValueError("The project has no version history yet — save a version first.")
+        gi = os.path.join(d, ".gitignore")
+        have = open(gi).read() if os.path.exists(gi) else ""
+        new = [p for p in pats if p not in have.splitlines()]
+        if new:
+            with open(gi, "a") as f:
+                f.write(("" if not have or have.endswith("\n") else "\n")
+                        + "# kept on this robot only\n" + "\n".join(new) + "\n")
+        _, tracked, _ = _git(d, "ls-files", "-ci", "--exclude-standard", "-z")
+        gone = [p for p in tracked.split("\0") if p]
+        for i in range(0, len(gone), 200):
+            _git(d, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *gone[i:i + 200])
+    r = save(d, "Keep on this robot only: " + ", ".join(pats), email, by_ai=by_ai)
+    out = {"ignored": pats, "untracked": gone, "saved": r["short"]}
+    if _rev(d, REF):
+        out["pushed"] = push(d, name)["short"]
+    return out
+
+
+# ── People's own GitHub accounts on the repository ──────────────────────
+def _access_call(method: str, body: dict) -> dict:
+    from gui.account import account
+    from gui.account.client import _http
+    tok = account.token()
+    if not tok:
+        raise GitError("Log in to use GitHub.")
+    try:
+        code, j = _http(method, "/s/device/api/github/access", body, token=tok, timeout=TOKEN_TIMEOUT_S)
+    except OSError:
+        raise GitError("The Dorna account server can't be reached — check this robot's network.")
+    if code != 200 or not isinstance(j, dict):
+        raise GitError((j or {}).get("error") if isinstance(j, dict) else f"the account server answered {code}")
+    return j
+
+
+def access(name: str) -> dict:
+    """{url, people: [{user, can_edit, invited}]} — who has the repository on github.com."""
+    return _access_call("POST", {"project": name, "cmd": "list"})
+
+
+def grant(name: str, user: str, can_edit: bool = False) -> dict:
+    """Invite a GitHub user to the project's repository (they accept the email GitHub sends)."""
+    return _access_call("POST", {"project": name, "cmd": "add", "user": user, "can_edit": bool(can_edit)})
+
+
+def revoke(name: str, user: str) -> dict:
+    return _access_call("POST", {"project": name, "cmd": "remove", "user": user})
+
+
 # ── the routes: /home/api/projects/<n>/github ───────────────────────────
 class GitHubHandler(AuthedHandler):
     """``GET  …/github?fetch=1``  the project against its repository (state())
-    ``POST …/github``  ``{cmd: draft|save|push|pull, message?, push?}``
+    ``POST …/github``  ``{cmd: draft|save|push|pull, message?, push?}``,
+                       ``{cmd: access}``, ``{cmd: grant, user, can_edit?}``, ``{cmd: revoke, user}``
 
     Logged in only (401 {error: "login required"}); a project on another
     node is refused — its folder is there."""
@@ -502,8 +704,14 @@ class GitHubHandler(AuthedHandler):
                 out = await self._off(push, d, name)
             elif cmd == "pull":
                 out = await self._off(pull, d, name, await self._email())
+            elif cmd == "access":
+                out = await self._off(access, name)
+            elif cmd == "grant":
+                out = await self._off(grant, name, str(b.get("user") or ""), bool(b.get("can_edit")))
+            elif cmd == "revoke":
+                out = await self._off(revoke, name, str(b.get("user") or ""))
             else:
-                raise ValueError("cmd: draft, save, push or pull")
+                raise ValueError("cmd: draft, save, push, pull, access, grant or revoke")
             self.write(out)
         except (GitError, ValueError, OSError) as e:
             self.set_status(400)
@@ -517,4 +725,5 @@ def github_routes(orch):
     _auto["orch"] = orch
     if account.logged_in():
         kick(orch, delay=60)
+    start_autosave()
     return [(r"/home/api/projects/([^/]+)/github", GitHubHandler, dict(orch=orch))]

@@ -114,6 +114,31 @@ TOOLS = [
     _tool("read_hmi_spec", "The project's HMI: which files make the Main page (launch.yaml pendant:) and the Parameters "
           "page (setup:), the run-parameter schema file (default:), and what is in hmi/. Edit them with the file tools.",
           {"project": _P}),
+    _tool("create_project", "Make a new project on this robot, exactly as the home page's New project does: the "
+          "starter project copied into the projects folder (~/Downloads/projects/<name>), on the chosen chassis, "
+          "registered on the home page, and (logged in) given its private GitHub repository. Never make a "
+          "project by hand with the file tools.",
+          {"name": {"type": "string", "description": "letters, digits, - and _ (e.g. vial_capping)"},
+           "chassis": {"type": "string", "enum": ["core_500", "core_1000"]}}, ["name", "chassis"]),
+    _tool("project_versions", "A project's version history on GitHub: its repository, unsaved changes, the last "
+          "versions (who, when, what), whether GitHub has changes this robot doesn't, and the last auto-save. "
+          "Changes are saved and pushed automatically a few minutes after editing stops.", {"project": _P}),
+    _tool("save_project_version", "Save the project as a version now, with a message, and push it to its GitHub "
+          "repository (instead of waiting for the auto-save). You are named as co-author.",
+          {"project": _P, "message": {"type": "string", "description": "what changed, one line"}}, ["message"]),
+    _tool("pull_project", "Bring in changes made on GitHub (another robot, or a person on github.com). Nothing "
+          "changes, and the files are named, when both sides changed the same lines.", {"project": _P}),
+    _tool("keep_local", "Keep files on this robot only: gitignore patterns (e.g. flow/ or data/*.csv) added to the "
+          "project's .gitignore, those files taken out of the versions (they stay on disk), saved and pushed. "
+          "Earlier versions on GitHub still hold what was saved before. To share them again, remove the lines "
+          "from .gitignore with edit_project_file.",
+          {"project": _P, "patterns": {"type": "array", "items": {"type": "string"}}}, ["patterns"]),
+    _tool("github_access", "Who can open the project's private GitHub repository on github.com, and invite or "
+          "remove a GitHub user by username (GitHub emails them the invitation; they accept it). list needs "
+          "nothing; add and remove ask the user to approve. Dorna's team always has it.",
+          {"project": _P, "cmd": {"type": "string", "enum": ["list", "add", "remove"]},
+           "user": {"type": "string", "description": "a GitHub username (add, remove)"},
+           "can_edit": {"type": "boolean", "description": "add: push changes too (default: view only)"}}, ["cmd"]),
     _tool("read_docs", "Read the Workspace's documentation and code: docs/*.md, .claude/skills/<skill>/SKILL.md, "
           "examples/<project>/…, scenes/, workspace/… (the platform source). A folder path lists it.",
           {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, ["path"]),
@@ -1172,6 +1197,142 @@ def t_install_vision_model(session, a):
     return "\n".join(out), events
 
 
+# ── projects: making one, its versions on GitHub ────────────────────
+
+def _github():
+    try:
+        from gui.home import github
+    except ImportError:
+        raise ToolError("project versions need the home page's GitHub support, which this Workspace doesn't have")
+    return github
+
+
+def _email():
+    from gui.account import account
+    return (account.status() or {}).get("email") or ""
+
+
+def t_create_project(session, a):
+    try:
+        from gui.home import projects as P
+    except ImportError:
+        raise ToolError("this Workspace has no home page to make projects with — use the Orchestrator's Add Workspace")
+    try:
+        r = P.new_project(ORCH, a["chassis"], a["name"])
+    except (P.ProjectError, ValueError, OSError) as e:
+        raise ToolError(str(e))
+    added = (r.get("added") or [{}])[0]
+    _github().kick(ORCH)
+    session.project = added.get("name") or a["name"]
+    return (f"made {session.project} at {Path(added.get('path_to_file', '')).parent} on {a['chassis']} "
+            "(registered on the home page; its GitHub repository follows in about a minute)"), []
+
+
+def t_project_versions(session, a):
+    name = _name(session, a)
+    gh = _github()
+    try:
+        st = gh.state(str(project_dir(name)), name, True)
+    except (gh.GitError, ValueError, OSError) as e:
+        raise ToolError(str(e))
+    if not st.get("git"):
+        return f"{name} has no version history yet (it gets one, and its GitHub repository, while logged in)", []
+    out = [f"repository: {st.get('url') or '(not on GitHub yet)'}" + ("" if st.get("checked") else
+           f" — GitHub not reached: {st.get('github_error', '')}")]
+    ch = st.get("changes") or []
+    out.append(f"unsaved changes: {len(ch)}" + (": " + ", ".join(ch[:15]) + (" …" if len(ch) > 15 else "") if ch else ""))
+    out.append(f"not yet on GitHub: {st.get('ahead', 0)} version(s); on GitHub, not here: {st.get('behind', 0)}")
+    au = st.get("autosave")
+    if au:
+        out.append("last auto-save: " + (au.get("said") or f"failed — {au.get('error')}"))
+    for v in st.get("versions") or []:
+        out.append(f"  {v['short']}  {v['author']}  {v['title']}")
+    return "\n".join(out), []
+
+
+def t_save_project_version(session, a):
+    name = _name(session, a)
+    gh = _github()
+    d = str(project_dir(name))
+    try:
+        r = gh.save(d, a["message"], _email(), by_ai=True)
+        try:
+            p = gh.push(d, name)
+            return f"saved {r['short']} and pushed it to {p.get('url')}", []
+        except (gh.GitError, ValueError) as e:
+            return f"saved {r['short']} on this robot; not pushed: {e}", []
+    except (gh.GitError, ValueError, OSError) as e:
+        raise ToolError(str(e))
+
+
+def t_pull_project(session, a):
+    name = _name(session, a)
+    gh = _github()
+    try:
+        r = gh.pull(str(project_dir(name)), name, _email())
+    except (gh.GitError, ValueError, OSError) as e:
+        raise ToolError(str(e))
+    if r.get("conflicts"):
+        why = "unsaved edits here" if r.get("unsaved") else "both sides changed the same lines"
+        return f"nothing pulled ({why}): " + ", ".join(r["conflicts"]), []
+    return (f"pulled {r.get('pulled', 0)} version(s)" + (" and merged them" if r.get("merged") else "")
+            if r.get("pulled") else "already up to date with GitHub"), []
+
+
+def t_keep_local(session, a):
+    name = _name(session, a)
+    gh = _github()
+    try:
+        r = gh.ignore(str(project_dir(name)), name, a["patterns"], _email(), by_ai=True)
+    except (gh.GitError, ValueError, OSError) as e:
+        raise ToolError(str(e))
+    return (f"kept on this robot only: {', '.join(r['ignored'])}; taken out of the versions: "
+            f"{len(r['untracked'])} file(s); saved {r['saved']}" + (f", pushed {r['pushed']}" if r.get("pushed") else "")), []
+
+
+def t_github_access(session, a):
+    name = _name(session, a)
+    gh, cmd, user = _github(), a["cmd"], str(a.get("user") or "").strip()
+    if cmd != "list" and not user:
+        raise ToolError("user: the GitHub username")
+    try:
+        r = (gh.access(name) if cmd == "list" else gh.grant(name, user, bool(a.get("can_edit"))) if cmd == "add"
+             else gh.revoke(name, user))
+    except (gh.GitError, ValueError, OSError) as e:
+        raise ToolError(str(e))
+    people = [f"{p['user']} ({'can edit' if p['can_edit'] else 'can view'}{', invited — not accepted yet' if p.get('invited') else ''})"
+              for p in r.get("people") or []]
+    return (f"{r.get('url') or name}: " + ("; ".join(people) if people else "no one outside Dorna's team")), []
+
+
+# the assistant changed a project's files: its next version names Dorna AI as co-author
+PROJECT_WRITES = {"write_project_file", "edit_project_file", "set_run_parameters", "add_component_from_file",
+                  "install_vision_model", "update_detection_config"}
+FS_WRITES = {"fs_write", "fs_edit", "fs_move", "fs_delete"}
+
+
+def _mark_ai(session, name, args):
+    if name not in PROJECT_WRITES and name not in FS_WRITES:
+        return
+    try:
+        from gui.home import github
+    except ImportError:
+        return
+    dirs = set()
+    if name in PROJECT_WRITES:
+        dirs.add(project_dir(_name(session, args)))
+    else:
+        paths = [Path(os.path.expanduser(str(args[k]))).resolve() for k in ("path", "to") if args.get(k)]
+        for n, ws in list(ORCH.workspaces.items()) if ORCH else []:
+            if ws.is_remote():
+                continue
+            d = project_dir(n)
+            if any(p == d or d in p.parents for p in paths):
+                dirs.add(d)
+    for d in dirs:
+        github.mark_ai(str(d))
+
+
 from . import show as _show, system as _system, vision as _vision  # noqa: E402  (their tools use the helpers above)
 
 TOOLS += _vision.TOOLS + _show.TOOLS + _system.TOOLS
@@ -1202,6 +1363,12 @@ LABELS = {
     "get_run_parameters": lambda a: "Reading the run parameters",
     "set_run_parameters": lambda a: "Saving the run parameters",
     "read_hmi_spec": lambda a: "Reading the HMI pages",
+    "create_project": lambda a: f"Making the project {a.get('name', '')}",
+    "project_versions": lambda a: "Checking the project's versions",
+    "save_project_version": lambda a: "Saving a version to GitHub",
+    "pull_project": lambda a: "Pulling changes from GitHub",
+    "github_access": lambda a: {"add": f"Inviting {a.get('user')} on GitHub", "remove": f"Removing {a.get('user')} on GitHub"}.get(a.get("cmd"), "Who has it on GitHub"),
+    "keep_local": lambda a: "Keeping " + ", ".join(a.get("patterns") or []) + " on this robot only",
     "read_docs": lambda a: f"Reading {a.get('path', '')}",
     "search_docs": lambda a: f"Searching for “{a.get('pattern', '')}”",
     "list_uploads": lambda a: "Listing the attached files",
@@ -1241,6 +1408,11 @@ def approval(session, name, args):
         if args["cmd"] == "start" and args.get("kwargs"):
             what += f", with {json.dumps(args['kwargs'], default=str)[:300]}"
         return f"{what} — {proj}."
+    if name == "github_access" and args.get("cmd") in ("add", "remove"):
+        if args["cmd"] == "add":
+            return (f"Invite the GitHub user {args.get('user')} to {proj}'s private repository "
+                    f"({'can edit' if args.get('can_edit') else 'can view'}).")
+        return f"Remove the GitHub user {args.get('user')} from {proj}'s repository."
     if name == "device_command":
         verb = "Recover" if args.get("action") == "recover" else "Release"
         return f"{verb} the device {args.get('device')} — {proj}."
@@ -1251,4 +1423,9 @@ def run_tool(session, name, args):
     err = validate(name, args)
     if err:
         raise ToolError(f"invalid input: {err}")
-    return HANDLERS[name](session, args)
+    out = HANDLERS[name](session, args)
+    try:
+        _mark_ai(session, name, args)
+    except Exception:                       # noqa: BLE001 — the mark never fails a tool
+        pass
+    return out

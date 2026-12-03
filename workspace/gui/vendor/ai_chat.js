@@ -53,7 +53,7 @@
   let busy = false, loaded = false, enabled = false;
   let atts = [], attKey = 0;      // the files for the next message: {key, file, state: up|ok|bad, pct, rec, error, preview, xhr}
 
-  const MAX_UPLOAD = 50 * 1024 * 1024;           // gui/ai/uploads.py MAX_BYTES
+  const MAX_UPLOAD = 100 * 1024 * 1024;          // gui/ai/uploads.py MAX_BYTES
   const CLIP_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-8.5 8.5a5.5 5.5 0 01-7.8-7.8l8.5-8.5a3.7 3.7 0 015.2 5.2l-8.5 8.5a1.8 1.8 0 01-2.6-2.6l7.8-7.8"/></svg>`;
   const FILE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
   const CUBE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 00-1-1.7l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.7l7 4a2 2 0 002 0l7-4a2 2 0 001-1.7z"/><polyline points="3.3 7 12 12 20.7 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg>`;
@@ -123,7 +123,7 @@
       <div class="ai-out" role="status" hidden><b>Out of AI credits</b>Contact the Dorna team to add more. Your projects keep running as usual.</div>
       <div class="ai-atts" hidden></div>
       <div class="ai-compose-row">
-        <button class="ai-iconbtn ai-attach" type="button" title="Attach files — images, PDFs, 3D models, vision models (up to 50 MB each)" aria-label="Attach files">${CLIP_ICON}</button>
+        <button class="ai-iconbtn ai-attach" type="button" title="Attach files — images, PDFs, 3D models, vision models (up to 100 MB each)" aria-label="Attach files">${CLIP_ICON}</button>
         <textarea rows="1" placeholder="Ask Dorna Robotics…" aria-label="Message Dorna Robotics AI"></textarea>
         <button class="ai-iconbtn ai-mic" type="button" aria-label="Talk" aria-pressed="false">${MIC_ICON}</button>
         <button class="btn btn-primary btn-sm ai-send" type="button" title="Send (Enter)" aria-label="Send">Send</button>

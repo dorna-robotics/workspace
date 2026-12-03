@@ -1,7 +1,7 @@
 """The on-device assistant's routes — all 401 while this unit is offline.
 
     POST /ai/api/chat     {session?, text, context?: {page, project?, tab?}, attachments?: [upload id]} → NDJSON events
-    POST /ai/api/upload   ?session=&name=&project=   raw file body (application/octet-stream, ≤ 50 MB)
+    POST /ai/api/upload   ?session=&name=&project=   raw file body (application/octet-stream, ≤ 100 MB)
                           → {ok, session, upload: {id, name, kind, size, project_path?}}
     GET  /ai/api/uploads  ?session=  → {uploads: [...]}
     GET  /ai/api/upload_file ?session=&id=  → an uploaded image (the chat's thumbnails)
@@ -242,7 +242,7 @@ def _project_dir(name):
 
 @tornado.web.stream_request_body
 class UploadHandler(tornado.web.RequestHandler):
-    """One file, streamed to disk as it arrives (a 50 MB model never sits in
+    """One file, streamed to disk as it arrives (a 100 MB model never sits in
     memory). The body is the raw file — ``application/octet-stream``, which
     a cross-site form cannot send without a CORS preflight — and the same
     rules as the other routes: same origin, the orchestrator token, logged in."""

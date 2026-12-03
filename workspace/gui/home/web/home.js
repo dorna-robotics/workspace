@@ -2,7 +2,7 @@
 //
 // A card opens the project's HMI (the pendant) — the card or its Open
 // button; launching and running happen there. The name renames on double-click; the ⋯ button and
-// a right-click open the card menu: Make a copy, Rename, GitHub, Delete.
+// a right-click open the card menu: Make a copy, Rename, GitHub, GitHub access, Delete.
 // Logged in (/account/api/status — gui/account) adds New project, Import
 // and the Developer button; logged out is the offline mode: run the
 // projects that are here.
@@ -245,6 +245,7 @@ function openMenu(el, at) {
     ["copy", I.copy, "Make a copy", () => copyProject(p.name), !!p.node_url],
     ["rename", I.rename, "Rename", () => startRename(el), !!p.node_url],
     ["github", I.git, "GitHub", () => openVersion(p.name), !!p.node_url],
+    ["access", I.git, "GitHub access…", () => openVersion(p.name, true), !!p.node_url],
     "hr",
     ["delete", I.trash, "Delete…", () => openDelete(p.name), false],
   ] : [
@@ -488,9 +489,11 @@ function ghRender() {
     ${ghConflicts ? vWarn(ghConflicts.unsaved
       ? `GitHub changed ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")}, which also ${ghConflicts.files.length === 1 ? "has" : "have"} unsaved changes here — nothing was changed. Save a version, then pull again.`
       : `GitHub and this project changed the same lines in ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")} — nothing was changed. Edit one side so they agree, then pull again.`, true) : ""}
+    ${g.git ? `<div class="ver-sub">${ghAuto(g.autosave)}</div>` : ""}
+    <div class="gh-row"><span>People you invite can open it on github.com.</span><button class="btn btn-ghost" data-gh="people">People…</button></div>
     ${vers ? `<div class="ver-label">Saved versions</div><ul class="gh-vers">${vers}</ul>` : ""}
     ${g.origin ? `<div class="gh-row gh-origin"><span class="ver-sub">Imported from ${esc(g.origin)}</span><button class="btn btn-ghost" data-gh="latest">Get latest…</button></div>` : ""}`;
-  const acts = { check: () => ghAct("check", () => ghLoad(true)), save: ghSave, push: () => ghAct("push", ghPush), pull: () => ghAct("pull", ghPull), latest: originLatest };
+  const acts = { check: () => ghAct("check", () => ghLoad(true)), save: ghSave, push: () => ghAct("push", ghPush), pull: () => ghAct("pull", ghPull), latest: originLatest, people: () => ghPeople() };
   $("verBody").querySelectorAll("[data-gh]").forEach((b) => b.addEventListener("click", acts[b.dataset.gh]));
   vFoot([["Close", "", vClose]]);
 }
@@ -535,6 +538,57 @@ async function ghSave() {
   vFoot([["Cancel", "", ghRender], ["Save only", "", () => submit(false)], ["Save & push", "btn-primary", () => submit(true)]]);
   setTimeout(() => $("ghMsg").focus(), 50);
 }
+// Auto-save (github.py autosave): a version is saved and pushed a few minutes after
+// editing stops; files the user keeps local are in the project's .gitignore.
+function ghAuto(a) {
+  if (!a) return "Changes are saved as a version and pushed automatically a few minutes after editing stops.";
+  if (a.error) return `Auto-save didn't go through ${ago(a.at)}: ${esc(a.error)}`;
+  return `Auto-saved ${ago(a.at)}. Changes are saved and pushed a few minutes after editing stops.`;
+}
+
+// People: GitHub users invited to the project's repository (the account server
+// invites them — /s/device/api/github/access). Dorna's team has it through the
+// organization; these are the customer's own people.
+let ghPeopleList = null;
+async function ghPeople(reload = true) {
+  $("verTitle").textContent = `GitHub access — ${verName}`;
+  if (reload || !ghPeopleList) {
+    vBusy("Asking GitHub who has it…");
+    try { ghPeopleList = (await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "access" }) })).people || []; }
+    catch (e) { $("verBody").innerHTML = vWarn(esc(String(e.message || e)), true); vFoot([["Back", "", () => (gh ? ghRender() : vClose())]]); return; }
+  }
+  const rows = ghPeopleList.map((p) => `<li class="gh-row"><span><b>${esc(p.user)}</b> <span class="ver-sub">${p.can_edit ? "can edit" : "can view"}${p.invited ? " · invited, not accepted yet" : ""}</span></span>
+      <button class="btn btn-ghost" data-rm="${esc(p.user)}">Remove</button></li>`).join("");
+  $("verBody").innerHTML = `
+    <div class="ver-sub">Add someone's GitHub username — GitHub emails them an invitation to this project's private repository. Dorna's team can always open it.</div>
+    <div class="gh-row"><input class="input" id="ghUser" placeholder="GitHub username" autocomplete="off" spellcheck="false">
+      <select class="input" id="ghPerm"><option value="0">Can view</option><option value="1">Can edit</option></select>
+      <button class="btn btn-primary" id="ghInvite">Invite</button></div>
+    ${rows ? `<div class="ver-label">People</div><ul class="gh-vers">${rows}</ul>` : `<div class="ver-sub">No one else has it yet.</div>`}`;
+  const invite = async () => {
+    const user = $("ghUser").value.trim();
+    if (!user) { $("ghUser").focus(); return; }
+    $("ghInvite").disabled = true; $("ghInvite").textContent = "Inviting…";
+    try {
+      ghPeopleList = (await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "grant", user, can_edit: $("ghPerm").value === "1" }) })).people || [];
+      toast(`Invited ${user} — GitHub emails them`, "ok");
+      ghPeople(false);
+    } catch (e) { toast(String(e.message || e), "bad"); $("ghInvite").disabled = false; $("ghInvite").textContent = "Invite"; }
+  };
+  $("ghInvite").addEventListener("click", invite);
+  $("ghUser").addEventListener("keydown", (e) => { if (e.key === "Enter") invite(); });
+  $("verBody").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true; b.textContent = "Removing…";
+    try {
+      ghPeopleList = (await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "revoke", user: b.dataset.rm }) })).people || [];
+      toast(`Removed ${b.dataset.rm}`, "ok");
+      ghPeople(false);
+    } catch (e) { toast(String(e.message || e), "bad"); b.disabled = false; b.textContent = "Remove"; }
+  }));
+  vFoot([["Back", "", () => (gh ? ghRender() : ghLoad(false))]]);
+  setTimeout(() => $("ghUser")?.focus(), 50);
+}
+
 function ghLoggedOut() {
   $("verTitle").textContent = `GitHub — ${verName}`;
   $("verBody").innerHTML = `<div class="ver-sub">Log in to use GitHub. Each project gets a private repository in your Dorna account — save versions, push them, and pull the changes made on the website or another robot.</div>`;
@@ -585,11 +639,13 @@ async function vRun(v) {
   vFoot([["Back", "btn-primary", () => ghLoad(true)]]);
 }
 
-function openVersion(name) {
-  verName = name; gh = null; ghConflicts = null;
+function openVersion(name, people = false) {
+  verName = name; gh = null; ghConflicts = null; ghPeopleList = null;
   $("verTitle").textContent = `GitHub — ${name}`;
   showModal("verModal");
-  if (loggedIn) ghLoad(true); else ghLoggedOut();
+  if (!loggedIn) ghLoggedOut();
+  else if (people) ghPeople();
+  else ghLoad(true);
 }
 
 // ---- live status ----

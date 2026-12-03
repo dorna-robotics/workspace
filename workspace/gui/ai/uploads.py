@@ -35,7 +35,7 @@ from pathlib import Path
 
 from gui.data_home import data_path
 
-MAX_BYTES = 50 * 1024 * 1024                    # one upload
+MAX_BYTES = 100 * 1024 * 1024                   # one upload
 MAX_PER_SESSION = 200
 IMAGE_MAX_SIDE = 1568                           # the model's useful resolution
 IMAGE_MAX_BYTES = 3_700_000                     # under the API's 5 MB base64 cap
