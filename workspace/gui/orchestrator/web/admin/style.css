@@ -1555,12 +1555,17 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 
 
 /* ── A project's GitHub (github.js): versions, auto-save, people ───────── */
-.gh-body { display: flex; flex-direction: column; gap: var(--space-4); }
-.gh-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); font-size: var(--text-md); overflow-wrap: anywhere; }
-.gh-row .btn { min-height: 44px; flex-shrink: 0; }
-.gh-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.gh-vers li { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-md); }
-.gh-vers li.gh-row { flex-direction: row; }
-.gh-msg { width: 100%; min-height: 160px; resize: vertical; font-family: var(--mono); font-size: var(--text-sm); }
-#ghUser { flex: 1; min-width: 0; min-height: 44px; }
-#ghPerm { min-height: 44px; flex-shrink: 0; }
+.gh-body { overflow-x: hidden; }
+.gh-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--text-md); min-width: 0; }
+.gh-row > span { min-width: 0; overflow-wrap: anywhere; }
+.gh-row .btn { flex-shrink: 0; }
+.gh-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gh-vers li { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-md); min-width: 0; overflow-wrap: anywhere; }
+.gh-msg { min-height: 160px; resize: vertical; font-family: var(--mono); font-size: var(--text-sm); }
+.gh-invite { display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; gap: 10px; align-items: end; }
+.gh-invite .btn { height: 38px; }
+.gh-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.gh-person { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0;
+  border-top: 1px solid var(--border2); min-width: 0; overflow-wrap: anywhere; }
+.gh-person:first-child { border-top: 0; }
+@media (max-width: 520px) { .gh-invite { grid-template-columns: minmax(0, 1fr) 120px; } .gh-invite .btn { grid-column: 1 / -1; } }

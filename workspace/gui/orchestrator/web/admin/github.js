@@ -168,14 +168,20 @@ async function showPeople(reload) {
     try { people = (await post({ cmd: "access" })).people || []; }
     catch (e) { failed(e, () => showPeople(true)); return; }
   }
-  const rows = people.map((p) => `<li class="gh-row"><span><b>${esc(p.user)}</b> <span class="ver-sub">${p.can_edit ? "can edit" : "can view"}${p.invited ? " · invited, not accepted yet" : ""}</span></span>
-      <button class="btn btn-ghost" data-rm="${esc(p.user)}">Remove</button></li>`).join("");
+  const rows = people.map((p) => `<li class="gh-person"><div><b>${esc(p.user)}</b>
+        <div class="ver-sub">${p.can_edit ? "Can edit" : "Can view"}${p.invited ? " · invited, hasn't accepted yet" : ""}</div></div>
+      <button class="btn btn-sm btn-ghost" data-rm="${esc(p.user)}">Remove</button></li>`).join("");
   body.innerHTML = `
-    <div class="ver-sub">Add someone's GitHub username — GitHub emails them an invitation to this project's private repository. Dorna's team can always open it.</div>
-    <div class="gh-row"><input class="input" id="ghUser" placeholder="GitHub username" autocomplete="off" spellcheck="false">
-      <select class="input" id="ghPerm"><option value="0">Can view</option><option value="1">Can edit</option></select>
-      <button class="btn btn-primary" id="ghInvite">Invite</button></div>
-    ${rows ? `<div class="ver-label">People</div><ul class="gh-vers">${rows}</ul>` : `<div class="ver-sub">No one else has it yet.</div>`}`;
+    <div class="ver-sub">Invite someone by their GitHub username. GitHub emails them an invitation to this project's private repository; Dorna's team can always open it.</div>
+    <form class="gh-invite" autocomplete="off">
+      <div class="field"><label for="ghUser">GitHub username</label>
+        <input class="input" id="ghUser" placeholder="e.g. octocat" spellcheck="false" autocapitalize="off"></div>
+      <div class="field"><label for="ghPerm">Access</label>
+        <select class="input" id="ghPerm"><option value="0">Can view</option><option value="1">Can edit</option></select></div>
+      <button class="btn btn-primary" id="ghInvite" type="submit">Invite</button>
+    </form>
+    <div class="ver-label">People with access</div>
+    ${rows ? `<ul class="gh-people">${rows}</ul>` : `<div class="ver-sub">No one outside Dorna's team yet.</div>`}`;
   const user = body.querySelector("#ghUser"), inv = body.querySelector("#ghInvite");
   const invite = async () => {
     const u = user.value.trim();
@@ -187,8 +193,7 @@ async function showPeople(reload) {
       showPeople(false);
     } catch (e) { toast(String(e.message || e), "bad"); inv.disabled = false; inv.textContent = "Invite"; }
   };
-  inv.addEventListener("click", invite);
-  user.addEventListener("keydown", (e) => { if (e.key === "Enter") invite(); });
+  body.querySelector(".gh-invite").addEventListener("submit", (e) => { e.preventDefault(); invite(); });
   body.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true; b.textContent = "Removing…";
     try {

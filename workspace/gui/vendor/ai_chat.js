@@ -557,9 +557,16 @@
   window.addEventListener("ai-turn", () => {
     const n = pendingNav; pendingNav = null;
     if (!n) return;
+    // the tab the page opens on (it remembers its tab in localStorage), and a
+    // page's saved state to drop (the Scene Builder's, when another project loads)
+    try {
+      if (n.clear) for (const k of Object.keys(localStorage)) if (k.startsWith(n.clear)) localStorage.removeItem(k);
+      for (const [k, v] of Object.entries(n.store || {})) localStorage.setItem(k, v);
+    } catch (_) {}
     const here = location.pathname + location.search + location.hash;
-    if (n.url === here) return;
+    if (n.url === here && !n.reload && !Object.keys(n.store || {}).length) return;
     ls.set(OPEN_KEY, "1");
+    if (n.url === here) { location.reload(); return; }
     const before = location.pathname + location.search;
     location.href = n.url;
     if (n.url.split("#")[0] === before) location.reload();   // only the #tab changed

@@ -71,9 +71,17 @@ HAS_HOME, HAS_DEV = _have("gui.home.handlers"), _have("gui.devmode.handlers")
 # Where a person does it themselves, on this Workspace's own screens
 _GITHUB_UI = ("the GitHub button on the project's card (" + ("the projects page" if HAS_HOME else "the Orchestrator")
               + ") opens its versions; People… in it invites or removes someone")
-_PAGES_DOC = ("projects: the list of all projects; operator: a project's operator screen, to run it; project: "
-              + ("the project in Developer mode on a tab (scene, workflow, hmi, calibration), to build or change it"
-                 if HAS_DEV else "the project's own page (its scene, files and logs), to build or change it"))
+# The tabs a page remembers in the browser (localStorage) and opens on
+OPERATOR_TABS = {"main": "project", "view": "3d", "devices": "devices", "parameters": "params", "version": "version"}
+BUILDER_TABS = ("scene", "recipes", "schedule", "replay")
+DEV_TABS = ("scene", "workflow", "hmi", "calibration")
+_PAGES_DOC = ("projects: the list of all projects; operator: a project's operator screen, to run it (tab: "
+              + ", ".join(OPERATOR_TABS) + "); project: "
+              + ("the project in Developer mode (tab: " + ", ".join(DEV_TABS) + "), to build or change it"
+                 if HAS_DEV else "the project's own page (its 3D view, files and logs)")
+              + "; scene_builder: the Scene Builder (tab: " + ", ".join(BUILDER_TABS) + "), with a project its scene "
+              "and recipes loaded in it — as New Scene with the project's folder does, so the user never types a path; "
+              "system: the System page (updates, the robot's logs)")
 
 TOOLS = [
     _tool("list_projects", "List the projects on this robot with their state (offline / idle / running …)."),
@@ -141,9 +149,12 @@ TOOLS = [
     _tool("open_page", "Take the user's screen to a page of Workspace, as if they clicked there — " + _PAGES_DOC
           + ". The page changes when your reply finishes; the chat stays open. Use it when the user asks to open, "
           "show or go to something, and after create_project.",
-          {"page": {"type": "string", "enum": ["projects", "operator", "project"]}, "project": _P,
-           **({"tab": {"type": "string", "enum": ["scene", "workflow", "hmi", "calibration"],
-                       "description": "page project: the Developer mode tab (default scene)"}} if HAS_DEV else {})},
+          {"page": {"type": "string", "enum": ["projects", "operator", "project", "scene_builder", "system"]},
+           "project": {"type": "string", "description": "The project's name (as list_projects gives it). operator / "
+                       "project: defaults to the one the user has open; scene_builder: the project to load there "
+                       "(leave out to open the Scene Builder as it is)."},
+           "tab": {"type": "string", "enum": sorted(set(OPERATOR_TABS) | set(BUILDER_TABS) | (set(DEV_TABS) if HAS_DEV else set())),
+                   "description": "the page's tab to open on (the page's own list above)"}},
           ["page"]),
     _tool("project_versions", "On screen: " + _GITHUB_UI + ". A project's version history on GitHub: its repository, unsaved changes, the last "
           "versions (who, when, what), whether GitHub has changes this robot doesn't, and the last auto-save. "
@@ -1254,22 +1265,55 @@ def t_create_project(session, a):
             "(added to this robot's projects; its GitHub repository follows in about a minute)"), []
 
 
+def _builder_project():
+    """The folder the Scene Builder has loaded ('' for none)."""
+    code, j = _local("GET", "/scene-builder/api/set_project", timeout=10)
+    return os.path.realpath(j["path"]) if code == 200 and isinstance(j, dict) and j.get("path") else ""
+
+
+def _tab(a, allowed):
+    tab = a.get("tab")
+    if tab and tab not in allowed:
+        raise ToolError(f"tab: this page's tabs are {', '.join(allowed)}")
+    return tab
+
+
 def t_open_page(session, a):
     page = a["page"]
+    nav = lambda url, label, **extra: (f"{label} opens when this reply finishes",
+                                        [{"type": "navigate", "url": url, "label": label, **extra}])
     if page == "projects":
-        url = "/" if HAS_HOME else "/orchestrator/"
-        return "the projects open when this reply finishes", [{"type": "navigate", "url": url, "label": "Projects"}]
+        return nav("/" if HAS_HOME else "/orchestrator/", "Projects")
+    if page == "system":
+        return nav("/orchestrator/system.html", "System")
+    if page == "scene_builder":
+        tab = _tab(a, BUILDER_TABS)
+        store = {"sb_tab": tab} if tab else {}
+        if not a.get("project"):
+            return nav("/scene-builder/index.html", "Scene Builder", store=store)
+        name = _name(session, a)
+        d = str(project_dir(name))
+        if _builder_project() != os.path.realpath(d):     # New Scene with the project's folder
+            _local("POST", "/scene-builder/api/reset", {}, timeout=20)
+            code, j = _local("POST", "/scene-builder/api/set_project", {"path": d}, timeout=60)
+            if code != 200 or not isinstance(j, dict) or not j.get("ok"):
+                raise ToolError(f"the Scene Builder refused {d}: {(j or {}).get('error') if isinstance(j, dict) else j}")
+            session.project = name
+            return nav("/scene-builder/index.html", f"{name} in the Scene Builder", store=store,
+                       clear="sb_persist::", reload=True)
+        session.project = name
+        return nav("/scene-builder/index.html", f"{name} in the Scene Builder", store=store)
     name = _name(session, a)
     q = urllib.parse.quote(name, safe="")
-    if page == "operator":
-        url, label = f"/orchestrator/workspace.html?name={q}&pendant=1", f"{name} — operator screen"
-    elif HAS_DEV:
-        tab = a.get("tab") or "scene"
-        url, label = f"/dev/?project={q}#{tab}", f"{name} — Developer, {tab}"
-    else:
-        url, label = f"/orchestrator/workspace.html?name={q}", f"{name} — project page"
     session.project = name
-    return f"{label} opens when this reply finishes", [{"type": "navigate", "url": url, "label": label}]
+    if page == "operator":
+        tab = _tab(a, tuple(OPERATOR_TABS))
+        return nav(f"/orchestrator/workspace.html?name={q}&pendant=1", f"{name} — operator screen"
+                   + (f", {tab}" if tab else ""), store={"pendant_tab": OPERATOR_TABS[tab]} if tab else {})
+    if HAS_DEV:
+        tab = _tab(a, DEV_TABS) or "scene"
+        return nav(f"/dev/?project={q}#{tab}", f"{name} — Developer, {tab}")
+    return nav(f"/orchestrator/workspace.html?name={q}", f"{name} — project page")
 
 
 def t_project_versions(session, a):
@@ -1412,8 +1456,10 @@ LABELS = {
     "save_project_version": lambda a: "Saving a version to GitHub",
     "pull_project": lambda a: "Pulling changes from GitHub",
     "github_access": lambda a: {"add": f"Inviting {a.get('user')} on GitHub", "remove": f"Removing {a.get('user')} on GitHub"}.get(a.get("cmd"), "Who has it on GitHub"),
-    "open_page": lambda a: "Opening " + ("the projects" if a.get("page") == "projects" else
-                                         f"{a.get('project') or 'the project'}" + (" (run)" if a.get("page") == "operator" else "")),
+    "open_page": lambda a: "Opening " + {"projects": "the projects", "system": "the System page",
+                                         "scene_builder": f"the Scene Builder{' with ' + a['project'] if a.get('project') else ''}",
+                                         "operator": f"{a.get('project') or 'the project'} (run)"}.get(
+                                             a.get("page"), a.get("project") or "the project"),
     "keep_local": lambda a: "Keeping " + ", ".join(a.get("patterns") or []) + " on this robot only",
     "read_docs": lambda a: f"Reading {a.get('path', '')}",
     "search_docs": lambda a: f"Searching for “{a.get('pattern', '')}”",
@@ -1454,6 +1500,14 @@ def approval(session, name, args):
         if args["cmd"] == "start" and args.get("kwargs"):
             what += f", with {json.dumps(args['kwargs'], default=str)[:300]}"
         return f"{what} — {proj}."
+    if name == "open_page" and args.get("page") == "scene_builder" and args.get("project"):
+        try:
+            have, want = _builder_project(), os.path.realpath(str(project_dir(_name(session, args))))
+        except ToolError:
+            return None                     # the call fails on its own, unasked
+        if have and have != want:
+            return (f"Open {args['project']} in the Scene Builder — the scene open there now "
+                    f"({os.path.basename(have)}) is cleared, as New Scene does; anything not saved to its files is lost.")
     if name == "github_access" and args.get("cmd") in ("add", "remove"):
         if args["cmd"] == "add":
             return (f"Invite the GitHub user {args.get('user')} to {proj}'s private repository "
