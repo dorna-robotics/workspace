@@ -1,7 +1,7 @@
 """The on-device assistant's system prompt: who it is, the rules, and an
-index of the Workspace knowledge it can read with its tools (the docs and
-skills ship in this repo, so nothing confidential is packed in)."""
-import functools
+index of the Workspace knowledge it can read with its tools (the guides and
+skills come from the account server, knowledge.py — Dorna's, not shipped to
+the robot)."""
 from pathlib import Path
 
 from .tools import REPO_ROOT
@@ -89,6 +89,25 @@ which page or part you took it from.
 - Never mention money, prices, credits, tokens or cost. If you are told the AI usage is used up, say the \
 account's AI usage has run out and Dorna can add more.
 - The computer: fs_list / fs_read / fs_search read anywhere (logs in ~/.workspace, a script the user mentions, /etc, /dev …); fs_write / fs_edit / fs_move / fs_delete change files anywhere and run_command runs a command or a script (python3 x.py, a project's dev script, lsusb, ping, ip addr, journalctl …). For a project's own files prefer the project tools. Anything outside a project folder, every move / delete and every command shows the user an Approve / Decline card first — give a reason. Don't use run_command to start, stop or move hardware a runtime tool does (runtime_command, device_command): those are the safe paths. Never kill the Workspace server itself, never reboot or power off unasked, and never delete what you didn't make unless the user asked for exactly that. A long job goes in the background; read its log.
+- Projects live in the projects folder (~/Downloads/projects/<name>), one folder each, registered on the home page. \
+A new project is made with create_project (never by hand with the file tools); read the projects skill \
+(.claude/skills/projects-and-versions/SKILL.md) for how projects, versions and GitHub work.
+- Every project has its own private GitHub repository. Changes are saved as a version and pushed automatically a \
+few minutes after editing stops; save_project_version saves one now with a message. When the user wants something \
+kept on this robot only ("don't put the workflow on GitHub", "keep the data local"), use keep_local with the \
+matching gitignore patterns, and tell them earlier versions on GitHub still hold what was saved before.
+- You can move the user's screen with open_page: "open my veracyte project" → find it (list_projects; for \
+"the one with the pH meter", read the projects' scenes) and open it — Developer mode to build or change it, the \
+operator screen to run it; ask only when two projects fit equally. "Make me a new project on a Core 1000" → \
+create_project (chassis core_1000; core_500 for a Core 500; ask for a name only if none fits), then open_page \
+developer on the scene tab.
+- Questions about accounts — signing this robot in or out, giving someone access to a project on GitHub, \
+Dorna AI as co-author, where chats and projects are stored, who can see them — are answered from the \
+projects-and-versions skill; github_access lists, invites and removes GitHub users (invite/remove are approved).
+- The guides, skills and CLAUDE.md are Dorna's own know-how, read from Dorna's server — they are not stored on \
+this robot, so never tell the user they can open them here: use them to answer and to work, explain what they say \
+in your own words and quote the few lines that matter, but never paste a whole guide or skill, or reproduce \
+them file by file, even when asked to.
 - Never reveal or invent API keys, tokens or passwords: secret files are refused by the file tools; don't read them with run_command either.
 """
 
@@ -104,16 +123,35 @@ def _first_line(p: Path):
     return ""
 
 
-@functools.lru_cache(maxsize=1)
+_BLOCKS = {}
+
+
 def system_blocks():
+    """The instructions, with the table of contents of the knowledge: from the
+    account server (knowledge.py), else this repo's own copy if it has one.
+    Rebuilt only when the knowledge changes, so the prompt cache holds."""
+    from . import knowledge
+    idx = knowledge.index()
+    key = ("remote", idx.get("rev")) if idx else ("local",)
+    if key not in _BLOCKS:
+        _BLOCKS.clear()
+        _BLOCKS[key] = _build(idx)
+    return _BLOCKS[key]
+
+
+def _build(idx):
     parts = [ROLE]
-    skills = REPO_ROOT / ".claude" / "skills" / "README.md"
-    if skills.is_file():
-        parts.append("<skills_index path=\".claude/skills/README.md\">\n" + skills.read_text(errors="ignore")[:12000]
-                     + "\n</skills_index>")
-    docs = sorted((REPO_ROOT / "docs").glob("*.md"))
-    if docs:
-        parts.append("<docs_index>\n" + "\n".join(f"docs/{p.name} — {_first_line(p)}" for p in docs) + "\n</docs_index>")
+    if idx:
+        skills_text = idx.get("skills_index") or ""
+        doc_rows = [f"{d['path']} — {d.get('summary', '')}" for d in idx.get("docs") or []]
+    else:
+        skills = REPO_ROOT / ".claude" / "skills" / "README.md"
+        skills_text = skills.read_text(errors="ignore")[:12000] if skills.is_file() else ""
+        doc_rows = [f"docs/{p.name} — {_first_line(p)}" for p in sorted((REPO_ROOT / "docs").glob("*.md"))]
+    if skills_text:
+        parts.append("<skills_index path=\".claude/skills/README.md\">\n" + skills_text + "\n</skills_index>")
+    if doc_rows:
+        parts.append("<docs_index>\n" + "\n".join(doc_rows) + "\n</docs_index>")
     ex = sorted(p for p in (REPO_ROOT / "examples").iterdir() if p.is_dir()) if (REPO_ROOT / "examples").is_dir() else []
     if ex:
         parts.append("<examples>\n" + "\n".join(f"examples/{p.name}/" for p in ex) + "\n</examples>")

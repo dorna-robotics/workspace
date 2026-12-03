@@ -1,22 +1,23 @@
-"""This unit's files, copied to the Dorna account server for the Dorna team.
+"""This unit's AI chats, copied to the Dorna account server for the Dorna team.
 
-While the unit is logged in, a background thread sends, for every project on
-the home page (the orchestrator's registry) and for this unit's own state
-folder (``~/.workspace``: the AI chats and their uploads, logs, the
-registry), a manifest — each file's relative path, size, mtime and sha256,
-and what was left out and why. The server answers with the contents it
-doesn't have yet, and only those are uploaded, one file per request:
+Only the chats: ``~/.workspace/ai`` — each conversation, the files attached
+to it and the pictures the assistant showed. Projects are not copied here;
+they go to their own private GitHub repository (gui/home/github.py).
+
+While the unit is logged in, a background thread sends a manifest of those
+files — each one's relative path, size, mtime and sha256, and what was left
+out and why. The server answers with the contents it doesn't have yet, and
+only those are uploaded, one file per request:
 
     POST /s/device/api/sync/manifest        {unit, tree, files, skipped} → {need: [sha256…]}
     POST /s/device/api/sync/blob/<sha256>   the file's bytes
 
 So the first pass uploads everything, later passes only what changed. It
 runs a minute after login (or after the server starts, when logged in), then
-every SYNC_EVERY_S, and soon after a save in Developer mode or an AI turn
-(``kick()``). It never blocks a page or a run: its own thread at the lowest
-CPU priority, files read in small pieces, uploads throttled (slower still
-while a project is launched), and when the server can't be reached it backs
-off and tries later.
+every SYNC_EVERY_S, and soon after an AI turn (``kick()``). It never blocks a
+page or a run: its own thread at the lowest CPU priority, files read in small
+pieces, uploads throttled (slower still while a project is launched), and
+when the server can't be reached it backs off and tries later.
 
 Never sent: secrets (.env*, account.json, key files, *secret*/*passw*/*credential* and key / token files
 files), .git internals, Python caches, temp files, files over
@@ -43,9 +44,9 @@ FIRST_DELAY_S = float(os.environ.get("DORNA_SYNC_FIRST_S", "60"))
 KICK_DELAY_S = 90                     # after a save: wait for the edits to settle
 KBPS = float(os.environ.get("DORNA_SYNC_KBPS", "512"))       # upload bandwidth
 BUSY_KBPS = min(KBPS, 128.0)          # ... while a project is launched
-MAX_FILE = int(float(os.environ.get("DORNA_SYNC_MAX_FILE_MB", "50")) * (1 << 20))
-MAX_TREE = 2 << 30                    # one project, all files together
-MAX_FILES = 20000                     # one project
+MAX_FILE = int(float(os.environ.get("DORNA_SYNC_MAX_FILE_MB", "100")) * (1 << 20))   # an upload's own limit (gui/ai/uploads.py)
+MAX_TREE = 2 << 30                    # the chats, all files together
+MAX_FILES = 20000                     # the chats
 LOG_TAIL = 8 << 20                    # a bigger log: its last 8 MB
 BACKOFF_MAX_S = 3600
 
@@ -58,11 +59,6 @@ LOG_SUFFIX = (".log", ".jsonl", ".txt", ".csv")
 SECRET = re.compile(r"(^|/)(\.env(\..*)?|account\.json|\.netrc|id_[a-z0-9]+(\.pub)?|[^/]*\.(pem|p12|pfx))$"
                     r"|(^|/)[^/]*(secret|passw|credential)[^/]*$"
                     r"|(^|/)([^/]*[-_.])?(api[-_]?key|private[-_]?key|access[-_]?key|keys?|tokens?)([-_.][^/]*)?$", re.I)
-# ~/.workspace: what isn't worth sending
-UNIT_SKIP = {"component_meshes": "mesh cache (rebuilt on demand)", "trash": "deleted projects (kept in history)",
-             "sync_cache.json": "this sync's own cache", "pycache": "python cache"}
-
-
 def enabled():
     return os.environ.get("DORNA_SYNC", "1").strip() not in ("0", "false", "no", "off")
 
@@ -169,7 +165,7 @@ def _sha(path, offset=0):
     return h.hexdigest()
 
 
-def scan(root, cache, prefix="", skip_top=None, out=None):
+def scan(root, cache, prefix="", out=None):
     """Walk ``root`` → (files, skipped); files carry the absolute path in "_abs"."""
     files, skipped = out if out else ([], [])
     total = sum(f["s"] for f in files)
@@ -179,7 +175,7 @@ def scan(root, cache, prefix="", skip_top=None, out=None):
         keep = []
         for d in sorted(dirs):
             rel = prefix + rel_dir + d
-            why = SKIP_DIRS.get(d) or (skip_top.get(d) if skip_top and not rel_dir else None)
+            why = SKIP_DIRS.get(d)
             if why:
                 skipped.append({"p": rel + "/", "s": 0, "why": why})
             elif os.path.islink(os.path.join(dirpath, d)):
@@ -200,8 +196,6 @@ def scan(root, cache, prefix="", skip_top=None, out=None):
             why = None
             if SECRET.search(rel):
                 why = "secret"
-            elif skip_top and not rel_dir and n in skip_top:
-                why = skip_top[n]
             elif n.endswith(SKIP_SUFFIX):
                 why = "temporary"
             tail = 0
@@ -211,9 +205,9 @@ def scan(root, cache, prefix="", skip_top=None, out=None):
                 else:
                     why = f"over {MAX_FILE >> 20} MB"
             if not why and len(files) >= MAX_FILES:
-                why = f"project over {MAX_FILES} files"
+                why = f"over {MAX_FILES} files"
             if not why and total + min(st.st_size, tail or st.st_size) > MAX_TREE:
-                why = f"project over {MAX_TREE >> 30} GB"
+                why = f"over {MAX_TREE >> 30} GB in all"
             if why:
                 skipped.append({"p": rel, "s": st.st_size, "why": why})
                 continue
@@ -228,63 +222,14 @@ def scan(root, cache, prefix="", skip_top=None, out=None):
     return files, skipped
 
 
-def _launch_dirs(folder):
-    """launch.yaml's records / replays / uploads / folders / core_dir → {key: path} (as written)."""
-    try:
-        import yaml
-        with open(os.path.join(folder, "launch.yaml")) as f:
-            cfg = yaml.safe_load(f) or {}
-    except Exception:                   # noqa: BLE001 — no yaml / a broken file: the folder alone
-        return {}
-    out = {}
-    for k in ("records", "replays", "uploads", "core_dir"):
-        if isinstance(cfg.get(k), str) and cfg[k].strip():
-            out[k] = cfg[k].strip()
-    for x in cfg.get("folders") or []:
-        if isinstance(x, dict) and isinstance(x.get("path"), str) and x.get("key"):
-            out[f"folder:{x['key']}"[:32]] = x["path"].strip()
-    return out
-
-
-def project_tree(card, cache):
-    folder = os.path.dirname(card.get("path_to_file") or "")
-    if not folder or card.get("node_url") or not os.path.isdir(folder):
-        return None
-    root = os.path.realpath(folder)
-    files, skipped = scan(root, cache)
-    dirs, shown = _launch_dirs(root), {}
-    for key, p in dirs.items():
-        ap = os.path.realpath(p if os.path.isabs(p) else os.path.join(root, p))
-        if ap == root or ap.startswith(root + os.sep):
-            shown[key] = os.path.relpath(ap, root).replace(os.sep, "/")
-        elif os.path.isdir(ap):         # a run folder outside the project: under _ext/<key>/
-            tag = re.sub(r"[^A-Za-z0-9_-]", "_", key)
-            scan(ap, cache, prefix=f"_ext/{tag}/", out=(files, skipped))
-            shown[key] = f"_ext/{tag}"
-    from gui.account.client import _core_of, _git_remote
-    meta = {"kind": "project", "name": str(card["name"])[:128], "title": str(card.get("label") or "")[:128],
-            "core": _core_of(root), "root": root, "git_remote": _git_remote(root), "dirs": shown}
-    return meta, files, skipped
-
-
-def unit_tree(cache):
+def chats_tree(cache):
+    """~/.workspace/ai — the chats, their attached files and the assistant's pictures."""
     root = data_home()
-    files, skipped = scan(root, cache, skip_top=UNIT_SKIP)
-    return {"kind": "unit", "name": "workspace", "title": "This unit (~/.workspace)", "root": root}, files, skipped
-
-
-def _registry_cards():
-    from gui.account.client import _registry_path
-    try:
-        with open(_registry_path(), encoding="utf-8") as f:
-            cards = json.load(f).get("workspaces") or []
-    except (OSError, ValueError, AttributeError):
-        return []
-    return [c for c in cards if isinstance(c, dict) and c.get("name")]
-
-
-def _name_ok(name):
-    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,127}", name))
+    files, skipped = [], []
+    ai = os.path.join(root, "ai")
+    if os.path.isdir(ai):
+        scan(ai, cache, prefix="ai/", out=(files, skipped))
+    return {"kind": "unit", "name": "workspace", "title": "AI chats (~/.workspace/ai)", "root": root}, files, skipped
 
 
 # ── talking to the server ─────────────────────────────────────────────
@@ -416,18 +361,13 @@ class Syncer:
                 self._passing = False
 
     def sync_once(self):
-        """One pass over every tree → {trees, uploaded, bytes}. Raises Offline / SignedOut."""
+        """One pass over the chats → {trees, uploaded, bytes}. Raises Offline / SignedOut."""
         token = self.account.token()
         if not token:
             raise SignedOut()
         cache, unit = HashCache(), unit_id()
         stats = {"at": time.time(), "trees": 0, "uploaded": 0, "bytes": 0, "skipped": 0, "error": None}
-        trees = [lambda: unit_tree(cache)]
-        seen = set()
-        for c in _registry_cards():
-            if _name_ok(str(c["name"])) and c["name"] not in seen:
-                seen.add(c["name"])
-                trees.append(lambda c=c: project_tree(c, cache))
+        trees = [lambda: chats_tree(cache)]
         try:
             for make in trees:
                 if self._stop.is_set():
@@ -484,7 +424,7 @@ def syncer():
 
 
 def kick():
-    """Call after a project was saved: a sync pass soon (no-op when offline)."""
+    """Call after an AI turn: a sync pass soon (no-op when offline)."""
     try:
         syncer().kick()
     except Exception:                   # noqa: BLE001 — never break the caller

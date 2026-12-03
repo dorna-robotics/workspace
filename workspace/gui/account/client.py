@@ -12,8 +12,9 @@ server, ``DORNA_ACCOUNT_SERVER``) turns on the AI chat and Developer mode.
     report_projects() → POST /s/device/api/projects (after login, then at most
                      every ~5 min on a status refresh, in its own thread; silent)
 
-The projects' files and this unit's state folder are copied to the server
-for the Dorna team by sync.py (its own thread, started here).
+The AI chats (~/.workspace/ai) are copied to the server for the Dorna
+team by sync.py (its own thread, started here); the projects go to their
+own GitHub repositories (gui/home/github.py), not to the server.
 
 The token lives in ``~/.workspace/account.json`` (mode 600) and is never
 handed to a page: only this module and the AI client read it. Everything
@@ -275,6 +276,7 @@ class Account:
         usage = j.get("usage") or {}
         st = {**base, "logged_in": True, "reachable": True, "email": j.get("email") or d.get("email"),
               "account": j.get("account") or d.get("account"), "is_admin": bool(j.get("is_admin")),
+              "ai_coauthor": j.get("ai_coauthor") or None,
               "usage": {"unlimited": bool(usage.get("unlimited")),
                         "percent": max(0.0, min(100.0, float(usage.get("percent") or 0)))}}
         if st["is_admin"]:              # admins (Dorna staff) may see the credits; customers never do
