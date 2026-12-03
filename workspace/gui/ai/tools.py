@@ -31,7 +31,8 @@ GUI_DIR = Path(__file__).resolve().parent.parent
 WS_ROOT = GUI_DIR.parent                       # workspace/
 REPO_ROOT = WS_ROOT.parent                     # the repo: docs/, .claude/, examples/
 
-# The Workspace's knowledge a customer may read (it ships in the repo).
+# What read_docs / search_docs reach. docs/, .claude/skills/ and CLAUDE.md come from the account
+# server (knowledge.py); the repo's own copy is read only while a Workspace still ships one.
 DOC_ROOTS = ("docs", ".claude/skills", "examples", "scenes", "workspace", "README.md", "CLAUDE.md")
 DOC_HIDDEN = ("docs/internal",)
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".ipynb_checkpoints", "log", "rec", ".sessions"}
@@ -249,14 +250,19 @@ def _read_text(path, offset=None, limit=None):
     if path.stat().st_size > MAX_FILE_BYTES and not limit:
         raise ToolError(f"{path.name} is large ({path.stat().st_size} bytes): read it in parts with offset/limit")
     try:
-        lines = path.read_text(errors="replace").splitlines()
+        text = path.read_text(errors="replace")
     except OSError as e:
         raise ToolError(str(e))
+    return _slice(path.name, text, offset, limit)
+
+
+def _slice(name, text, offset=None, limit=None):
+    lines = text.splitlines()
     start = max(1, int(offset or 1))
     end = len(lines) if not limit else min(len(lines), start - 1 + int(limit))
     body = "\n".join(f"{i:>5}  {lines[i - 1]}" for i in range(start, end + 1))
     more = f"\n… lines {end + 1}–{len(lines)} not shown" if end < len(lines) else ""
-    return f"{path.name} ({len(lines)} lines)\n{body}{more}"
+    return f"{name} ({len(lines)} lines)\n{body}{more}"
 
 
 def _tree(base, rel="", limit=400):
@@ -739,8 +745,31 @@ def t_read_hmi_spec(session, a):
     return "\n".join(out), []
 
 
+def _remote(fn, rel):
+    """A served path (knowledge.py) from the account server: its answer, or
+    None when the server has no knowledge to give and this repo still has
+    its own copy (then read locally)."""
+    from . import knowledge
+    try:
+        return fn()
+    except knowledge.Missing as e:
+        raise ToolError(str(e))
+    except knowledge.Unavailable as e:
+        if rel and (REPO_ROOT / rel).exists() or not rel and (REPO_ROOT / "docs").is_dir():
+            return None
+        raise ToolError(f"the Workspace guides aren't available right now: {e}")
+
+
 def t_read_docs(session, a):
-    target = _doc_path(a["path"])
+    from . import knowledge
+    rel = str(a["path"] or "").strip().lstrip("/")
+    if knowledge.serves(rel):
+        r = _remote(lambda: knowledge.read(rel), rel)
+        if r is not None:
+            if "dir" in r:
+                return "\n".join(r["dir"]) or "(empty)", []
+            return _slice(Path(r["path"]).name, r.get("text") or "", a.get("offset"), a.get("limit")), []
+    target = _doc_path(rel)
     if target.is_dir():
         out = []
         for p in sorted(target.iterdir()):
@@ -755,25 +784,38 @@ def t_read_docs(session, a):
 
 
 def t_search_docs(session, a):
+    from . import knowledge
     try:
         rx = re.compile(a["pattern"], re.I)
     except re.error as e:
         raise ToolError(f"bad pattern: {e}")
-    roots = [_doc_path(a["path"])] if a.get("path") else [REPO_ROOT / r for r in DOC_ROOTS]
-    hits = []
+    rel = str(a.get("path") or "").strip().strip("/")
+    hits, local_roots = [], list(DOC_ROOTS)
+    if not rel or knowledge.serves(rel):          # the guides and skills: the account server's
+        r = _remote(lambda: knowledge.search(a["pattern"], rel or None), rel)
+        if r is not None:
+            hits = list(r.get("hits") or [])
+            if r.get("more"):
+                return "\n".join(hits) + "\n… more matches — narrow the pattern or the path", []
+            if rel:
+                return "\n".join(hits) or "no matches", []
+            local_roots = [d for d in DOC_ROOTS if not knowledge.serves(d)]
+    roots = [_doc_path(rel)] if rel else [REPO_ROOT / r for r in local_roots]
     for root in roots:
+        if not root.exists():
+            continue
         files = [root] if root.is_file() else (Path(dp) / f for dp, ds, fs in os.walk(root)
                                                if not any(s in Path(dp).parts for s in SKIP_DIRS) for f in fs)
         for f in files:
-            rel = str(f.relative_to(REPO_ROOT))
-            if any(rel.startswith(h) for h in DOC_HIDDEN) or f.suffix not in TEXT_SUFFIXES:
+            frel = str(f.relative_to(REPO_ROOT))
+            if any(frel.startswith(h) for h in DOC_HIDDEN) or f.suffix not in TEXT_SUFFIXES:
                 continue
             try:
                 if f.stat().st_size > MAX_FILE_BYTES:
                     continue
                 for i, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
                     if rx.search(line):
-                        hits.append(f"{rel}:{i}: {line.strip()[:200]}")
+                        hits.append(f"{frel}:{i}: {line.strip()[:200]}")
                         if len(hits) >= 80:
                             return "\n".join(hits) + "\n… more matches — narrow the pattern or the path", []
             except OSError:
