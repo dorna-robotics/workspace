@@ -406,10 +406,9 @@ def push(d: str, name: str) -> dict:
 # ── The first version: by itself, once ──────────────────────────────────
 def first_version(d: str, name: str, email: str = "") -> str:
     """A project GitHub has nothing for gets its first version there: saved (a
-    project with no history) and pushed. A repository the old website filled
-    and nobody pushed to since gets this robot's copy on top (_continue_website);
-    one holding anyone else's versions (another robot's, a person's) is left
-    for a person's Save. A project with versions of its own only has them pushed."""
+    project with no history) and pushed. A repository that already has versions is
+    joined (_continue_website): the old website's alone get this robot's copy on
+    top; anyone else's leave the differences for a person's Save or Pull. A project with versions of its own only has them pushed."""
     with _lock(d):
         own = _own(d)
         if own and _rev(d, REF):
@@ -444,20 +443,33 @@ AUTO_TITLES = ("First version", "This robot's copy")   # the only versions saved
 
 
 def _continue_website(d: str, name: str, email: str) -> str:
-    """A repository the old builder website filled, holding only the website's
-    own versions: this robot's copy goes on top as the next version and is
-    pushed (a fast-forward: GitHub's history kept, the project's files
-    untouched). Versions a person or another robot pushed there since are
-    never covered over by this robot's copy — those wait for a person's Save."""
+    """A repository that already has versions: the project joins its history,
+    as a project added from a GitHub link does — main is GitHub's main and the
+    index its files; the robot's own files are untouched. When the history is
+    only the old builder website's, the robot's copy goes on top as the next
+    version and is pushed (a fast-forward, history kept). When a person or
+    another robot pushed there, where the robot's files differ is left as
+    changes not saved, for a person's Save to GitHub or Pull."""
     with _lock(d):
         if _own(d):
             return "on GitHub"
-        _start(d, name)
-        top = _rev(d, "HEAD")
-        authors = set(_git(d, "log", "--format=%ae", top)[1].split()) if top else set()
-        if not top or authors - {WEBSITE_AUTHOR}:
-            shutil.rmtree(os.path.join(d, ".git"), ignore_errors=True)   # made just now, by _start
-            return "GitHub has versions people pushed — left for Save to GitHub"
+        _git(d, "init", "-q", "-b", "main")
+        try:
+            top = _fetch(d, _Auth(_repo(name)))
+        except GitError:
+            shutil.rmtree(os.path.join(d, ".git"), ignore_errors=True)   # made just now
+            raise
+        if not top:
+            shutil.rmtree(os.path.join(d, ".git"), ignore_errors=True)
+            return "GitHub's repository is empty now — next pass"
+        _git(d, "update-ref", "refs/heads/main", top)
+        _git(d, "read-tree", top)
+        with open(os.path.join(d, ".git", "info", "exclude"), "a") as f:
+            f.write(IGNORE)                      # run data, keys, bench.j2: never in a version, whatever its .gitignore says
+        authors = set(_git(d, "log", "--format=%ae", top)[1].split())
+        if authors - {WEBSITE_AUTHOR}:
+            n = len(_changes(d))
+            return ("linked to GitHub's versions" + (f"; {n} changed here, left for Save to GitHub or Pull" if n else ""))
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
