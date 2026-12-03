@@ -51,9 +51,10 @@ REF = "refs/remotes/dorna/main"
 NET_TIMEOUT_S = 120
 TOKEN_TIMEOUT_S = 30
 
-# what a run writes, a machine keeps, or the builder derives — never versioned
-# (the AI builder's own list, so a project keeps one rule on both sides)
-IGNORE = """# what a run writes, a machine keeps, or the builder derives (the AI builder's version history)
+# a new history's .gitignore: what a run writes, what belongs to one unit
+# (scene/bench.j2 — its addresses and offsets; core/ — its kinematics cache;
+# keys), and what the Workspace derives — never versioned
+IGNORE = """# what a run writes, what belongs to this unit only, what the Workspace derives
 __pycache__/
 *.pyc
 *.log

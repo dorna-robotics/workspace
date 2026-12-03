@@ -2,7 +2,7 @@
 
 Offline is the default. With no token this unit only runs existing
 projects; logging in (an OAuth-style device-code flow against the account
-server, ``DORNA_ACCOUNT_SERVER``) turns on the AI chat and Developer mode.
+server, ``DORNA_ACCOUNT_SERVER``) turns on the AI chat and the projects' GitHub versions.
 
     start_login()  → POST /s/device/start        {user_code, verify_url, ...}
     poll_login()   → POST /s/device/token        pending | ok | expired | denied
