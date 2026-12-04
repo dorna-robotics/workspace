@@ -99,8 +99,10 @@
   }
   function syncToggles() {
     const open = enabled && !root.hidden;
+    // one tile on screen: the top bar's opens the panel and steps aside while
+    // it is open — the same tile at the panel's top left closes it
     for (const b of toggles) {
-      b.hidden = !enabled;
+      b.hidden = !enabled || open;
       b.setAttribute("aria-pressed", String(open));
       b.title = open ? "Collapse Dorna Robotics AI (Esc)" : "Open Dorna Robotics AI";
     }
