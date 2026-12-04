@@ -68,13 +68,32 @@ html.ai-open .pendant-overlay { right: var(--aiw-on); }
   html.ai-open body { margin-right: 0; }
   html.ai-open .pendant-overlay { right: 0; }
   .ai-panel { width: 100vw; max-width: none; min-width: 0; border-left: 0; }
-  .ai-resize { display: none; }
 }
 .ai-panel[hidden] { display: none; }
 .ai-panel [hidden] { display: none !important; }
 .ai-panel textarea, .ai-panel button, .ai-panel input { font-family: inherit; }
-.ai-resize { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; }
-.ai-resize:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+/* the width grip (beside the panel, centred on its left edge): a 12 px strip
+   with a mouse, 44 px on touch; the pill shows on hover, always on touch,
+   blue with a line down the edge while dragging */
+.ai-grip { display: none; }
+html.ai-open .ai-grip {
+  display: block; position: fixed; top: 0; bottom: 0; z-index: 59996;
+  right: calc(var(--aiw-on) - 6px); width: 12px; cursor: col-resize; touch-action: none;
+}
+@media (pointer: coarse) { html.ai-open .ai-grip { right: calc(var(--aiw-on) - 22px); width: 44px; } }
+@media (max-width: 900px) { html.ai-open .ai-grip { display: none; } }   /* the panel covers the page: nothing to resize */
+.ai-grip::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 44px; transform: translate(-50%, -50%);
+  border-radius: 3px; background: var(--muted); border: 2px solid var(--surface); box-shadow: var(--shadow-sm);
+  opacity: 0; transition: opacity var(--motion-fast), height var(--motion-fast);
+}
+.ai-grip:hover::after, .ai-grip.drag::after { opacity: 1; }
+@media (hover: none) { .ai-grip::after { opacity: 1; } }
+.ai-grip.drag::after { background: var(--accent); height: 56px; }
+.ai-grip.drag::before {
+  content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; transform: translateX(-50%);
+  background: var(--accent); opacity: .5;
+}
 
 /* ── header: the tile (collapse), the chat's name, recent / new ──────── */
 .ai-head {

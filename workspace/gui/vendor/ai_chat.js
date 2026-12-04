@@ -48,7 +48,8 @@
   }
 
   const ls = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
-               set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} } };
+               set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+               del(k) { try { localStorage.removeItem(k); } catch (_) {} } };
   let sid = ls.get(SID_KEY);
   let busy = false, loaded = false, enabled = false;
   let atts = [], attKey = 0;      // the files for the next message: {key, file, state: up|ok|bad, pct, rec, error, preview, xhr}
@@ -113,7 +114,6 @@
   root.className = "ai-panel"; root.hidden = true;
   root.setAttribute("aria-label", "Dorna Robotics AI");
   root.innerHTML = `
-    <div class="ai-resize" title="Drag to resize"></div>
     <div class="ai-head">
       <button class="ai-tab" type="button" title="Collapse (Esc)" aria-label="Collapse Dorna Robotics AI">${TILE_ICON}</button>
       <button class="ai-title" type="button" title="Recent chats" aria-label="Recent chats"><span class="ai-title-t">New chat</span>
@@ -993,11 +993,45 @@
   }
   $(".ai-tab").onclick = () => setOpen(false);
   $(".ai-title").onclick = () => (hist.hidden ? openHist() : closeHist());
-  $(".ai-resize").addEventListener("pointerdown", (e) => {
+  // the width grip: a pill on the panel's left edge (always shown on touch,
+  // on hover with a mouse), a 44 px touch strip. It lives beside the panel,
+  // not in it, so the strip can reach over the page. It owns the gesture
+  // (touch-action: none + pointer capture), a cancelled gesture just ends,
+  // and a double tap puts the default width back.
+  const grip = document.createElement("div");
+  grip.className = "ai-grip"; grip.title = "Drag to resize · double-tap for the default width";
+  grip.setAttribute("aria-hidden", "true");
+  let lastTap = 0;
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("drag");
     const startX = e.clientX, startW = root.getBoundingClientRect().width;
-    const move = (ev) => { const nw = Math.max(300, Math.min(window.innerWidth - 560, startW - (ev.clientX - startX))); document.documentElement.style.setProperty("--aiw", nw + "px"); ls.set(W_KEY, String(Math.round(nw))); relayout(); };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    let moved = false;
+    const move = (ev) => {
+      if (Math.abs(ev.clientX - startX) > 4) moved = true;
+      if (!moved) return;
+      const nw = Math.max(300, Math.min(window.innerWidth - 560, startW - (ev.clientX - startX)));
+      document.documentElement.style.setProperty("--aiw", nw + "px");
+      ls.set(W_KEY, String(Math.round(nw)));
+      relayout();
+    };
+    const end = (ev) => {
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", end);
+      grip.removeEventListener("pointercancel", end);
+      grip.classList.remove("drag");
+      if (ev.type !== "pointerup" || moved) return;
+      const now = performance.now();
+      if (now - lastTap < 350) {                    // double tap: the default width
+        document.documentElement.style.removeProperty("--aiw");
+        ls.del(W_KEY); relayout(); lastTap = 0;
+      } else lastTap = now;
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
   });
 
   // ── attachments ──────────────────────────────────────────────────
@@ -1089,6 +1123,7 @@
   function mount() {
     addToggles();
     document.body.appendChild(root);
+    document.body.appendChild(grip);
     const hook = () => {
       if (window.dornaAccount) { window.dornaAccount.onChange(setEnabled); return; }
       setTimeout(hook, 100);
