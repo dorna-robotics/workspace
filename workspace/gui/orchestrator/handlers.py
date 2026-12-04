@@ -656,16 +656,6 @@ class SystemLogHandler(AuthedHandler):
             self.write({"error": str(e)})
 
 
-def _github_panel(d):
-    """gui.orchestrator.github when this project is linked through Dorna's
-    GitHub (no origin of its own) and this Workspace has it, else None."""
-    try:
-        from gui.orchestrator import github
-    except ImportError:
-        return None
-    return github if github.dorna_linked(d) else None
-
-
 class ProjectVersionHandler(AuthedHandler):
     """The admin page's Version panel (project_git.py).
 
@@ -694,22 +684,12 @@ class ProjectVersionHandler(AuthedHandler):
             ws = self._ws(name)
             fetch = self.get_argument("fetch", "1") != "0"
             loop = asyncio.get_running_loop()
-            d = _project_dir(ws)
-            gh = _github_panel(d)
-            if gh:
-                info = await loop.run_in_executor(None, gh.panel_version, d, name, fetch)
-            else:
-                info = await loop.run_in_executor(None, project_git.version, d, fetch)
+            info = await loop.run_in_executor(None, project_git.version, _project_dir(ws), fetch)
             stamp = time.strftime("%Y-%m-%d-%H%M")
-            if gh:
-                ok = info.get("remote_ref") and not info.get("detached")
-                info["plan"] = gh.DORNA_PLAN if ok else []
-                info["plan_error"] = "" if ok else "GitHub has no version of this project yet"
-            else:
-                try:
-                    info["plan"], info["plan_error"] = project_git.plan(info, stamp), ""
-                except project_git.GitError as e:
-                    info["plan"], info["plan_error"] = [], str(e)
+            try:
+                info["plan"], info["plan_error"] = project_git.plan(info, stamp), ""
+            except project_git.GitError as e:
+                info["plan"], info["plan_error"] = [], str(e)
             info["stamp"] = stamp
             info.update(await loop.run_in_executor(_status_pool, _run_state, self.orch, name))
             self.write(info)
@@ -725,16 +705,8 @@ class ProjectVersionHandler(AuthedHandler):
             ws = self._ws(name)
             data = json.loads(self.request.body.decode() or "{}")
             loop = asyncio.get_running_loop()
-            d = _project_dir(ws)
-            gh = _github_panel(d)
-            if gh:                                   # the safe pull, never a reset
-                from gui.account import account
-                await loop.run_in_executor(_status_pool, gh.pull_guard, self.orch, name)
-                email = (await loop.run_in_executor(None, account.status) or {}).get("email") or ""
-                out = await loop.run_in_executor(None, gh.panel_update, d, name, email)
-            else:
-                out = await loop.run_in_executor(None, project_git.update, d,
-                                                 list(data.get("confirmed") or []), str(data.get("stamp") or ""))
+            out = await loop.run_in_executor(None, project_git.update, _project_dir(ws),
+                                             list(data.get("confirmed") or []), str(data.get("stamp") or ""))
             out.update(await loop.run_in_executor(_status_pool, _run_state, self.orch, name))
             self.write(out)
         except Exception as e:

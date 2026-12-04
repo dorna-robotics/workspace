@@ -106,9 +106,6 @@ import socketio as _socketio
 from gui.account import routes as account_routes
 from gui.ai.handlers import routes as ai_routes
 
-# A project's GitHub: its private repository, versions and who has access (gui/orchestrator/github.py)
-from gui.orchestrator.github import github_routes
-
 # ---------------------------------------------------------------------------
 # Landing page
 # ---------------------------------------------------------------------------
@@ -363,8 +360,6 @@ def make_app(port=5000):
     routes = [
         # ---- Landing ----
         (r"/", LandingHandler),
-        # ---- A project's GitHub (gui/orchestrator/github.py; the orchestrator cards' GitHub button) ----
-        *github_routes(orch),
         (r"/unit.json", UnitHandler),
 
         # ---- Orchestrator API (must be before catch-all) ----

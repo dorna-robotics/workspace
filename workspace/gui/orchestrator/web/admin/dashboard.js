@@ -1,5 +1,4 @@
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isBooting, canStart, isStarted, isWaiting, fmtUptime, esc, wsViewerUrl, connectStatusWS, confirmDialog, deviceFaultGate, wireCommand, toast } from "./api.js";
-import { openGitHub, GIT_ICON } from "./github.js";
 import { renderKwargsForm, readKwargsForm, validateKwargsForm, loadKwargsFromFile, frozenValues, recordChip } from "./kwargs.js";
 
 let workspaces = [];
@@ -369,7 +368,6 @@ function render() {
         </a>
         <a class="btn btn-sm btn-ghost btn-icon desktop-link" title="Open the desktop view of ${esc(ws.name)}"
            href="${desktopUrl(ws.name)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></a>
-        ${ghButton(ws)}
         <button class="btn btn-sm btn-ghost btn-icon remove-btn" title="Remove"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="wc-meta">
@@ -449,9 +447,6 @@ function render() {
     }
     el.innerHTML = newHtml;
     _lastCardHtml.set(ws.name, newHtml);
-
-    // GitHub: the project's versions and who has access (github.js)
-    el.querySelector(".gh-btn")?.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openGitHub(ws.name); });
 
     // Kwargs (parameters) modal button
     const kwargsToggle = el.querySelector(".kwargs-toggle-btn");
@@ -678,34 +673,11 @@ document.getElementById("btnModalConfirm").addEventListener("click", async () =>
   const path    = document.getElementById("f_path").value.trim();
   const nodeUrl = document.getElementById("f_nodeUrl").value.trim();
 
-  const link    = document.getElementById("f_git").value.trim();
-  const keyBox  = document.getElementById("gitKeyBox");
-
-  if (!link && (!name || !path)) { toast("A GitHub link, or a name and path, is required.", "bad"); return; }
+  if (!name || !path) { toast("Name and path are required.", "bad"); return; }
 
   const confirmBtn = document.getElementById("btnModalConfirm");
   confirmBtn.disabled = true;
   try {
-    if (link) {
-      confirmBtn.textContent = "Downloading…";
-      const r = await apiFetch("/import_github", { method: "POST", body: JSON.stringify({ link, name, label }) });
-      if (r.need_key) {
-        document.getElementById("gitKeyRepo").textContent = r.repo;
-        document.getElementById("gitKeyLink").href = r.add_url;
-        document.getElementById("gitKeyText").value = r.key;
-        keyBox.hidden = false;
-        return;
-      }
-      keyBox.hidden = true;
-      modal.classList.remove("show");
-      ["f_git", "f_name", "f_label"].forEach(id => { document.getElementById(id).value = ""; });
-      toast(`Added ${r.added.map(a => a.name).join(", ")} from ${r.repo}`, "ok");
-      if (r.bench?.length) toast("This robot's own settings file was made (scene/bench.j2, simulation on) — put this robot's addresses in it", "warn");
-      await loadWorkspaces();
-      await poll();
-      return;
-    }
-    if (!path) { toast("Path is required.", "bad"); return; }
     const payload = { name, port, label, path_to_file: path };
     if (nodeUrl) payload.node_url = nodeUrl;
     await apiFetch("/add_workspace", { method: "POST", body: JSON.stringify(payload) });
@@ -719,37 +691,9 @@ document.getElementById("btnModalConfirm").addEventListener("click", async () =>
     await poll();
   } catch (err) {
     toast(String(err), "bad");
-  } finally { confirmBtn.disabled = false; confirmBtn.textContent = "Add workspace"; }
+  } finally { confirmBtn.disabled = false; }
 });
 
-document.getElementById("f_git").addEventListener("input", () => {
-  document.getElementById("gitKeyBox").hidden = true;
-  const star = document.getElementById("f_git").value.trim() ? "" : "*";
-  document.querySelectorAll("#modalOverlay .req-star").forEach(s => { s.textContent = star; });
-});
-document.getElementById("gitKeyCopy").addEventListener("click", async () => {
-  const t = document.getElementById("gitKeyText");
-  try { await navigator.clipboard.writeText(t.value); toast("Key copied", "ok"); }
-  catch { t.select(); document.execCommand("copy"); toast("Key copied", "ok"); }
-});
-
-
-// ---- GitHub: a dot on the card's button while it has changes not saved to GitHub ----
-// /github_summary reads each project's own git (no network); {} while logged out.
-let ghSummary = {};
-async function loadGitHubSummary() {
-  try { ghSummary = (await apiFetch("/github_summary")) || {}; } catch { return; }
-  render();
-  applyFilters();
-}
-function ghButton(ws) {
-  const s = ghSummary[ws.name];
-  const what = !s?.unsaved ? "" : s.linked ? "changes not saved to GitHub" : "not on GitHub yet";
-  return `<button class="btn btn-sm btn-ghost btn-icon gh-btn${what ? " gh-unsaved" : ""}"
-    title="GitHub — ${what || "versions and who has access"}" aria-label="GitHub for ${esc(ws.name)}${what ? ` (${what})` : ""}">${GIT_ICON}</button>`;
-}
-window.addEventListener("github-changed", loadGitHubSummary);
-setInterval(loadGitHubSummary, 30000);
 
 // ---- Init ----
 (async () => {
@@ -757,6 +701,5 @@ setInterval(loadGitHubSummary, 30000);
     await loadWorkspaces();
     await poll();
     schedulePoll();
-    loadGitHubSummary();
   } catch (err) { toast(String(err), "bad"); }
 })();
