@@ -287,6 +287,7 @@ LANDING_HTML = """<!DOCTYPE html>
       <div class="landing-footer">v__WS_VERSION__</div>
     </div>
   </main>
+  <script src="/vendor/time.js"></script>
   <script src="/vendor/theme.js"></script>
   <script src="/vendor/nav.js"></script>
   <script src="/vendor/confirm.js"></script>

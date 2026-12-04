@@ -30,22 +30,10 @@ const warn = (html, bad = false) =>
   `<div class="ver-warn${bad ? " bad" : ""}"><span class="bang">!</span><div>${html}</div></div>`;
 const short = h => (h || "").slice(0, 7);          // one length everywhere
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-const fmtWhen = iso => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return isNaN(d) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-};
-const fmtDur = s => {
-  s = Math.max(0, Math.round(s));
-  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
-  return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
-};
-// A duration in words, for a reader ("took 1 min 9 s"); fmtDur is the clock.
-const fmtTook = s => {
-  s = Math.max(0, Math.round(s));
-  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
-  return h ? `${h} h ${m} min` : m ? (r && m < 10 ? `${m} min ${r} s` : `${m} min`) : `${r} s`;
-};
+// times and durations: vendor/time.js (one format on every page)
+const fmtWhen = DornaTime.clock;   // a time: "14:05" today, "Dec 3, 14:05"
+const fmtDur = DornaTime.timer;    // a running clock: "1:05"
+const fmtTook = DornaTime.took;    // a duration in words: "took 1 min 9 s"
 const fmtUp = s => {
   if (s == null) return "—";
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
@@ -217,7 +205,7 @@ function steps() {
 
 function viewProgress() {
   const el = Date.now() / 1000 - run.started_at;
-  const meta = `started ${new Date(run.started_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${fmtDur(el)}`;
+  const meta = `started ${fmtWhen(run.started_at)} · ${fmtDur(el)}`;
   const last = run.marks.length ? run.marks[run.marks.length - 1].name : "";
   if (run.down) {
     // Why the page lost the unit — said only when the step explains it.
@@ -297,7 +285,7 @@ function viewResult() {
       : `<div class="sys-big"><div class="bang">!</div><h2>Stopped before the reboot</h2>
          <div class="ver-sub">${esc(r.reason || "")}. The parts before it are installed; the unit was NOT rebooted.</div></div>`;
     card(ok ? "Upgrade finished" : "Upgrade stopped",
-      `${new Date(r.started).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} → ${new Date(r.finished).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${fmtDur((new Date(r.finished) - new Date(r.started)) / 1000)}`,
+      `${fmtWhen(r.started)} → ${fmtWhen(r.finished)} · ${fmtDur((new Date(r.finished) - new Date(r.started)) / 1000)}`,
       head + (rows ? `<table class="sys-t"><tr><th>Part</th><th>Before</th><th>Now</th></tr>${rows}</table>` : "")
         + (ok ? "" : `<div class="ver-label">Its last lines</div><pre class="sys-log">${esc(tail)}</pre>`),
       actions + (ok ? `<button class="btn btn-primary" id="btnSysDone">Done</button>`

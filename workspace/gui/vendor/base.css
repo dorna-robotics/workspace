@@ -47,6 +47,10 @@
   --space-5: 16px;
   --space-6: 24px;
 
+  /* ── Top bar height: every page's top bar and the assistant panel's head
+     share it, so their bottom borders line up ─────────────────────── */
+  --topbar-h: 54px;
+
   /* ── Type scale (5 steps) ─────────────────────────────────────────── */
   --text-xs: 11px;               /* tracked-caps section labels, hints */
   --text-sm: 12px;               /* meta values, secondary text */
@@ -524,8 +528,8 @@ a:hover { color: var(--accent-h); }
   align-items: center;
   gap: 12px;
   padding: 0 20px;
-  height: 54px;
-  min-height: 54px;
+  height: var(--topbar-h);
+  min-height: var(--topbar-h);
   border-bottom: 1px solid var(--border2);
   background: rgba(28,28,30,0.85);
   backdrop-filter: blur(20px);
@@ -574,8 +578,8 @@ a:hover { color: var(--accent-h); }
 .topbar-title { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; color: var(--text); margin: 0; }
 
 @media (max-width: 768px) {
+  :root { --topbar-h: 48px; }
   .topbar, .ws-header, .sb-header {
-    height: 48px; min-height: 48px;
     padding: 0 12px;
     gap: 8px;
   }

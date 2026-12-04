@@ -10813,9 +10813,8 @@ function startRectPattern() {
       for (const r of rows) {
         const o = document.createElement("option");
         o.value = r.path;
-        const when = new Date(r.mtime * 1000);
         o.textContent = `${r.name}  (${(r.size / 1e6).toFixed(1)} MB)`;
-        o.title = when.toLocaleString();
+        o.title = DornaTime.clock(r.mtime);
         listEl.appendChild(o);
       }
     } catch (e) {

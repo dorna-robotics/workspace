@@ -76,6 +76,7 @@
   const SPEAKER_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg>`;
   const PEN_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>`;
   const TRASH_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>`;
+  const CHEVRON_ICON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
   const COPY_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>`;
   const CHECK_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
   const CLOSE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
@@ -194,6 +195,11 @@
     else syncLatest(true);
   };
   log.addEventListener("scroll", () => { atBottom = nearBottom(); syncLatest(); }, { passive: true });
+  // at the latest message, stay there while the view settles: the panel
+  // opening or resizing, the composer growing, a picture loading late
+  const pinLatest = () => { if (atBottom && !root.hidden) log.scrollTop = log.scrollHeight; };
+  new ResizeObserver(pinLatest).observe(log);
+  log.addEventListener("load", pinLatest, true);   // images in answers (load doesn't bubble: capture)
   latestBtn.onclick = () => { log.scrollTo({ top: log.scrollHeight, behavior: "smooth" }); atBottom = true; syncLatest(); };
   // copy to the clipboard — the robot's pages are plain http on the network,
   // where navigator.clipboard isn't there: a hidden textarea then
@@ -322,7 +328,34 @@
     }
     return c;
   }
-  function userBubble(text, files) {
+  // a time in the chat: the robot's clock, the platform's format (vendor/time.js)
+  function stampWhen(el, at, text, title) {
+    el.textContent = text || DornaTime.clock(at);
+    el.title = title || DornaTime.clock(at, true);
+  }
+  // a long text shows its first lines, fading out, with "Show more" under
+  // it; the button (or a click on `hit`) opens / closes the rest. Long = it
+  // overflows now, measured again whenever its size changes. One rule for
+  // every long thing in the chat: your message, an approval's command.
+  function clamp(box, text, hit) {
+    box.classList.add("ai-clamp"); text.classList.add("ai-clamp-text");
+    const more = document.createElement("button");
+    more.type = "button"; more.className = "ai-more";
+    const sync = () => {
+      const open = box.classList.contains("open");
+      more.innerHTML = `<span>${open ? "Show less" : "Show more"}</span>${CHEVRON_ICON}`;
+      more.setAttribute("aria-expanded", String(open));
+    };
+    const toggle = () => { box.classList.toggle("open"); sync(); };
+    more.onclick = (e) => { e.stopPropagation(); toggle(); };
+    text.after(more); sync();
+    new ResizeObserver(() => box.classList.toggle("long", box.classList.contains("open") || text.scrollHeight > text.clientHeight + 1)).observe(text);
+    hit.addEventListener("click", (e) => {
+      if (e.target.closest(".ai-file-chip, button, a, details") || String(getSelection())) return;   // a control, or selecting text
+      if (box.classList.contains("long")) toggle();
+    });
+  }
+  function userBubble(text, files, at) {
     log.querySelector(".ai-empty")?.remove();
     const d = document.createElement("div");
     d.className = "ai-msg user";
@@ -335,13 +368,27 @@
     const t = document.createElement("div");
     t.className = "ai-msg-text"; t.textContent = text;
     d.appendChild(t);
+    clamp(d, t, d);
+    // one turn = your message + everything that answers it; the message row
+    // is sticky inside its turn, so it stays on top while its answer scrolls
+    const turn = document.createElement("section");
+    turn.className = "ai-turn";
+    const meta = document.createElement("div");      // the row above it: when you asked; Copy on hover
+    meta.className = "ai-meta";
+    const when = document.createElement("span");
+    when.className = "ai-when";
+    if (at) stampWhen(when, at, null, "Asked " + DornaTime.clock(at, true));
+    meta.append(copyBtn(text, "Copy your message"), when);
     const wrap = document.createElement("div");
     wrap.className = "ai-turn-user";
-    const acts = document.createElement("div");
-    acts.className = "ai-acts";
-    acts.appendChild(copyBtn(text, "Copy your message"));
-    wrap.append(d, acts);
-    log.appendChild(wrap); scrollDown(true);
+    wrap.append(meta, d);
+    turn.appendChild(wrap);
+    log.appendChild(turn); scrollDown(true);
+  }
+  // where the next answer / note goes: the open turn, or the log before any message
+  function host() {
+    const last = log.lastElementChild;
+    return last && last.classList.contains("ai-turn") ? last : log;
   }
   // a local line in the log (not sent, not saved)
   function note(msg, bad) {
@@ -349,7 +396,7 @@
     const d = document.createElement("div");
     d.className = "ai-note" + (bad ? " bad" : "");
     d.textContent = msg;
-    log.appendChild(d); scrollDown();
+    host().appendChild(d); scrollDown();
     return d;
   }
   function sealTools(el) {
@@ -376,14 +423,24 @@
   function assistantBubble() {
     const d = document.createElement("div");
     d.className = "ai-msg assistant";
-    log.appendChild(d);
+    const meta = document.createElement("div");      // the row above it: when it answered
+    meta.className = "ai-meta";
+    const ansWhen = document.createElement("span");
+    ansWhen.className = "ai-when";
+    meta.appendChild(ansWhen);
+    d.appendChild(meta);
+    host().appendChild(d);
     const api = {
       el: d, textEl: null, textBuf: "", toolsEl: null, tools: {}, thinkEl: null, parts: [],
       seal() { sealTools(api.toolsEl); },
+      at: null,
+      stamp(at) { api.at = at || null; },
       // the answer's own row under it: Copy (its words, as written)
       finish() {
         d.querySelector(":scope > .ai-acts")?.remove();
         const words = api.parts.map((p) => p.text.trim()).filter(Boolean).join("\n\n");
+        if (api.at) stampWhen(ansWhen, api.at, null, "Answered " + DornaTime.clock(api.at, true));
+        else meta.remove();                             // a chat from before times were kept
         if (!words) return;
         const acts = document.createElement("div");
         acts.className = "ai-acts";
@@ -487,7 +544,9 @@
             <details class="ai-ap-more"><summary>Details</summary><div class="ai-ap-body"><div class="ai-ap-text"></div></div></details>
             <div class="ai-ap-foot"></div>`;
           const detail = text || toolText(label);
-          el.querySelector(".ai-ap-title").textContent = info.title || detail;
+          const title = el.querySelector(".ai-ap-title");
+          title.textContent = info.title || detail;
+          clamp(el, title, title);
           el.querySelector(".ai-ap-text").textContent = detail;
           el.querySelector(".ai-ap-body").appendChild(copyBtn(detail, "Copy the details"));
           if (!info.title) el.querySelector(".ai-ap-more").remove();   // an older card: its text is the title
@@ -535,8 +594,9 @@
     log.innerHTML = "";
     let b = null;
     items.forEach((it, n) => {
-      if (it.role === "user") { userBubble(it.text, it.files); return; }
+      if (it.role === "user") { userBubble(it.text, it.files, it.at); return; }
       b = assistantBubble();
+      b.stamp(it.at);
       const live = running && n === items.length - 1;
       for (const p of it.blocks || []) {
         if (p.kind === "text") b.text(p.text);
@@ -614,7 +674,7 @@
         const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
         if (!line) continue;
         let ev; try { ev = JSON.parse(line); } catch (_) { continue; }
-        if (ev.t !== "session" && ev.t !== "tool_pending") bubble.unpend();
+        if (ev.t !== "session" && ev.t !== "tool_pending" && ev.t !== "asked") bubble.unpend();
         handle(ev, bubble);
       }
     }
@@ -623,6 +683,12 @@
   function handle(ev, bubble) {
     switch (ev.t) {
       case "session": if (ev.id && ev.id !== sid) { sid = ev.id; ls.set(SID_KEY, sid); } break;
+      case "asked": {                                   // the robot received the question
+        const w = bubble.el.closest(".ai-turn")?.querySelector(".ai-turn-user .ai-when");
+        if (w) stampWhen(w, ev.at, null, "Asked " + DornaTime.clock(ev.at, true));
+        break;
+      }
+      case "done": bubble.stamp(ev.at); break;
       case "text": bubble.text(ev.d); break;
       case "think": bubble.think(ev.d); break;
       case "tool": bubble.tool(ev.id, ev.label, "running"); break;
@@ -708,6 +774,10 @@
     ls.set(OPEN_KEY, open ? "1" : "0");
     if (!open) { talking = false; rec?.abort(); tts?.cancel(); }
     if (open && enabled) {
+      // opening the chat starts at the latest message (a hidden panel
+      // loses its scroll position; this is the one place it is set back)
+      atBottom = true;
+      requestAnimationFrame(() => scrollDown(true));
       if (!loaded) loadSession().catch((e) => { log.innerHTML = ""; assistantBubble().error("Couldn't reach Dorna Robotics AI: " + e.message); });
       setTimeout(() => input.focus(), 50);
     }
@@ -820,14 +890,7 @@
 
   // ── recent chats: the account's last 10 on this robot ────────────
   const histBtn = $(".ai-hist-btn"), hist = $(".ai-hist");
-  function ago(t) {
-    const s = Math.max(0, Date.now() / 1000 - (t || 0));
-    if (s < 60) return "just now";
-    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-    if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
-    return new Date(t * 1000).toLocaleDateString();
-  }
+  const ago = (t) => DornaTime.ago(t);   // vendor/time.js
   function closeHist() { hist.hidden = true; histBtn.setAttribute("aria-expanded", "false"); }
   async function openHist() {
     hist.hidden = false; histBtn.setAttribute("aria-expanded", "true");

@@ -410,10 +410,12 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
     session.messages.append({"role": "user", "content": content})
     repair_history(session.messages)
     files = [uploads.public(r) for r in (uploads.get(session.id, i) for i in attachments or []) if r]
-    session.transcript.append({"role": "user", "text": user_text, **({"files": files} if files else {})})
+    asked = time.time()                     # the robot's clock: every page shows the same time
+    session.transcript.append({"role": "user", "text": user_text, "at": asked, **({"files": files} if files else {})})
     reply = {"role": "assistant", "blocks": []}
     session.transcript.append(reply)
     session.cancel = False
+    await emit({"t": "asked", "at": asked})
 
     def add_text(delta):
         if reply["blocks"] and reply["blocks"][-1]["kind"] == "text":
@@ -554,8 +556,9 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
         traceback.print_exc()
         await _fail(session, emit, reply, f"Something went wrong: {type(ex).__name__}: {ex}")
     finally:
+        reply["at"] = time.time()             # the answer ended (stopped / failed ones too)
         session.save()
-    await emit({"t": "done", "project": session.project})
+    await emit({"t": "done", "project": session.project, "at": reply["at"]})
 
 
 def _close_dangling_tool_uses(session):

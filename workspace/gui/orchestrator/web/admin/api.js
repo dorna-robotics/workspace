@@ -101,21 +101,13 @@ export function isWaiting(state) {
   return ["IDLE", "READY", "PAUSED", "ERROR", "FAILED"].includes(String(state || "").toUpperCase());
 }
 
+// times and durations: vendor/time.js (one format on every page)
 export function fmtUptime(sec) {
-  if (sec == null) return null;
-  sec = Math.max(0, Math.floor(Number(sec) || 0));
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = sec % 60;
-  const p = n => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`;
+  return DornaTime.timer(sec);
 }
 
 export function fmtTimestamp(v) {
-  if (!v) return null;
-  const t = typeof v === "number" ? v * 1000 : Date.parse(String(v));
-  if (isNaN(t)) return String(v);
-  return new Date(t).toLocaleString();
+  return v ? DornaTime.clock(v) : null;
 }
 
 // Messages (toast, notify …) — the one place for every message on every

@@ -1761,12 +1761,9 @@ const _dvSig = {};                    // last-drawn signature per part
 const _dvKey = (c, m) => `${c}.${m}`;
 const _dvHuman = s => { const t = String(s || "").replace(/_/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const _dvName = c => c.label || _dvHuman(c.name);
-const _dvAge = ts => {
-  if (!ts) return "—";
-  const s = Math.max(0, Date.now() / 1000 - (ts > 1e12 ? ts / 1000 : ts));
-  return s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
-};
-const _dvClock = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+// times: vendor/time.js (one format on every page)
+const _dvAge = ts => DornaTime.ago(ts);
+const _dvClock = t => DornaTime.clock(t, true);
 
 // A device's state as every device view draws it — "ok", "recovering"
 // (a Recover click still settling) or the bus state — and whether it is

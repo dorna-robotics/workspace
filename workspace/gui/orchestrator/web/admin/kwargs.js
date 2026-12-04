@@ -18,10 +18,7 @@ export function recordChip(launchConfig) {
   const t = launchConfig?.run_started;
   let when = "not started yet";
   if (t) {
-    const d = new Date(t * 1000);
-    const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    const hm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-    when = `as started <b>${day}, ${hm}</b>`;
+    when = `as started <b>${DornaTime.clock(t)}</b>`;   // vendor/time.js
   }
   return `<span class="pill kw-record">${_lockSvg}<span>Read-only · ${when}</span></span>`;
 }
