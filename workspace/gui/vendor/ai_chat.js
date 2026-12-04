@@ -76,6 +76,8 @@
   const SPEAKER_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg>`;
   const PEN_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>`;
   const TRASH_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>`;
+  const COPY_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>`;
+  const CHECK_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
   const CLOSE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
 
   // ── DOM ──────────────────────────────────────────────────────────
@@ -110,11 +112,11 @@
   root.innerHTML = `
     <div class="ai-resize" title="Drag to resize"></div>
     <div class="ai-head">
-      <span class="ws-brand" aria-label="Dorna Robotics"><span class="ws-brand-mark"></span><span class="ws-brand-word"></span><span class="ws-brand-app">Robotics</span></span>
-      <span class="spacer"></span>
+      <button class="ai-tab" type="button" title="Collapse (Esc)" aria-label="Collapse Dorna Robotics AI">${TILE_ICON}</button>
+      <button class="ai-title" type="button" title="Recent chats" aria-label="Recent chats"><span class="ai-title-t">New chat</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
       <button class="ai-iconbtn ai-hist-btn" type="button" title="Recent chats" aria-label="Recent chats" aria-expanded="false">${HISTORY_ICON}</button>
       <button class="ai-iconbtn ai-new" type="button" title="New chat" aria-label="New chat">${NEW_ICON}</button>
-      <button class="ai-iconbtn ai-hide" type="button" title="Collapse (Esc)" aria-label="Collapse Dorna Robotics AI">${CLOSE_ICON}</button>
 
     </div>
     <div class="ai-hist" role="menu" aria-label="Recent chats" hidden></div>
@@ -172,6 +174,38 @@
     return out.join("");
   }
   const scrollDown = () => { log.scrollTop = log.scrollHeight; };
+  // copy to the clipboard — the robot's pages are plain http on the network,
+  // where navigator.clipboard isn't there: a hidden textarea then
+  async function copyText(t) {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); return true; } } catch (_) {}
+    const ta = document.createElement("textarea");
+    ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (_) {}
+    ta.remove();
+    return ok;
+  }
+  function copyBtn(get, label) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ai-copy"; b.title = label || "Copy"; b.setAttribute("aria-label", label || "Copy");
+    b.innerHTML = `${COPY_ICON}<span>Copy</span>`;
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      const ok = await copyText(typeof get === "function" ? get() : String(get || ""));
+      b.innerHTML = ok ? `${CHECK_ICON}<span>Copied</span>` : `${COPY_ICON}<span>Couldn't copy</span>`;
+      b.classList.toggle("done", ok);
+      clearTimeout(b._t); b._t = setTimeout(() => { b.innerHTML = `${COPY_ICON}<span>Copy</span>`; b.classList.remove("done"); }, 1600);
+    };
+    return b;
+  }
+  // the chat's name in the header (the name in Recent chats)
+  let title = null;
+  function setTitle(t) {
+    title = t ? String(t).replace(/\s+/g, " ").trim().slice(0, 80) : null;
+    const el = $(".ai-title-t");
+    el.textContent = title || "New chat";
+    $(".ai-title").title = (title ? title + " — " : "") + "Recent chats";
+  }
   // an image from /ai/api: a plain src, or — when the orchestrator token is
   // on (an <img> can't send its header) — fetched with it into a blob URL
   function authImg(img, url) {
@@ -280,7 +314,13 @@
     const t = document.createElement("div");
     t.className = "ai-msg-text"; t.textContent = text;
     d.appendChild(t);
-    log.appendChild(d); scrollDown();
+    const wrap = document.createElement("div");
+    wrap.className = "ai-turn-user";
+    const acts = document.createElement("div");
+    acts.className = "ai-acts";
+    acts.appendChild(copyBtn(text, "Copy your message"));
+    wrap.append(d, acts);
+    log.appendChild(wrap); scrollDown();
   }
   // a local line in the log (not sent, not saved)
   function note(msg, bad) {
@@ -317,12 +357,23 @@
     d.className = "ai-msg assistant";
     log.appendChild(d);
     const api = {
-      el: d, textEl: null, textBuf: "", toolsEl: null, tools: {}, thinkEl: null,
+      el: d, textEl: null, textBuf: "", toolsEl: null, tools: {}, thinkEl: null, parts: [],
       seal() { sealTools(api.toolsEl); },
+      // the answer's own row under it: Copy (its words, as written)
+      finish() {
+        d.querySelector(":scope > .ai-acts")?.remove();
+        const words = api.parts.map((p) => p.text.trim()).filter(Boolean).join("\n\n");
+        if (!words) return;
+        const acts = document.createElement("div");
+        acts.className = "ai-acts";
+        acts.appendChild(copyBtn(() => words, "Copy this answer"));
+        d.appendChild(acts);
+      },
       text(delta) {
         api.thinkDone();
-        if (!api.textEl) { api.seal(); api.toolsEl = null; api.textEl = document.createElement("div"); api.textEl.className = "ai-text"; d.appendChild(api.textEl); api.textBuf = ""; }
+        if (!api.textEl) { api.seal(); api.toolsEl = null; api.textEl = document.createElement("div"); api.textEl.className = "ai-text"; d.appendChild(api.textEl); api.textBuf = ""; api.parts.push({ text: "" }); }
         api.textBuf += delta;
+        api.parts[api.parts.length - 1].text = api.textBuf;
         api.textEl.innerHTML = md(api.textBuf);
         scrollDown();
       },
@@ -400,15 +451,28 @@
         return api.block(el);
       },
       // a hardware action waiting for the user: Approve / Decline
-      approve(id, label, text, state, live) {
+      // the card says what happens if approved, in plain words; the exact
+      // command / path / values sit under "Details" (with Copy)
+      approve(id, label, text, state, live, info) {
         let el = d.querySelector(`.ai-approve[data-id="${CSS.escape(id)}"]`);
         if (!el) {
+          info = info || {};
           el = document.createElement("div");
           el.className = "ai-approve"; el.dataset.id = id;
+          if (info.what) el.dataset.what = info.what;
           el.setAttribute("role", "group"); el.setAttribute("aria-label", "Approve this action");
-          el.innerHTML = `<div class="ai-ap-head"><span class="ai-ap-mark" aria-hidden="true">!</span><span class="ai-ap-q">Approve this action?</span></div>
-            <div class="ai-ap-text"></div><div class="ai-ap-foot"></div>`;
-          el.querySelector(".ai-ap-text").textContent = text || toolText(label);
+          el.innerHTML = `<div class="ai-ap-head"><span class="ai-ap-mark" aria-hidden="true"></span>
+              <div class="ai-ap-hd"><div class="ai-ap-k"></div><div class="ai-ap-title"></div><div class="ai-ap-proj"></div></div></div>
+            <details class="ai-ap-more"><summary>Details</summary><div class="ai-ap-body"><div class="ai-ap-text"></div></div></details>
+            <div class="ai-ap-foot"></div>`;
+          const detail = text || toolText(label);
+          el.querySelector(".ai-ap-title").textContent = info.title || detail;
+          el.querySelector(".ai-ap-text").textContent = detail;
+          el.querySelector(".ai-ap-body").appendChild(copyBtn(detail, "Copy the details"));
+          if (!info.title) el.querySelector(".ai-ap-more").remove();   // an older card: its text is the title
+          const proj = info.project ? String(info.project).replace(/_+/g, " ") : "";
+          const pe = el.querySelector(".ai-ap-proj");
+          if (proj) pe.textContent = proj; else pe.remove();
           api.block(el);
         }
         api.approvalState(id, state, live);
@@ -419,7 +483,7 @@
         if (!el) return;
         el.dataset.state = state;
         el.querySelector(".ai-ap-mark").textContent = state === "approved" ? "✓" : state === "pending" && live ? "!" : "×";
-        el.querySelector(".ai-ap-q").textContent = state === "pending" && live ? "Approve this action?" : "Dorna Robotics AI asked to do this";
+        el.querySelector(".ai-ap-k").textContent = state === "pending" && live ? "Approve?" : state === "approved" ? "Approved" : "Not run";
         const foot = el.querySelector(".ai-ap-foot");
         if (state === "pending" && live) {
           foot.innerHTML = `<button type="button" class="btn btn-sm ai-ap-no">Decline</button><button type="button" class="btn btn-primary btn-sm ai-ap-ok">Approve</button>`;
@@ -459,9 +523,9 @@
         else if (p.kind === "error") b.error(p.text);
         else if (p.kind === "image") b.image(p.shot, p.caption);
         else if (p.kind === "excerpt") b.excerpt(p);
-        else if (p.kind === "approve") b.approve(p.id, p.label, p.text, p.state, live);
+        else if (p.kind === "approve") b.approve(p.id, p.label, p.text, p.state, live, p);
       }
-      if (!live) b.seal();
+      if (!live) { b.seal(); b.finish(); }
     });
     scrollDown();
     return b;
@@ -507,7 +571,8 @@
       bubble.error("Connection lost: " + e.message);
     } finally {
       if (!following) {
-        bubble.unpend(); bubble.thinkDone(); bubble.seal();
+        bubble.unpend(); bubble.thinkDone(); bubble.seal(); bubble.finish();
+        if (!title) setTitle(text);
         setBusy(false);
         speakAnswer(bubble.el);
         window.dispatchEvent(new CustomEvent("ai-turn"));
@@ -544,7 +609,7 @@
       case "error": bubble.error(ev.message); break;
       case "image": bubble.image(ev.shot, ev.caption); break;
       case "excerpt": bubble.excerpt(ev); break;
-      case "approve": bubble.approve(ev.id, ev.label, ev.text, "pending", true); break;
+      case "approve": bubble.approve(ev.id, ev.label, ev.text, "pending", true, ev); break;
       case "approval": bubble.approvalState(ev.id, ev.ok ? "approved" : "declined", false, ev.why); break;
       case "ui": onUi(ev); break;
     }
@@ -591,7 +656,7 @@
     } catch (e) {
       bubble.error("Connection lost: " + e.message);
     } finally {
-      bubble.thinkDone(); bubble.seal();
+      bubble.thinkDone(); bubble.seal(); bubble.finish();
       setBusy(false);
       window.dispatchEvent(new CustomEvent("ai-turn"));
     }
@@ -604,6 +669,7 @@
     const j = await r.json();
     sid = j.id; ls.set(SID_KEY, sid);
     loaded = true;
+    setTitle(j.title);
     const last = renderTranscript(j.transcript, j.busy);
     if (j.robot) note(`This chat is from ${j.robot}. Your next message carries it on here, as this robot's own copy.`);
     if (j.busy) follow(j.live_seq || 0, last || assistantBubble());
@@ -787,7 +853,7 @@
         const name = box.value.trim();
         if (save && name && name !== x.title) {
           const ok = await editChat({ id: x.id, title: name });
-          if (ok) x.title = name;
+          if (ok) { x.title = name; if (x.id === sid) setTitle(name); }
         }
         t.textContent = x.title; box.replaceWith(item); row.classList.remove("editing");
       };
@@ -838,9 +904,11 @@
     const j = await r.json();
     sid = j.id; ls.set(SID_KEY, sid);
     clearAtts(true);
+    setTitle(null);
     emptyState(); input.focus();
   }
-  $(".ai-hide").onclick = () => setOpen(false);
+  $(".ai-tab").onclick = () => setOpen(false);
+  $(".ai-title").onclick = () => (hist.hidden ? openHist() : closeHist());
   $(".ai-resize").addEventListener("pointerdown", (e) => {
     const startX = e.clientX, startW = root.getBoundingClientRect().width;
     const move = (ev) => { const nw = Math.max(300, Math.min(window.innerWidth - 560, startW - (ev.clientX - startX))); document.documentElement.style.setProperty("--aiw", nw + "px"); ls.set(W_KEY, String(Math.round(nw))); relayout(); };

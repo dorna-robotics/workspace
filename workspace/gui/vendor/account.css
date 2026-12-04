@@ -30,6 +30,18 @@
 .acct-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--motion-med) var(--ease); }
 .acct-bar.warn span { background: var(--amber); }
 .acct-bar.bad span { background: var(--red); }
+.acct-set { padding: var(--space-2) var(--space-3) 0; display: grid; gap: var(--space-2); border-top: 1px solid var(--border2); }
+.acct-set-label { font-size: var(--text-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-top: var(--space-2); }
+.acct-select {
+  width: 100%; min-height: 40px; padding: 0 32px 0 var(--space-4); font: inherit; font-size: var(--text-md); color: var(--text);
+  background: var(--surface2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 10px center / 14px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); appearance: none; -webkit-appearance: none; cursor: pointer;
+}
+.acct-select:focus-visible { outline: none; box-shadow: var(--glow); border-color: var(--accent); }
+.acct-select:disabled { opacity: .6; cursor: default; }
+.acct-set-help { font-size: var(--text-sm); line-height: 1.45; color: var(--muted); min-height: 2.9em; }
+.acct-set-help.warn { color: var(--amber); }
+.acct-menu { width: 300px; }
 .acct-item {
   min-height: 44px; width: 100%; text-align: left; padding: 0 var(--space-4);
   background: transparent; border: 0; border-top: 1px solid var(--border2); color: var(--text);

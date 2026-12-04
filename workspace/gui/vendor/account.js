@@ -4,7 +4,7 @@
 //               the QR code + short code for a phone ("Use your phone instead",
 //               or straight away when the browser blocks the popup)
 //   logged in → an account icon → a menu: email, AI usage (a percent, never
-//               money), Log out
+//               money), AI approvals (what the assistant asks first), Log out
 // It mounts into every .topbar-actions on the page (desktop and pendant
 // headers), or a fixed corner when a page has none. Other scripts read
 // window.dornaAccount and listen for the "account-status" event.
@@ -95,6 +95,39 @@
       <div class="acct-bar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${p}%"></span></div>${extra}`;
   }
 
+  // the assistant's approvals (gui/ai/settings.py): which of its actions wait for an OK
+  const APPROVALS = [
+    ["all", "Ask every time", "Robot moves, device changes, deleting, running commands and file edits all wait for your OK."],
+    ["careful", "Ask unless it's a file edit", "File edits go ahead. Robot moves, device changes and anything that can't be undone wait for your OK."],
+    ["motion", "Ask only when the robot moves", "Only launching, starting, resuming, parking or stopping a project waits for your OK."],
+    ["none", "Never ask", "Everything runs without asking — robot moves too. Stay by the robot."],
+  ];
+  function approvalsHtml() {
+    return `<label class="acct-set-label" for="acctApprovals">AI approvals</label>
+      <select id="acctApprovals" class="acct-select" disabled>${APPROVALS.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("")}</select>
+      <div class="acct-set-help"></div>`;
+  }
+  function wireApprovals(m) {
+    const sel = m.querySelector("#acctApprovals"), help = m.querySelector(".acct-set-help");
+    if (!sel) return;
+    const show = () => { const a = APPROVALS.find((x) => x[0] === sel.value); help.textContent = a ? a[2] : ""; help.classList.toggle("warn", sel.value === "none"); };
+    fetch("/ai/api/settings", { headers: hdrs(), cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => {
+      if (!j) { help.textContent = "Not available right now."; return; }
+      sel.value = j.approvals; sel.disabled = false; show();
+    }).catch(() => { help.textContent = "Not available right now."; });
+    sel.onchange = async () => {
+      show(); sel.disabled = true;
+      try {
+        const r = await fetch("/ai/api/settings", { method: "POST", headers: hdrs(), body: JSON.stringify({ approvals: sel.value }) });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        sel.value = j.approvals;
+        toast(`AI approvals: ${APPROVALS.find((x) => x[0] === j.approvals)[1]}`, "ok");
+      } catch (e) { toast("Couldn't save: " + e.message, "bad"); }
+      sel.disabled = false; show();
+    };
+  }
+
   function closeMenu() { if (menuOpen) { menuOpen.remove(); menuOpen = null; } }
   function toggleMenu(anchor) {
     if (menuOpen) { closeMenu(); return; }
@@ -105,6 +138,7 @@
         <div class="acct-acc">${esc(status.account || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
       ${status.reachable === false ? `<div class="acct-offline">The Dorna server can't be reached — the assistant is unavailable until this robot is back online.</div>` : ""}
       <div class="acct-usage">${usageHtml(status.usage)}</div>
+      <div class="acct-set">${approvalsHtml()}</div>
       <button type="button" class="acct-item acct-logout">Log out</button>`;
     document.body.appendChild(m);
     const r = anchor.getBoundingClientRect();
@@ -118,6 +152,7 @@
       toast("Logged out — this robot runs in offline mode", "");
     };
     menuOpen = m;
+    wireApprovals(m);
     refresh(true).then(() => {                       // the latest usage
       if (menuOpen === m) m.querySelector(".acct-usage").innerHTML = usageHtml(status.usage);
     });
@@ -234,12 +269,12 @@
         <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this robot.</p>
         ${phoneHtml(j)}
       </details>
-      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant and your projects' versions on GitHub.</p>`
+      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant.</p>`
     : `
       <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this robot.</p>
       ${phoneHtml(j)}
       <div class="acct-state"><span class="acct-spin"></span>Waiting for approval…</div>
-      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant and your projects' versions on GitHub.</p>`;
+      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant.</p>`;
     let qrDone = false;
     const drawQr = () => {
       if (qrDone) return; qrDone = true;

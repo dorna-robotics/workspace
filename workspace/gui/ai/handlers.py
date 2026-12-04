@@ -16,6 +16,8 @@
     GET  /ai/api/sessions              → {sessions: [{id, title, project, saved, robot}]} — this person's
                                          last 30, from every robot on the account (gui/account/sync.py)
     POST /ai/api/session               → a fresh conversation
+    GET  /ai/api/settings              → {approvals: all|careful|motion|none} — this person's, on this robot
+    POST /ai/api/settings {approvals}  changes it (ai/settings.py)
     POST /ai/api/session/edit {id, title} renames one (this robot's own); {id, delete: true} deletes it,
                                          on every robot (409 while it replies)
 """
@@ -31,7 +33,7 @@ from gui.account import account, login_required
 from gui.data_home import data_path
 from gui.account.handlers import guard_post, same_origin, token_ok
 
-from . import agent, images, tools, uploads
+from . import agent, images, settings, tools, uploads
 
 
 def setup(orch):
@@ -245,6 +247,20 @@ class SessionEditHandler(_Json):
         self.write({"ok": True})
 
 
+class SettingsHandler(_Json):
+    """The account menu's "AI approvals": which actions the assistant asks first."""
+    @login_required
+    def get(self):
+        self.write(settings.get(_owner()))
+
+    @login_required
+    def post(self):
+        try:
+            self.write(settings.set_approvals(_owner(), self.body().get("approvals")))
+        except ValueError as e:
+            raise tornado.web.HTTPError(400, str(e))
+
+
 def _project_dir(name):
     """The local folder of a project on this unit, or None."""
     if not name:
@@ -367,6 +383,7 @@ def routes(orch):
         (r"/ai/api/session", SessionHandler),
         (r"/ai/api/session/edit", SessionEditHandler),
         (r"/ai/api/sessions", SessionsHandler),
+        (r"/ai/api/settings", SettingsHandler),
         (r"/ai/api/upload", UploadHandler),
         (r"/ai/api/uploads", UploadsHandler),
         (r"/ai/api/upload_file", UploadFileHandler),

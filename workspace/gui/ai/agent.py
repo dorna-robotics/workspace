@@ -32,7 +32,8 @@ from . import images, uploads
 from .images import Shot
 from .prompts import system_blocks
 from .show import Excerpt
-from .tools import TOOLS, ToolError, approval, run_tool, tool_label
+from . import settings
+from .tools import TOOLS, ToolError, approval, approval_kind, approval_outcome, run_tool, tool_label
 
 MODEL = os.environ.get("WORKSPACE_AI_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("WORKSPACE_AI_EFFORT", "medium")
@@ -133,9 +134,16 @@ class Session:
         s.transcript = data.get("transcript") or []
         return s
 
+    def display_title(self):
+        """Its name: the user's, else its first message (None while empty)."""
+        if self.title:
+            return self.title
+        first = next((t.get("text") for t in self.transcript if t.get("role") == "user" and t.get("text")), None)
+        return " ".join(str(first).split())[:80] if first else None
+
     def public(self):
-        return {"id": self.id, "project": self.project, "transcript": self.transcript,
-                "busy": self.lock.locked(), "live_seq": len(self.live)}
+        return {"id": self.id, "project": self.project, "title": self.display_title(),
+                "transcript": self.transcript, "busy": self.lock.locked(), "live_seq": len(self.live)}
 
     def publish(self, ev):
         self.live.append(ev)
@@ -356,16 +364,19 @@ def decline_all(session):
             fut.set_result(False)
 
 
-async def _ask_approval(session, emit, reply, block_id, label, text):
+async def _ask_approval(session, emit, reply, block_id, label, text, title=None, kind=None):
     """Show the approval card and wait for Approve / Decline (or Stop, or
     the timeout: a decline). The card is in the transcript, so a reloaded
-    page shows it again and can still answer it."""
-    card = {"kind": "approve", "id": block_id, "label": label, "text": text, "state": "pending"}
+    page shows it again and can still answer it. ``title``: what happens if
+    approved, in plain words; ``text``: the details under it."""
+    card = {"kind": "approve", "id": block_id, "label": label, "text": text, "title": title,
+            "what": kind, "project": session.project, "state": "pending"}
     reply["blocks"].append(card)
     fut = asyncio.get_running_loop().create_future()
     session.approvals[block_id] = fut
     session.save()
-    await emit({"t": "approve", "id": block_id, "label": label, "text": text})
+    await emit({"t": "approve", "id": block_id, "label": label, "text": text, "title": title,
+                "what": kind, "project": session.project})
     try:
         ok = await asyncio.wait_for(fut, APPROVAL_TIMEOUT_S)
         why = "approved" if ok else "declined"
@@ -470,11 +481,16 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                 await emit({"t": "tool", "id": block.id, "name": block.name, "label": label})
                 events, shown = [], []
                 ask = None if session.cancel or response.stop_reason == "max_tokens" else approval(session, block.name, args)
+                kind = approval_kind(block.name, args) if ask else None
+                if ask and not settings.asks(session.owner, kind):
+                    ask = None                    # the user's approvals setting lets this kind go ahead
+                    item["auto"] = True
                 if session.cancel:
                     text, ok = "cancelled by the user", False
                 elif response.stop_reason == "max_tokens":
                     text, ok = "input was cut off (max_tokens) — send it again in smaller pieces", False
-                elif ask and not (await _ask_approval(session, emit, reply, block.id, label, ask))[0]:
+                elif ask and not (await _ask_approval(session, emit, reply, block.id, label, ask,
+                                                      approval_outcome(block.name, args), kind))[0]:
                     text, ok = ("NOT RUN — the user declined this action (or did not answer). Don't retry it "
                                 "unasked; say what you would do instead, or ask what they want."), False
                 else:
