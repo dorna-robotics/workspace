@@ -358,6 +358,11 @@ def resolve_approval(session, tool_id, ok):
     return True
 
 
+def _now():
+    """A moment in the chat record: epoch seconds to the millisecond."""
+    return round(time.time(), 3)
+
+
 def decline_all(session):
     for fut in list(session.approvals.values()):
         if not fut.done():
@@ -370,7 +375,7 @@ async def _ask_approval(session, emit, reply, block_id, label, text, title=None,
     page shows it again and can still answer it. ``title``: what happens if
     approved, in plain words; ``text``: the details under it."""
     card = {"kind": "approve", "id": block_id, "label": label, "text": text, "title": title,
-            "what": kind, "project": session.project, "state": "pending"}
+            "what": kind, "project": session.project, "state": "pending", "asked_at": _now()}
     reply["blocks"].append(card)
     fut = asyncio.get_running_loop().create_future()
     session.approvals[block_id] = fut
@@ -385,6 +390,9 @@ async def _ask_approval(session, emit, reply, block_id, label, text, title=None,
     finally:
         session.approvals.pop(block_id, None)
     card["state"] = "approved" if ok else "declined"
+    card["answered_at"] = _now()
+    if why == "timeout":
+        card["why"] = why
     await emit({"t": "approval", "id": block_id, "ok": ok, "why": why})
     return ok, why
 
@@ -410,14 +418,20 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
     session.messages.append({"role": "user", "content": content})
     repair_history(session.messages)
     files = [uploads.public(r) for r in (uploads.get(session.id, i) for i in attachments or []) if r]
-    asked = time.time()                     # the robot's clock: every page shows the same time
+    asked = _now()                          # the robot's clock: every page shows the same time
     session.transcript.append({"role": "user", "text": user_text, "at": asked, **({"files": files} if files else {})})
-    reply = {"role": "assistant", "blocks": []}
+    # timing: when each part of the answer happened (saved with the chat, so the
+    # Dorna server's copy has it too) — the first word, each model call, the end.
+    # The reply's own "at" is when it ended (the chat shows it).
+    timing = {"sent": asked, "first_text": None, "done": None, "rounds": []}
+    reply = {"role": "assistant", "blocks": [], "timing": timing}
     session.transcript.append(reply)
     session.cancel = False
     await emit({"t": "asked", "at": asked})
 
     def add_text(delta):
+        if timing["first_text"] is None:
+            timing["first_text"] = _now()
         if reply["blocks"] and reply["blocks"][-1]["kind"] == "text":
             reply["blocks"][-1]["text"] += delta
         else:
@@ -430,9 +444,13 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             if session.cancel:
                 break
             images.prune(session.messages)
+            rnd = {"start": _now(), "first_event": None, "end": None}
+            timing["rounds"].append(rnd)
             try:
                 async with client().beta.messages.stream(**_request_kwargs(session)) as stream:
                     async for event in stream:
+                        if rnd["first_event"] is None:
+                            rnd["first_event"] = _now()
                         if session.cancel:
                             break
                         if event.type == "text":
@@ -455,8 +473,16 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                     if session.cancel:
                         break
                     response = await stream.get_final_message()
+                rnd["end"] = _now()
+                rnd["stop"] = response.stop_reason
+                u = getattr(response, "usage", None)
+                if u is not None:
+                    rnd["tokens"] = {k: getattr(u, k, None) for k in
+                                     ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                                      "cache_creation_input_tokens")}
                 json_retries = 0
             except ValueError:
+                rnd["end"], rnd["stop"] = _now(), "bad_json"
                 json_retries += 1         # a tool input that didn't parse as JSON: ask again
                 if json_retries > 2:
                     raise
@@ -478,7 +504,8 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             for block in tool_uses:
                 args = block.input
                 label = tool_label(block.name, args)
-                item = {"kind": "tool", "id": block.id, "name": block.name, "label": label, "ok": None}
+                item = {"kind": "tool", "id": block.id, "name": block.name, "label": label, "ok": None,
+                        "at": _now()}
                 reply["blocks"].append(item)
                 await emit({"t": "tool", "id": block.id, "name": block.name, "label": label})
                 events, shown = [], []
@@ -496,6 +523,7 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                     text, ok = ("NOT RUN — the user declined this action (or did not answer). Don't retry it "
                                 "unasked; say what you would do instead, or ask what they want."), False
                 else:
+                    item["run_at"] = _now()
                     try:
                         res, events = await loop.run_in_executor(None, run_tool, session, block.name, args)
                         text, shown = await loop.run_in_executor(None, tool_content, session, res)
@@ -506,6 +534,7 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                         traceback.print_exc()
                         text, ok = f"internal error: {type(ex).__name__}: {ex}", False
                 item["ok"] = ok
+                item["done_at"] = _now()
                 if not ok:
                     item["error"] = text[:300]
                 results.append({"type": "tool_result", "tool_use_id": block.id,
@@ -556,7 +585,9 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
         traceback.print_exc()
         await _fail(session, emit, reply, f"Something went wrong: {type(ex).__name__}: {ex}")
     finally:
-        reply["at"] = time.time()             # the answer ended (stopped / failed ones too)
+        reply["at"] = timing["done"] = _now()   # the answer ended (stopped / failed ones too)
+        if timing["rounds"] and timing["rounds"][-1]["end"] is None:
+            timing["rounds"][-1]["end"] = timing["done"]      # stopped, or failed mid-call
         session.save()
     await emit({"t": "done", "project": session.project, "at": reply["at"]})
 
@@ -621,5 +652,5 @@ def repair_history(messages):
 
 async def _fail(session, emit, reply, message):
     _close_dangling_tool_uses(session)
-    reply["blocks"].append({"kind": "error", "text": message})
+    reply["blocks"].append({"kind": "error", "text": message, "at": _now()})
     await emit({"t": "error", "message": message})

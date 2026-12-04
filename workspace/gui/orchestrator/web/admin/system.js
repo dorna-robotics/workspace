@@ -17,7 +17,10 @@
 import { apiFetch, esc, toast } from "./api.js";
 
 const $ = id => document.getElementById(id);
-const host = $("sys");
+// Where it draws: the System page's #sys, or Settings' Updates tab (mount()).
+let host = $("sys");
+// inside the panel only: the System page and the Updates tab can both be open
+const q = id => host && host.querySelector("#" + id);
 // This browser started an upgrade: {started_at, before: {part: commit}} —
 // kept across the restart and the reboot, cleared at the result.
 const KEY = "system_upgrade";
@@ -43,13 +46,14 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"
 const save = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} };
 
 function card(title, meta, body, foot = "") {
+  if (!host) return;
   host.innerHTML = `<div class="sys-card">
     <div class="sys-head"><span>${esc(title)}</span><div class="spacer"></div>${meta ? `<span class="mono">${esc(meta)}</span>` : ""}</div>
     <div class="sys-body">${body}</div>
     <div class="sys-foot" id="sysFoot">${foot}</div></div>`;
 }
 function onFoot(handlers) {
-  for (const [id, fn] of Object.entries(handlers)) $(id)?.addEventListener("click", fn);
+  for (const [id, fn] of Object.entries(handlers)) q(id)?.addEventListener("click", fn);
 }
 
 // ── a part, as its row and its warnings ─────────────────────────────────
@@ -161,7 +165,7 @@ function viewConfirm() {
 }
 
 async function start() {
-  const go = $("btnSysGo");
+  const go = q("btnSysGo");
   if (go) { go.disabled = true; go.textContent = "Starting…"; }
   const before = {};
   for (const p of S.parts) if (p.now && p.now.head) before[p.name] = { branch: p.now.branch, hash: p.now.head.hash };
@@ -221,16 +225,18 @@ function viewProgress() {
         <div class="ver-sub">${sub} This page reconnects on its own.</div></div>${steps()}`);
     return;
   }
+  if (!host) return;
   const keep = host.querySelector(".sys-log");
   const stick = !keep || keep.scrollTop + keep.clientHeight >= keep.scrollHeight - 8;
   card("Upgrading", meta, `${steps()}<div class="ver-label">Live log — journalctl -u ${esc(S ? S.unit : "dorna-upgrade")}</div>
     <pre class="sys-log" id="sysLog">${esc(run.lines.slice(-400).map(l => l.text).join("\n")) || "Waiting for the first line…"}</pre>`,
     `<span class="ver-sub">Keep this page open — it reconnects on its own when the unit restarts.</span>`);
-  const log = $("sysLog");
+  const log = q("sysLog");
   if (log && stick) log.scrollTop = log.scrollHeight;
 }
 
 async function poll() {
+  const me = run;                                  // a newer follow() replaces this loop
   try {
     const r = await apiFetch(`/system/log?since=${encodeURIComponent(run.started_at)}&cursor=${encodeURIComponent(run.cursor)}`);
     run.down = null; run.lastOk = Date.now();
@@ -243,6 +249,7 @@ async function poll() {
     if (run.lines.length > 4000) run.lines.splice(0, run.lines.length - 4000);
     // Over: the job has stopped and said something — or never said
     // anything in 20 s (it failed before its first line).
+    if (!host || run !== me) return;               // the Updates tab closed, or a newer loop
     if (!r.running && (run.lines.length || Date.now() / 1000 - run.started_at > 20)) {
       // The job is over: the record says how (or it ended before writing one).
       S = await apiFetch("/system?fetch=0");
@@ -251,6 +258,7 @@ async function poll() {
   } catch (e) {
     run.down = run.down || Date.now();
   }
+  if (!host || run !== me) return;
   viewProgress();
   pollTimer = setTimeout(poll, run.down ? 2500 : 1500);
 }
@@ -322,7 +330,7 @@ async function refresh(fetchRemote) {
   viewUnit();
 }
 
-(async () => {
+async function boot() {
   // An upgrade this browser started — still running, or over while the
   // page was away (the restart, the reboot): follow it to its result.
   const mine = load();
@@ -332,4 +340,15 @@ async function refresh(fetchRemote) {
     return;
   }
   await refresh(true);
-})();
+}
+
+// Settings' Updates tab (vendor/account.js) draws the same views in its own
+// panel; unmount() when the tab closes stops the polling.
+export function mount(el) { clearTimeout(pollTimer); host = el; boot(); }
+export function unmount() {
+  clearTimeout(pollTimer); pollTimer = null;
+  host = $("sys");                                 // on the System page itself: back to it
+  if (host) boot();
+}
+
+if (host) boot();

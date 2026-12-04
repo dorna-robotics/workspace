@@ -5,8 +5,9 @@
 //               or straight away when the browser blocks the popup)
 //   logged in → your initial at the bottom of the left nav → Settings, a
 //               large modal with tabs down the side: Account (Log out),
-//               Usage (a percent, never money), AI assistant (what it asks
-//               first), Appearance
+//               AI (usage — a percent, never money — and what it asks
+//               first), Updates (the System page's upgrade, drawn by
+//               /orchestrator/system.js), Appearance
 // Pages without the left nav get it in their top bar (.topbar-actions), or
 // a fixed corner when a page has neither. Other scripts read
 // window.dornaAccount and listen for the "account-status" event.
@@ -133,14 +134,26 @@
   ];
   const TAB_ICONS = {
     account: USER_ICON,
-    usage: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="8"/><line x1="18" y1="20" x2="18" y2="4"/></svg>`,
+    updates: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>`,
     ai: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>`,
     look: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/></svg>`,
   };
-  const TABS = [["account", "Account"], ["usage", "Usage"], ["ai", "AI assistant"], ["look", "Appearance"]];
-  let settingsEl = null, tab = "account", approvals = null;
+  const TABS = [["account", "Account"], ["ai", "AI"], ["updates", "Updates"], ["look", "Appearance"]];
+  let settingsEl = null, tab = "account", approvals = null, painted = null, sysMod = null;
 
-  function closeSettings() { settingsEl?.remove(); settingsEl = null; }
+  // Updates: the System page's views (/orchestrator/system.js), mounted in the tab
+  function unmountUpdates() { if (sysMod) { try { sysMod.unmount(); } catch (_) {} } }
+  async function mountUpdates(el) {
+    css("/orchestrator/system.css");
+    try {
+      sysMod = sysMod || await import("/orchestrator/system.js");
+      if (settingsEl && tab === "updates" && document.body.contains(el)) sysMod.mount(el);
+    } catch (e) {
+      el.innerHTML = `<div class="set-card"><p class="set-p">Couldn't load updates: ${esc(e.message || e)}</p></div>`;
+    }
+  }
+
+  function closeSettings() { if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
   function openSettings(which) {
     closeSettings();
     if (which) tab = which;
@@ -174,6 +187,11 @@
       b.classList.toggle("on", sel); b.setAttribute("aria-selected", String(sel)); b.tabIndex = sel ? 0 : -1;
     });
     const main = ov.querySelector(".set-main");
+    // Updates draws itself (and polls during an upgrade): leave it be on a status refresh
+    if (tab === "updates" && painted === "updates") return;
+    if (painted === "updates") unmountUpdates();
+    painted = tab;
+    main.scrollTop = 0;
     const head = (t, sub) => `<header class="set-sec-head"><h3>${t}</h3>${sub ? `<p>${sub}</p>` : ""}</header>`;
     if (tab === "account") {
       main.innerHTML = head("Account") + (on ? `
@@ -196,10 +214,13 @@
         toast("Logged out — this robot runs in offline mode", "");
       });
       main.querySelector(".set-login")?.addEventListener("click", () => { closeSettings(); openLogin(); });
-    } else if (tab === "usage") {
-      main.innerHTML = head("Usage", "How much of your account's AI usage is used.") + `<div class="set-card set-usage">${on ? usageHtml(status.usage) : `<p class="set-p">Log in to see it.</p>`}</div>`;
+    } else if (tab === "updates") {
+      main.innerHTML = head("Updates", "What this robot has installed, and installing the latest. The robot restarts at the end.") + `<div class="set-sys"></div>`;
+      mountUpdates(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
-      main.innerHTML = head("AI assistant", "Which of the assistant's actions wait for your OK. Saved for you on this robot.") +
+      main.innerHTML = head("AI", "The assistant: how much of your account's AI usage is used, and what it asks you first.") +
+        `<h4 class="set-sub">Usage</h4><div class="set-card set-usage">${on ? usageHtml(status.usage) : `<p class="set-p">Log in to see it.</p>`}</div>` +
+        `<h4 class="set-sub">Approvals</h4><p class="set-p set-sub-p">Which of the assistant's actions wait for your OK. Saved for you on this robot.</p>` +
         `<div class="set-choices" role="radiogroup" aria-label="AI approvals">${APPROVALS.map(([v, t, d]) => `
           <label class="set-choice${v === "none" ? " risky" : ""}"><input type="radio" name="setApprovals" value="${v}"${approvals === v ? " checked" : ""}${approvals == null || !on ? " disabled" : ""}/>
             <span class="set-choice-txt"><span class="set-choice-t">${esc(t)}${v === "all" ? ' <em>Default</em>' : ""}</span><span class="set-p">${esc(d)}</span></span></label>`).join("")}</div>
