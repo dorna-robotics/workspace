@@ -743,7 +743,7 @@
   });
   sendBtn.onclick = () => { const t = input.value; input.value = ""; send(t); };
   stopBtn.onclick = () => fetch(API + "/cancel", { method: "POST", headers: hdrs(true), body: JSON.stringify({ session: sid }) });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !root.hidden && !document.querySelector(".confirm-overlay.show")) setOpen(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !root.hidden && !document.querySelector(".confirm-overlay.show, .set-overlay, .acct-overlay")) setOpen(false); });
   // ── voice: talk to it, and hear it answer ────────────────────────
   // The mic dictates into the box (the words show as they are heard) and
   // sends when you stop talking; an answer to a spoken question is read

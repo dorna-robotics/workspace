@@ -1,12 +1,14 @@
-// The top-right account area, the same on every page.
+// The account area, the same on every page.
 //   offline   → a "Log in" button → Dorna's sign-in in a popup window (sign in,
 //               tap Connect); the modal behind it polls until approved, and offers
 //               the QR code + short code for a phone ("Use your phone instead",
 //               or straight away when the browser blocks the popup)
-//   logged in → an account icon → a menu: email, AI usage (a percent, never
-//               money), AI approvals (what the assistant asks first), Log out
-// It mounts into every .topbar-actions on the page (desktop and pendant
-// headers), or a fixed corner when a page has none. Other scripts read
+//   logged in → your initial at the bottom of the left nav → Settings, a
+//               large modal with tabs down the side: Account (Log out),
+//               Usage (a percent, never money), AI assistant (what it asks
+//               first), Appearance
+// Pages without the left nav get it in their top bar (.topbar-actions), or
+// a fixed corner when a page has neither. Other scripts read
 // window.dornaAccount and listen for the "account-status" event.
 (() => {
   if (window.dornaAccount) return;
@@ -48,9 +50,14 @@
     return status;
   }
 
-  // ── the top-right control ────────────────────────────────────────
-  let menuOpen = null;
+  // ── the account button ───────────────────────────────────────────
+  // At the bottom of the left nav (the pages that have one), as on
+  // claude.ai: your initial in a circle, your email beside it when the nav
+  // is open. Pages without the nav (the pendant's header) get an icon in
+  // their top bar instead. Either opens Settings.
   function hosts() {
+    const nav = document.querySelector(".app-nav");
+    if (nav) return [{ nav }];
     let list = Array.from(document.querySelectorAll(".topbar-actions"));
     if (!list.length) {
       let fixed = document.getElementById("acctFixed");
@@ -61,40 +68,62 @@
       }
       list = [fixed];
     }
-    return list;
+    return list.map((bar) => ({ bar }));
+  }
+  const initial = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
+  function avatar(cls) {
+    const on = status && status.logged_in;
+    return `<div class="acct-avatar ${cls || ""}${on ? "" : " off"}" aria-hidden="true">${on ? esc(initial(status.email || status.account)) : USER_ICON}${on && status.reachable === false ? '<i class="acct-offdot"></i>' : ""}</div>`;
   }
 
   function render() {
     if (!document.body) return;
-    for (const host of hosts()) {
-      let el = host.querySelector(":scope > .acct");
+    const on = status && status.logged_in;
+    for (const h of hosts()) {
+      if (h.nav) {
+        let el = h.nav.querySelector(":scope > .acct-nav");
+        if (!el) {
+          el = document.createElement("div");
+          el.className = "acct-nav";
+          h.nav.appendChild(el);
+        }
+        const who = on ? (status.email || status.account || "Account") : "Log in";
+        const sub = on ? (status.is_admin ? "Dorna admin" : status.account || "") : "Offline mode";
+        el.innerHTML = `<button type="button" class="app-nav-link acct-nav-btn" title="${esc(on ? who + " — Settings" : "Log in to your Dorna account")}" aria-label="${on ? "Settings" : "Log in"}">
+            ${avatar()}<span class="acct-nav-txt"><span class="acct-nav-who">${esc(who)}</span><span class="acct-nav-sub">${esc(sub)}</span></span></button>`;
+        el.querySelector("button").onclick = () => (on ? openSettings() : openLogin());
+        continue;
+      }
+      let el = h.bar.querySelector(":scope > .acct");
       if (!el) {
         el = document.createElement("div");
         el.className = "acct";
-        host.appendChild(el);
+        h.bar.appendChild(el);
       }
-      if (!status || !status.logged_in) {
+      if (!on) {
         el.innerHTML = `<button type="button" class="btn btn-primary btn-sm acct-login">Log in</button>`;
         el.querySelector("button").onclick = openLogin;
       } else {
-        const name = status.email || status.account || "Account";
-        el.innerHTML = `<button type="button" class="btn btn-ghost btn-sm btn-icon acct-icon" title="${esc(name)}" aria-label="Account" aria-haspopup="true">${USER_ICON}${status.reachable === false ? '<span class="acct-offdot" title="Offline"></span>' : ""}</button>`;
-        el.querySelector("button").onclick = (e) => { e.stopPropagation(); toggleMenu(el); };
+        el.innerHTML = `<button type="button" class="btn btn-ghost btn-sm btn-icon acct-icon" title="Settings" aria-label="Settings">${avatar("sm")}</button>`;
+        el.querySelector("button").onclick = () => openSettings();
       }
     }
+    if (settingsEl) paintSettings();
   }
 
   function usageHtml(u) {
-    if (!u) return `<div class="acct-usage-label">AI usage: not known while offline</div>`;
-    if (u.unlimited) return `<div class="acct-usage-label">AI usage: unlimited</div>`;
+    if (!u) return `<p class="set-p">Not known while this robot is offline.</p>`;
+    if (u.unlimited) return `<div class="set-usage-big">Unlimited</div><p class="set-p">This account has no AI usage limit.</p>`;
     const p = Math.max(0, Math.min(100, Math.round(u.percent || 0)));
     const lvl = p >= 90 ? "bad" : p >= 70 ? "warn" : "ok";
     let extra = "";
-    if (status.is_admin && u.credits_left != null) extra = `<div class="acct-usage-admin">${esc(u.credits_left)} of ${esc(u.credits_granted)} credits left</div>`;
-    return `<div class="acct-usage-label">AI usage: ${p}% used</div>
-      <div class="acct-bar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${p}%"></span></div>${extra}`;
+    if (status.is_admin && u.credits_left != null) extra = `<p class="set-p set-admin">${esc(u.credits_left)} of ${esc(u.credits_granted)} credits left (only Dorna admins see this)</p>`;
+    return `<div class="set-usage-row"><span class="set-usage-big">${p}%</span><span class="set-p">used</span></div>
+      <div class="acct-bar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${p}%"></span></div>
+      <p class="set-p">${p >= 100 ? "Out of AI usage — contact the Dorna team to add more. Projects keep running as usual." : "The assistant stops when this reaches 100%. Projects keep running either way."}</p>${extra}`;
   }
 
+  // ── Settings: a large modal, tabs down the side ──────────────────
   // the assistant's approvals (gui/ai/settings.py): which of its actions wait for an OK
   const APPROVALS = [
     ["all", "Ask every time", "Robot moves, device changes, deleting, running commands and file edits all wait for your OK."],
@@ -102,63 +131,123 @@
     ["motion", "Ask only when the robot moves", "Only launching, starting, resuming, parking or stopping a project waits for your OK."],
     ["none", "Never ask", "Everything runs without asking — robot moves too. Stay by the robot."],
   ];
-  function approvalsHtml() {
-    return `<label class="acct-set-label" for="acctApprovals">AI approvals</label>
-      <select id="acctApprovals" class="acct-select" disabled>${APPROVALS.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("")}</select>
-      <div class="acct-set-help"></div>`;
-  }
-  function wireApprovals(m) {
-    const sel = m.querySelector("#acctApprovals"), help = m.querySelector(".acct-set-help");
-    if (!sel) return;
-    const show = () => { const a = APPROVALS.find((x) => x[0] === sel.value); help.textContent = a ? a[2] : ""; help.classList.toggle("warn", sel.value === "none"); };
-    fetch("/ai/api/settings", { headers: hdrs(), cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => {
-      if (!j) { help.textContent = "Not available right now."; return; }
-      sel.value = j.approvals; sel.disabled = false; show();
-    }).catch(() => { help.textContent = "Not available right now."; });
-    sel.onchange = async () => {
-      show(); sel.disabled = true;
-      try {
-        const r = await fetch("/ai/api/settings", { method: "POST", headers: hdrs(), body: JSON.stringify({ approvals: sel.value }) });
-        const j = await r.json();
-        if (!r.ok) throw new Error(j.error || r.statusText);
-        sel.value = j.approvals;
-        toast(`AI approvals: ${APPROVALS.find((x) => x[0] === j.approvals)[1]}`, "ok");
-      } catch (e) { toast("Couldn't save: " + e.message, "bad"); }
-      sel.disabled = false; show();
-    };
+  const TAB_ICONS = {
+    account: USER_ICON,
+    usage: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="8"/><line x1="18" y1="20" x2="18" y2="4"/></svg>`,
+    ai: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>`,
+    look: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/></svg>`,
+  };
+  const TABS = [["account", "Account"], ["usage", "Usage"], ["ai", "AI assistant"], ["look", "Appearance"]];
+  let settingsEl = null, tab = "account", approvals = null;
+
+  function closeSettings() { settingsEl?.remove(); settingsEl = null; }
+  function openSettings(which) {
+    closeSettings();
+    if (which) tab = which;
+    const ov = document.createElement("div");
+    ov.className = "set-overlay";
+    ov.innerHTML = `<div class="set-modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+        <nav class="set-side" aria-label="Settings">
+          <h2 id="setTitle" class="set-h">Settings</h2>
+          <div class="set-tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" class="set-tab" data-tab="${k}">${TAB_ICONS[k]}<span>${t}</span></button>`).join("")}</div>
+        </nav>
+        <section class="set-main" role="tabpanel"></section>
+        <button type="button" class="set-x" aria-label="Close settings" title="Close (Esc)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>`;
+    document.body.appendChild(ov);
+    settingsEl = ov;
+    ov.addEventListener("pointerdown", (e) => { if (e.target === ov) closeSettings(); });
+    ov.querySelector(".set-x").onclick = closeSettings;
+    ov.querySelectorAll(".set-tab").forEach((b) => { b.onclick = () => { tab = b.dataset.tab; paintSettings(); }; });
+    paintSettings();
+    ov.querySelector(`.set-tab[data-tab="${tab}"]`)?.focus({ preventScroll: true });
+    refresh(true);                                   // the latest usage
+    loadApprovals();
   }
 
-  function closeMenu() { if (menuOpen) { menuOpen.remove(); menuOpen = null; } }
-  function toggleMenu(anchor) {
-    if (menuOpen) { closeMenu(); return; }
-    const m = document.createElement("div");
-    m.className = "acct-menu";
-    m.innerHTML = `
-      <div class="acct-who"><div class="acct-email">${esc(status.email || "")}</div>
-        <div class="acct-acc">${esc(status.account || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
-      ${status.reachable === false ? `<div class="acct-offline">The Dorna server can't be reached — the assistant is unavailable until this robot is back online.</div>` : ""}
-      <div class="acct-usage">${usageHtml(status.usage)}</div>
-      <div class="acct-set">${approvalsHtml()}</div>
-      <button type="button" class="acct-item acct-logout">Log out</button>`;
-    document.body.appendChild(m);
-    const r = anchor.getBoundingClientRect();
-    m.style.top = Math.round(r.bottom + 6) + "px";
-    m.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + "px";
-    m.addEventListener("click", (e) => e.stopPropagation());
-    m.querySelector(".acct-logout").onclick = async () => {
-      closeMenu();
-      await post("/logout").catch(() => null);
-      await refresh();
-      toast("Logged out — this robot runs in offline mode", "");
-    };
-    menuOpen = m;
-    wireApprovals(m);
-    refresh(true).then(() => {                       // the latest usage
-      if (menuOpen === m) m.querySelector(".acct-usage").innerHTML = usageHtml(status.usage);
+  function paintSettings() {
+    const ov = settingsEl;
+    if (!ov) return;
+    const on = status && status.logged_in;
+    ov.querySelectorAll(".set-tab").forEach((b) => {
+      const sel = b.dataset.tab === tab;
+      b.classList.toggle("on", sel); b.setAttribute("aria-selected", String(sel)); b.tabIndex = sel ? 0 : -1;
     });
+    const main = ov.querySelector(".set-main");
+    const head = (t, sub) => `<header class="set-sec-head"><h3>${t}</h3>${sub ? `<p>${sub}</p>` : ""}</header>`;
+    if (tab === "account") {
+      main.innerHTML = head("Account") + (on ? `
+        <div class="set-card set-who">${avatar("lg")}<div class="set-who-txt">
+          <div class="set-who-name">${esc(status.email || status.account || "")}</div>
+          <div class="set-p">${esc(status.account || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div></div>
+        <div class="set-row"><div><div class="set-row-t">This robot</div>
+          <div class="set-p">${status.reachable === false ? "Can't reach the Dorna server — the assistant is unavailable until it's back online." : "Connected to your Dorna account."}</div></div>
+          <span class="set-pill ${status.reachable === false ? "warn" : "ok"}">${status.reachable === false ? "Offline" : "Online"}</span></div>
+        <div class="set-row"><div><div class="set-row-t">Log out</div>
+          <div class="set-p">This robot goes back to offline mode. Projects keep running; the assistant turns off.</div></div>
+          <button type="button" class="btn btn-sm set-danger set-logout">Log out</button></div>` : `
+        <div class="set-card"><div class="set-row-t">Not logged in</div>
+          <p class="set-p">This robot runs its projects in offline mode. Log in to add the assistant.</p>
+          <div><button type="button" class="btn btn-primary btn-sm set-login">Log in</button></div></div>`);
+      main.querySelector(".set-logout")?.addEventListener("click", async () => {
+        closeSettings();
+        await post("/logout").catch(() => null);
+        await refresh();
+        toast("Logged out — this robot runs in offline mode", "");
+      });
+      main.querySelector(".set-login")?.addEventListener("click", () => { closeSettings(); openLogin(); });
+    } else if (tab === "usage") {
+      main.innerHTML = head("Usage", "How much of your account's AI usage is used.") + `<div class="set-card set-usage">${on ? usageHtml(status.usage) : `<p class="set-p">Log in to see it.</p>`}</div>`;
+    } else if (tab === "ai") {
+      main.innerHTML = head("AI assistant", "Which of the assistant's actions wait for your OK. Saved for you on this robot.") +
+        `<div class="set-choices" role="radiogroup" aria-label="AI approvals">${APPROVALS.map(([v, t, d]) => `
+          <label class="set-choice${v === "none" ? " risky" : ""}"><input type="radio" name="setApprovals" value="${v}"${approvals === v ? " checked" : ""}${approvals == null || !on ? " disabled" : ""}/>
+            <span class="set-choice-txt"><span class="set-choice-t">${esc(t)}${v === "all" ? ' <em>Default</em>' : ""}</span><span class="set-p">${esc(d)}</span></span></label>`).join("")}</div>
+        ${!on ? `<p class="set-p">Log in to change it.</p>` : approvals == null ? `<p class="set-p set-loading">Loading…</p>` : ""}`;
+      main.querySelectorAll('input[name="setApprovals"]').forEach((r) => { r.onchange = () => saveApprovals(r.value); });
+    } else if (tab === "look") {
+      const cur = document.documentElement.getAttribute("data-theme") || "light";
+      main.innerHTML = head("Appearance", "Applies to every page on this browser.") + `<div class="set-themes" role="radiogroup" aria-label="Theme">
+        ${[["light", "Light"], ["dark", "Dark"]].map(([v, t]) => `<button type="button" role="radio" aria-checked="${cur === v}" class="set-theme${cur === v ? " on" : ""}" data-theme-pick="${v}">
+          <span class="set-theme-prev ${v}"><i></i><i></i><i></i></span><span>${t}</span></button>`).join("")}</div>`;
+      main.querySelectorAll(".set-theme").forEach((b) => {
+        b.onclick = () => {
+          if (typeof window.setTheme === "function") window.setTheme(b.dataset.themePick);
+          else { document.documentElement.setAttribute("data-theme", b.dataset.themePick); try { localStorage.setItem("orch_theme", b.dataset.themePick); } catch (_) {} }
+          paintSettings();
+        };
+      });
+    }
   }
-  document.addEventListener("click", closeMenu);
-  window.addEventListener("resize", closeMenu);
+  async function loadApprovals() {
+    if (!(status && status.logged_in)) return;
+    try {
+      const r = await fetch("/ai/api/settings", { headers: hdrs(), cache: "no-store" });
+      if (r.ok) approvals = (await r.json()).approvals;
+    } catch (_) {}
+    if (tab === "ai") paintSettings();
+  }
+  async function saveApprovals(v) {
+    const was = approvals;
+    approvals = v;
+    try {
+      const r = await fetch("/ai/api/settings", { method: "POST", headers: hdrs(), body: JSON.stringify({ approvals: v }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.statusText);
+      approvals = j.approvals;
+      toast(`AI approvals: ${APPROVALS.find((x) => x[0] === approvals)[1]}`, "ok");
+    } catch (e) { approvals = was; toast("Couldn't save: " + e.message, "bad"); }
+    if (tab === "ai") paintSettings();
+  }
+  // arrow keys move between the tabs
+  document.addEventListener("keydown", (e) => {
+    if (!settingsEl || !e.target.closest?.(".set-tab") || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    const ks = TABS.map((t) => t[0]), i = ks.indexOf(tab);
+    tab = ks[(i + (e.key === "ArrowDown" ? 1 : ks.length - 1)) % ks.length];
+    paintSettings();
+    settingsEl.querySelector(`.set-tab[data-tab="${tab}"]`)?.focus();
+  });
 
   // ── the login modal ──────────────────────────────────────────────
   let pollTimer = null;
@@ -320,12 +409,17 @@
     };
     pollTimer = setTimeout(poll, interval);
   }
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeLogin(); closeMenu(); } });
+  // Escape closes Settings / the login — and only that (the chat panel stays open)
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !(settingsEl || document.getElementById("acctModal"))) return;
+    e.stopImmediatePropagation();
+    closeLogin(); closeSettings();
+  }, true);
 
   window.dornaAccount = {
     get status() { return status; },
     get loggedIn() { return !!(status && status.logged_in); },
-    refresh, login: openLogin,
+    refresh, login: openLogin, settings: openSettings,
     onChange(cb) { listeners.push(cb); if (status) cb(status); },
   };
 
