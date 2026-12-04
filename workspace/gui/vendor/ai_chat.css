@@ -116,6 +116,24 @@ html.ai-open .pendant-overlay { right: var(--aiw-on); }
 }
 .ai-msg { display: grid; gap: 10px; min-width: 0; }
 
+/* jump to the latest message: shows once you scroll up; a dot when more came in */
+.ai-latest {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: 8; bottom: 96px;
+  width: 36px; height: 36px; padding: 0; border-radius: 50%; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow);
+  transition: background var(--motion-fast), transform var(--motion-fast) var(--ease);
+}
+.ai-latest:hover { background: var(--surface2); }
+.ai-latest:active { transform: translateX(-50%) scale(.94); }
+.ai-latest:focus-visible { outline: none; box-shadow: var(--glow); }
+.ai-latest-dot {
+  position: absolute; top: 1px; right: 1px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--surface); display: none;
+}
+.ai-latest.more .ai-latest-dot { display: block; }
+@media (hover: none) { .ai-latest { width: 44px; height: 44px; } }
+
 /* your message: a quiet box on the right, normal text colour */
 .ai-turn-user { align-self: flex-end; max-width: 88%; display: grid; justify-items: end; gap: 2px; }
 .ai-msg.user {

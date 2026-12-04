@@ -123,6 +123,8 @@
     </div>
     <div class="ai-hist" role="menu" aria-label="Recent chats" hidden></div>
     <div class="ai-log" aria-live="polite"></div>
+    <button class="ai-latest" type="button" title="Jump to the latest message" aria-label="Jump to the latest message" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg><span class="ai-latest-dot" aria-hidden="true"></span></button>
     <div class="ai-compose">
       <div class="ai-out" role="status" hidden><b>Out of AI credits</b>Contact the Dorna team to add more. Your projects keep running as usual.</div>
       <div class="ai-atts" hidden></div>
@@ -175,7 +177,24 @@
     flush(); close();
     return out.join("");
   }
-  const scrollDown = () => { log.scrollTop = log.scrollHeight; };
+  // Follow the conversation only while the reader is at the bottom: scrolled
+  // up to read something, an answer streaming in doesn't pull them away — a
+  // "jump to latest" button shows instead (with a dot once there's more below).
+  const latestBtn = $(".ai-latest");
+  let atBottom = true;
+  const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  function syncLatest(more) {
+    latestBtn.hidden = atBottom;
+    if (atBottom) latestBtn.classList.remove("more");
+    else if (more) latestBtn.classList.add("more");
+    latestBtn.style.bottom = ($(".ai-compose").offsetHeight + 14) + "px";
+  }
+  const scrollDown = (force) => {
+    if (force === true || atBottom) { log.scrollTop = log.scrollHeight; atBottom = true; syncLatest(); }
+    else syncLatest(true);
+  };
+  log.addEventListener("scroll", () => { atBottom = nearBottom(); syncLatest(); }, { passive: true });
+  latestBtn.onclick = () => { log.scrollTo({ top: log.scrollHeight, behavior: "smooth" }); atBottom = true; syncLatest(); };
   // copy to the clipboard — the robot's pages are plain http on the network,
   // where navigator.clipboard isn't there: a hidden textarea then
   async function copyText(t) {
@@ -322,7 +341,7 @@
     acts.className = "ai-acts";
     acts.appendChild(copyBtn(text, "Copy your message"));
     wrap.append(d, acts);
-    log.appendChild(wrap); scrollDown();
+    log.appendChild(wrap); scrollDown(true);
   }
   // a local line in the log (not sent, not saved)
   function note(msg, bad) {
@@ -529,7 +548,7 @@
       }
       if (!live) { b.seal(); b.finish(); }
     });
-    scrollDown();
+    scrollDown(true);
     return b;
   }
 
