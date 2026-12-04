@@ -1409,7 +1409,8 @@ def approval_outcome(name, args):
     if name in ("fs_write", "fs_edit"):
         return "A file on the robot changes"
     if name == "run_command":
-        return "The assistant runs a command on the robot"
+        # the assistant's own reason says what the command is for
+        return (a.get("reason") or "").strip() or "The assistant runs a command on the robot"
     return "The assistant wants to do this"
 
 

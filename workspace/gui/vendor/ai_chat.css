@@ -16,7 +16,7 @@
   --border2:  #2f3034;
   --text:     #dcdcdf;
   --muted:    #9c9ca3;
-  --muted2:   #6f7077;
+  --muted2:   #7d7e85;
   --ai-code:  #2b2c31;
   --ai-gap:   24px;              /* between turns */
 }
@@ -26,9 +26,9 @@
   --surface3: #e2e2e6;
   --border:   #d9d9de;
   --border2:  #e6e6ea;
-  --text:     #2b2b30;
+  --text:     #232328;
   --muted:    #6c6c72;
-  --muted2:   #a0a0a6;
+  --muted2:   #86868c;
   --ai-code:  #ffffff;
 }
 
@@ -157,7 +157,7 @@ html.ai-open .pendant-overlay { right: var(--aiw-on); }
 .ai-meta .ai-copy span { display: none; }
 .ai-turn-user:hover .ai-meta .ai-copy, .ai-meta .ai-copy:focus-visible { display: inline-flex; }
 @media (hover: none) { .ai-meta .ai-copy { display: inline-flex; } }
-.ai-when { font-size: 12px; line-height: 1; color: var(--muted2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ai-when { font-size: 12px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* a long text keeps a fixed height (--clamp-lines lines): its last line
    fades out and "Show more" sits under it; open, it shows everything +
    "Show less". Your message: 4 lines; an approval's title: 3 */
@@ -173,6 +173,7 @@ html.ai-open .pendant-overlay { right: var(--aiw-on); }
   height: 24px; padding: 0 6px; border: 0; border-radius: var(--radius-xs); background: none; cursor: pointer;
   font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: normal;
 }
+[data-theme="light"] .ai-more { color: var(--accent-h); }   /* the light accent is 3.8:1 on the panel */
 .ai-more:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .ai-more:focus-visible { outline: none; box-shadow: var(--glow); }
 .ai-more svg { transition: transform var(--motion-fast); }
@@ -206,6 +207,8 @@ html.ai-open .pendant-overlay { right: var(--aiw-on); }
   padding: 10px 12px; overflow-x: auto; font-size: 13px; line-height: 1.5;
 }
 .ai-text pre code { background: none; border: 0; padding: 0; }
+/* inline code: a soft tint of the text colour — visible on either theme */
+.ai-text :not(pre) > code { background: color-mix(in srgb, var(--text) 8%, transparent); border-color: transparent; }
 
 /* Copy, under a message: shows on hover (always on touch) */
 .ai-acts { display: flex; gap: var(--space-1); min-height: 26px; opacity: 0; transition: opacity var(--motion-fast); }
@@ -436,7 +439,7 @@ html.ai-open .pendant-overlay { right: var(--aiw-on); }
 .ai-approve[data-state="declined"] .ai-ap-mark { background: var(--muted2); color: #fff; }
 .ai-ap-hd { display: grid; gap: 2px; min-width: 0; }
 .ai-ap-k { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
-.ai-ap-title { font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.ai-ap-title { font-size: 14.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .ai-ap-title.ai-clamp-text { --clamp-lines: 3; --clamp-lh: 1.4em; }
 .ai-ap-hd .ai-more { margin: 2px 0 0 -6px; }
 .ai-ap-proj { font-size: 12.5px; color: var(--muted); }
