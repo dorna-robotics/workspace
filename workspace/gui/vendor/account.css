@@ -206,6 +206,32 @@ html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger
 .acct-phone > summary:hover { color: var(--text); }
 .acct-phone[open] { display: grid; gap: var(--space-3); }
 
+/* Log in / Create account, in Workspace's own window */
+.acct-signin { width: 440px; }
+.acct-form { display: grid; gap: var(--space-3); }
+.acct-field { display: grid; gap: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--text); }
+.acct-field input { font: inherit; font-size: var(--text-md); font-weight: 400; min-height: 44px; padding: 0 12px; box-sizing: border-box; width: 100%;
+  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface2); color: var(--text); }
+.acct-field input:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
+.acct-field input.acct-codein { font-family: var(--mono); font-size: 20px; letter-spacing: 4px; }
+.acct-pw { position: relative; display: block; }
+.acct-pw input { padding-right: 64px; }
+.acct-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 36px; min-width: 52px; padding: 0 8px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.acct-eye:hover { background: var(--surface3); }
+.acct-row { display: flex; justify-content: flex-end; margin-top: calc(-1 * var(--space-2)); }
+.acct-row .acct-textbtn { margin-left: 0; margin-right: calc(-1 * var(--space-2)); font-size: var(--text-sm); }
+.acct-form .acct-go { min-height: 44px; width: 100%; display: inline-flex; align-items: center; justify-content: center; }
+.acct-form .acct-go .acct-spin { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+.acct-msg:empty { display: none; }
+.acct-msg { margin: 0; font-size: var(--text-sm); }
+.acct-alt { margin: 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 2px; font-size: var(--text-md); color: var(--muted); }
+.acct-alt .acct-textbtn { margin-left: 0; }
+.acct-textbtn:disabled { color: var(--muted); cursor: default; background: none; }
+.acct-phone-btn { justify-self: center; margin-left: 0; color: var(--muted); font-size: var(--text-sm); }
+.acct-phone-btn:hover { color: var(--text); }
+.acct-offline { text-align: center; }
+
 @media (max-width: 560px) {
   .acct-grid { grid-template-columns: 1fr; justify-items: center; text-align: center; }
 }

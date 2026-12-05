@@ -435,20 +435,188 @@
         <div class="acct-steps">
           <div class="acct-code-label">Your code</div>
           <div class="acct-code">${esc(j.user_code)}</div>
-          <a class="acct-link" href="${esc(j.verify_url)}" target="_blank" rel="noopener">${esc(j.verify_url)}</a>
+          <p class="acct-foot">Scan the code with your phone's camera, log in, and check that this code matches.</p>
         </div>
       </div>`;
   }
 
-  async function openLogin() {
+  // ── Log in / Create account, right here ─────────────────────────
+  // Email and password, a code by email for a new account or a forgotten password; the
+  // robot's account server talks to the login service. No web page, no address.
+  const PW_HINT = "At least 8 characters, with upper- and lower-case letters, a number and a symbol.";
+  let lastEmail = "";                              // kept while the page is open (phone and back)
+  function openLogin(view) {
     closeLogin();
-    popup = openPopup(null);                       // now, while the click still counts
+    const st = { email: lastEmail, password: "", name: "", org: "", session: "", to: "" };
+    const ov = document.createElement("div");
+    ov.id = "acctModal"; ov.className = "acct-overlay";
+    ov.innerHTML = `<div class="acct-modal acct-signin" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
+      <div class="acct-modal-head"><h2 id="acctTitle"></h2>
+        <button type="button" class="btn btn-ghost btn-sm btn-icon acct-x" aria-label="Close">✕</button></div>
+      <div class="acct-modal-body"></div></div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener("click", (e) => { if (e.target === ov) closeLogin(); });
+    ov.querySelector(".acct-x").onclick = closeLogin;
+    const titleEl = ov.querySelector("#acctTitle"), body = ov.querySelector(".acct-modal-body");
+    const field = (name, label, type, ac, extra = "") => `<label class="acct-field"><span>${label}</span>
+      <input name="${name}" type="${type}" autocomplete="${ac}" ${extra} value="${esc(st[name] || "")}"></label>`;
+    const pwField = (label, ac) => `<label class="acct-field"><span>${label}</span><span class="acct-pw">
+      <input name="password" type="password" autocomplete="${ac}" maxlength="256">
+      <button type="button" class="acct-eye" aria-label="Show password" aria-pressed="false">Show</button></span></label>`;
+    const VIEWS = {
+      login: () => ["Log in", `
+        <p class="acct-lead">Log in with your Dorna account.</p>
+        ${field("email", "Email", "email", "username", 'inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254"')}
+        ${pwField("Password", "current-password")}
+        <div class="acct-row"><button type="button" class="acct-textbtn" data-go="forgot">Forgot password?</button></div>
+        <button type="submit" class="btn btn-primary acct-go">Log in</button>
+        <p class="acct-alt">New to Dorna? <button type="button" class="acct-textbtn" data-go="signup">Create an account</button></p>
+        <button type="button" class="acct-textbtn acct-phone-btn" data-go="phone">Log in with your phone instead</button>`],
+      signup: () => ["Create your Dorna account", `
+        ${field("name", "Your name", "text", "name", 'maxlength="100"')}
+        ${field("org", "Organization", "text", "organization", 'maxlength="100"')}
+        ${field("email", "Email", "email", "username", 'inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254"')}
+        ${pwField("Password", "new-password")}
+        <p class="acct-foot">${PW_HINT}</p>
+        <button type="submit" class="btn btn-primary acct-go">Create account</button>
+        <p class="acct-alt">Already have an account? <button type="button" class="acct-textbtn" data-go="login">Log in</button></p>`],
+      confirm: () => ["Check your email", `
+        <p class="acct-lead">We sent a code to <b>${esc(st.to || st.email)}</b>. Enter it to finish.</p>
+        ${field("code", "Code", "text", "one-time-code", 'inputmode="numeric" maxlength="12" class="acct-codein"')}
+        <button type="submit" class="btn btn-primary acct-go">Continue</button>
+        <p class="acct-alt">No email? Check spam, or <button type="button" class="acct-textbtn" data-act="resend">send a new code</button></p>`],
+      forgot: () => ["Reset your password", `
+        <p class="acct-lead">We'll email you a code to choose a new password.</p>
+        ${field("email", "Email", "email", "username", 'inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254"')}
+        <button type="submit" class="btn btn-primary acct-go">Send code</button>
+        <p class="acct-alt"><button type="button" class="acct-textbtn" data-go="login">Back to log in</button></p>`],
+      reset: () => ["Choose a new password", `
+        <p class="acct-lead">We sent a code to <b>${esc(st.to || st.email)}</b>.</p>
+        ${field("code", "Code", "text", "one-time-code", 'inputmode="numeric" maxlength="12" class="acct-codein"')}
+        ${pwField("New password", "new-password")}
+        <p class="acct-foot">${PW_HINT}</p>
+        <button type="submit" class="btn btn-primary acct-go">Set password and log in</button>`],
+      new_password: () => ["Choose a new password", `
+        <p class="acct-lead">Your account needs a new password before you continue.</p>
+        ${pwField("New password", "new-password")}
+        <p class="acct-foot">${PW_HINT}</p>
+        <button type="submit" class="btn btn-primary acct-go">Set password and log in</button>`],
+    };
+    let cur = "login";
+    const call = (action, extra) => post("/signin", { action, email: st.email, ...extra })
+      .catch(() => ({ ok: false, error: "Couldn't reach this system's server." }));
+    async function signedIn(r) {
+      if (st.name && st.org) await post("/profile", { name: st.name, org: st.org }).catch(() => {});
+      closeLogin();
+      await refresh(true);
+      toast(`Logged in${r.email ? " as " + r.email : ""}`, "ok");
+    }
+    async function login() {
+      const r = await call("login", { password: st.password });
+      if (r.signed_in) return signedIn(r);
+      if (r.ok && r.step === "confirm") { st.to = r.to || st.email; return show("confirm"); }
+      if (r.ok && r.step === "new_password") { st.session = r.session || ""; return show("new_password"); }
+      if (!r.ok && /isn't set up/.test(r.error || "")) return openPhoneLogin({ popup: true });
+      return r;
+    }
+    const SUBMIT = {
+      login: () => login(),
+      signup: async () => {
+        if (!st.name) return { ok: false, error: "Enter your name.", field: "name" };
+        if (!st.org) return { ok: false, error: "Enter your organization.", field: "org" };
+        const r = await call("signup", { password: st.password });
+        if (r.ok && r.step === "confirm") { st.to = r.to || st.email; return show("confirm"); }
+        if (!r.ok && /isn't set up/.test(r.error || "")) return openPhoneLogin({ popup: true });
+        return r;
+      },
+      confirm: async (f) => {
+        const r = await call("confirm", { code: f.code.value });
+        if (!r.ok) return r;
+        if (st.password) return login();
+        toast("Email confirmed — log in", "ok");
+        return show("login");
+      },
+      forgot: async () => {
+        const r = await call("forgot");
+        if (r.ok) { st.to = r.to || st.email; return show("reset"); }
+        return r;
+      },
+      reset: async (f) => {
+        const r = await call("reset", { code: f.code.value, password: st.password });
+        return r.ok ? login() : r;
+      },
+      new_password: async () => {
+        const r = await call("new_password", { password: st.password, session: st.session });
+        if (r.signed_in) return signedIn(r);
+        return r;
+      },
+    };
+    function show(v, msg) {
+      if (v === "phone") return openPhoneLogin();
+      cur = VIEWS[v] ? v : "login";
+      const [t, html] = VIEWS[cur]();
+      titleEl.textContent = t;
+      body.innerHTML = `<form class="acct-form" novalidate>${html.replace('<button type="submit"', '<p class="acct-err acct-msg" role="alert"></p><button type="submit"')}</form>
+        <p class="acct-foot acct-offline">Without logging in, this system still runs its projects.</p>`;
+      const f = body.querySelector("form"), msgEl = body.querySelector(".acct-msg");
+      if (msg) msgEl.textContent = msg;
+      body.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => { keep(f); show(b.dataset.go); }; });
+      body.querySelectorAll(".acct-eye").forEach((b) => {
+        b.onclick = () => {
+          const i = b.previousElementSibling, on = i.type === "password";
+          i.type = on ? "text" : "password"; b.textContent = on ? "Hide" : "Show";
+          b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Hide password" : "Show password");
+        };
+      });
+      const rs = body.querySelector('[data-act="resend"]');
+      if (rs) rs.onclick = async () => {
+        rs.disabled = true;
+        const r = await call("resend");
+        msgEl.textContent = r.ok ? "" : r.error || "";
+        if (r.ok) toast("New code sent", "ok");
+        setTimeout(() => { rs.disabled = false; }, 15000);
+      };
+      const first = [...f.querySelectorAll("input")].find((i) => !i.value) || f.querySelector("input");
+      if (first) setTimeout(() => first.focus(), 30);
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        keep(f);
+        const need = [...f.querySelectorAll("input")].find((i) => !i.value.trim());
+        if (need) { msgEl.textContent = `Enter your ${need.closest("label").firstElementChild.textContent.toLowerCase().replace(/^your /, "")}.`; need.focus(); return; }
+        const go = f.querySelector(".acct-go"), label = go.textContent;
+        go.disabled = true; go.innerHTML = `<span class="acct-spin"></span>`; go.setAttribute("aria-label", label);
+        msgEl.textContent = "";
+        let r;
+        try { r = await SUBMIT[cur](f); } catch (ex) { r = { ok: false, error: ex.message }; }
+        if (!document.body.contains(ov) || !body.contains(go)) return;      // moved on
+        go.disabled = false; go.textContent = label;
+        if (r && r.ok === false) {
+          msgEl.textContent = r.error || "Something went wrong — try again.";
+          const bad = r.field && f.elements[r.field];
+          (bad || (/password/i.test(r.error || "") ? f.elements.password : null) || first)?.focus();
+        }
+      };
+    }
+    function keep(f) {
+      for (const k of ["email", "name", "org"]) if (f.elements[k]) st[k] = f.elements[k].value.trim();
+      if (st.email) lastEmail = st.email = st.email.toLowerCase();
+      if (f.elements.password) st.password = f.elements.password.value;
+    }
+    show(typeof view === "string" ? view : "login");
+  }
+
+  // The phone way (and, while the Dorna server can't sign in here yet, the window way):
+  // a code the person approves on another device.
+  async function openPhoneLogin(opts) {
+    const withPopup = !!(opts && opts.popup);
+    closeLogin();
+    popup = withPopup ? openPopup(null) : null;    // now, while the click still counts
     const ov = document.createElement("div");
     ov.id = "acctModal"; ov.className = "acct-overlay";
     ov.innerHTML = `<div class="acct-modal" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
-      <div class="acct-modal-head"><h2 id="acctTitle">Log in or sign up</h2>
+      <div class="acct-modal-head"><h2 id="acctTitle">${withPopup ? "Log in or sign up" : "Log in with your phone"}</h2>
         <button type="button" class="btn btn-ghost btn-sm btn-icon acct-x" aria-label="Close">✕</button></div>
-      <div class="acct-modal-body"><div class="acct-state"><span class="acct-spin"></span>Opening Dorna sign-in…</div></div></div>`;
+      <div class="acct-modal-body"><div class="acct-state"><span class="acct-spin"></span>${withPopup ? "Opening Dorna sign-in…" : "Getting a code…"}</div></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) closeLogin(); });
     ov.querySelector(".acct-x").onclick = closeLogin;
@@ -462,7 +630,7 @@
       closePopup();
       body.innerHTML = `<div class="acct-err">${esc(e.message)}</div>
         <button type="button" class="btn btn-primary acct-retry">Try again</button>`;
-      body.querySelector(".acct-retry").onclick = openLogin;
+      body.querySelector(".acct-retry").onclick = () => openPhoneLogin(opts);
       return;
     }
     if (!document.body.contains(ov)) { closePopup(); return; }
@@ -479,15 +647,13 @@
       </div>
       <details class="acct-phone">
         <summary>Use your phone instead</summary>
-        <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in (new to Dorna? choose <b>Sign up</b>), and approve this system.</p>
         ${phoneHtml(j)}
       </details>
       <p class="acct-foot">New to Dorna? Choose <b>Sign up</b> on the sign-in page. A new account's assistant starts once Dorna adds AI credits to it. Without logging in, this system still runs its projects.</p>`
     : `
-      <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in (new to Dorna? choose <b>Sign up</b>), and approve this system.</p>
       ${phoneHtml(j)}
-      <div class="acct-state"><span class="acct-spin"></span>Waiting for approval…</div>
-      <p class="acct-foot">New to Dorna? Choose <b>Sign up</b> on the sign-in page. A new account's assistant starts once Dorna adds AI credits to it. Without logging in, this system still runs its projects.</p>`;
+      <div class="acct-state"><span class="acct-spin"></span>Waiting for you to approve on your phone…</div>
+      ${withPopup ? "" : `<button type="button" class="acct-textbtn acct-back">Use email and password instead</button>`}`;
     let qrDone = false;
     const drawQr = () => {
       if (qrDone) return; qrDone = true;
@@ -496,6 +662,8 @@
     };
     const phone = body.querySelector(".acct-phone");
     if (phone) phone.addEventListener("toggle", () => { if (phone.open) drawQr(); }); else drawQr();
+    const back = body.querySelector(".acct-back");
+    if (back) back.onclick = () => openLogin();
     const msgEl = body.querySelector(".acct-popup-msg");
     const reopen = body.querySelector(".acct-reopen");
     if (reopen) reopen.onclick = () => {
@@ -526,7 +694,7 @@
         if (phone) phone.remove();                 // that code is spent
         stateEl.innerHTML = `<span class="acct-err">${p.status === "denied" ? "The login was cancelled." : "The login expired."}</span>
           <button type="button" class="btn btn-primary btn-sm acct-retry">Try again</button>`;
-        stateEl.querySelector(".acct-retry").onclick = openLogin;
+        stateEl.querySelector(".acct-retry").onclick = () => openPhoneLogin(opts);
         return;
       }
       pollTimer = setTimeout(poll, interval);

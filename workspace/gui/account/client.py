@@ -180,18 +180,7 @@ class Account:
             return {"status": "pending", "reachable": False}
         j = j if isinstance(j, dict) else {}
         if code == 200 and j.get("token"):
-            prev = self._load()
-            if prev and prev.get("token") and prev["token"] != j["token"]:
-                try:            # never leave a replaced token valid on the server
-                    _http("POST", "/s/device/api/logout", {}, token=prev["token"], timeout=4)
-                except OSError:
-                    pass
-            with self._lock:
-                self._forget()
-                self._save({"token": j["token"], "email": j.get("email"), "account": j.get("account"),
-                            "is_admin": bool(j.get("is_admin")), "server": server_url(), "at": time.time()})
-                self._pending = None
-            self.report_projects_soon()      # outside the lock: it takes it
+            self._adopt(j)
             return {"status": "ok", "email": j.get("email")}
         if code == 428:
             return {"status": "pending"}
@@ -200,6 +189,43 @@ class Account:
                 self._pending = None
             return {"status": j.get("status") if j.get("status") in ("expired", "denied") else "expired"}
         return {"status": "pending", "error": j.get("error") or f"server answered {code}"}
+
+    def _adopt(self, j):
+        """The server's new token for this robot → stored (an older one is revoked)."""
+        prev = self._load()
+        if prev and prev.get("token") and prev["token"] != j["token"]:
+            try:            # never leave a replaced token valid on the server
+                _http("POST", "/s/device/api/logout", {}, token=prev["token"], timeout=4)
+            except OSError:
+                pass
+        with self._lock:
+            self._forget()
+            self._save({"token": j["token"], "email": j.get("email"), "account": j.get("account"),
+                        "is_admin": bool(j.get("is_admin")), "server": server_url(), "at": time.time()})
+            self._pending = None
+        self.report_projects_soon()      # outside the lock: it takes it
+
+    SIGNIN_ACTIONS = ("login", "new_password", "signup", "confirm", "resend", "forgot", "reset")
+
+    def signin(self, action, fields, device_name=None):
+        """Sign in / sign up in Workspace's own window (the server's /s/device/signin: email and
+        password, codes by email). → {ok: True, email} once signed in, the server's next step
+        ({step: confirm | new_password | reset, ...}), {ok: True} or {ok: False, error}."""
+        if action not in self.SIGNIN_ACTIONS:
+            return {"ok": False, "error": "bad request"}
+        body = {k: str(fields.get(k) or "") for k in ("email", "password", "code", "session")}
+        body.update(action=action, device_name=device_name or socket.gethostname())
+        try:
+            code, j = _http("POST", "/s/device/signin", body, timeout=20)
+        except OSError:
+            return {"ok": False, "error": "Couldn't reach Dorna — check this system's internet connection."}
+        j = j if isinstance(j, dict) else {}
+        if code == 200 and j.get("token"):
+            self._adopt(j)
+            return {"ok": True, "signed_in": True, "email": j.get("email")}
+        if code == 200:
+            return {"ok": True, **j}
+        return {"ok": False, "error": j.get("error") or f"The Dorna server answered {code}."}
 
     def logout(self):
         d = self._load()

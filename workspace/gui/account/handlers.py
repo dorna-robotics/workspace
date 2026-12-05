@@ -3,6 +3,7 @@
     GET  /account/api/status        {logged_in, email?, account?, is_admin?, usage?, server, reachable?}
     POST /account/api/login/start   {user_code, verify_url, expires_in}
     POST /account/api/login/poll    {status: pending|ok|expired|denied}
+    POST /account/api/signin        {action, email, password?, code?} (Settings' own sign-in window)
     POST /account/api/logout        {ok}
     GET  /account/api/components    {all, types, library}
 
@@ -143,6 +144,19 @@ class LoginPollHandler(_JsonHandler):
         self.write(await _off_loop(account.poll_login))
 
 
+class SignInHandler(_JsonHandler):
+    """POST {action, email, password?, code?, session?} → the Dorna server's sign-in, from
+    Settings' own window (Account.signin)."""
+    async def post(self):
+        b = self.body()
+        act = str(b.get("action") or "")
+        if act in ("login", "new_password") and account.logged_in():
+            self.set_status(409)
+            self.write({"ok": False, "error": "already logged in — log out first"})
+            return
+        self.write(await _off_loop(account.signin, act, b))
+
+
 class LogoutHandler(_JsonHandler):
     async def post(self):
         self.write(await _off_loop(account.logout))
@@ -187,6 +201,7 @@ def routes():
         (r"/account/api/status", StatusHandler),
         (r"/account/api/login/start", LoginStartHandler),
         (r"/account/api/login/poll", LoginPollHandler),
+        (r"/account/api/signin", SignInHandler),
         (r"/account/api/logout", LogoutHandler),
         (r"/account/api/profile", ProfileHandler),
         (r"/account/api/avatar", AvatarHandler),
