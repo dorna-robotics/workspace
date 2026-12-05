@@ -160,7 +160,8 @@ html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger
 }
 .acct-modal-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-5) 0; }
 .acct-modal-head h2 { flex: 1; margin: 0; font-size: var(--text-xl); font-weight: 700; }
-.acct-x { min-width: 44px; min-height: 44px; }
+/* Same close button as Settings (.set-x), in the header row instead of pinned to the corner. */
+.acct-x { position: static; flex: none; margin: -8px -8px -8px 0; }
 .acct-modal-body { padding: var(--space-4) var(--space-5) var(--space-5); display: grid; gap: var(--space-4); }
 .acct-lead { margin: 0; font-size: var(--text-md); color: var(--muted); }
 .acct-grid { display: grid; grid-template-columns: 180px 1fr; gap: var(--space-5); align-items: center; }

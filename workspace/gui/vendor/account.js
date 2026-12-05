@@ -35,6 +35,7 @@
     body: JSON.stringify(body || {}) }).then((r) => r.json());
   const toast = (msg, kind) => { try { window.showToast ? window.showToast(msg, kind || "") : console.log(msg); } catch (_) {} };
 
+  const CLOSE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
   const USER_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>`;
 
   // ── status ───────────────────────────────────────────────────────
@@ -181,7 +182,7 @@
           <div class="set-tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" class="set-tab" data-tab="${k}">${TAB_ICONS[k]}<span>${t}</span>${k === "updates" ? `<span class="set-tab-n"${updates ? "" : " hidden"}>${updates || ""}</span>` : ""}</button>`).join("")}</div>
         </nav>
         <section class="set-main" role="tabpanel"></section>
-        <button type="button" class="set-x" aria-label="Close settings" title="Close (Esc)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        <button type="button" class="set-x" aria-label="Close settings" title="Close (Esc)">${CLOSE_ICON}</button>
       </div>`;
     document.body.appendChild(ov);
     settingsEl = ov;
@@ -453,7 +454,7 @@
     ov.id = "acctModal"; ov.className = "acct-overlay";
     ov.innerHTML = `<div class="acct-modal acct-signin" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
       <div class="acct-modal-head"><h2 id="acctTitle"></h2>
-        <button type="button" class="btn btn-ghost btn-sm btn-icon acct-x" aria-label="Close">✕</button></div>
+        <button type="button" class="set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
       <div class="acct-modal-body"></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) closeLogin(); });
@@ -684,7 +685,7 @@
     ov.id = "acctModal"; ov.className = "acct-overlay";
     ov.innerHTML = `<div class="acct-modal" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
       <div class="acct-modal-head"><h2 id="acctTitle">${withPopup ? "Log in or sign up" : "Log in with your phone"}</h2>
-        <button type="button" class="btn btn-ghost btn-sm btn-icon acct-x" aria-label="Close">✕</button></div>
+        <button type="button" class="set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
       <div class="acct-modal-body"><div class="acct-state"><span class="acct-spin"></span>${withPopup ? "Opening Dorna sign-in…" : "Getting a code…"}</div></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) closeLogin(); });
