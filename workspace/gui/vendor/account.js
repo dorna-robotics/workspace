@@ -208,7 +208,7 @@
     if (painted === "updates") unmountUpdates();
     painted = tab;
     main.scrollTop = 0;
-    const loginBtn = `<button type="button" class="btn btn-primary set-login">Log in</button>`;
+    const loginBtn = `<button type="button" class="btn btn-primary set-login">Log in or sign up</button>`;
     if (tab === "account") {
       const reach = status && status.reachable !== false;
       main.innerHTML = title("Account") + (on
@@ -221,7 +221,7 @@
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">Not logged in</div>
-              <div class="set-row-d">This system runs in offline mode. Log in to use the assistant.</div></div>${loginBtn}</div>`));
+              <div class="set-row-d">This system runs in offline mode. Log in to use the assistant — new to Dorna? Sign up in the same window.</div></div>${loginBtn}</div>`));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         closeSettings();
         await post("/logout").catch(() => null);
@@ -361,7 +361,7 @@
     const ov = document.createElement("div");
     ov.id = "acctModal"; ov.className = "acct-overlay";
     ov.innerHTML = `<div class="acct-modal" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
-      <div class="acct-modal-head"><h2 id="acctTitle">Log in to your Dorna account</h2>
+      <div class="acct-modal-head"><h2 id="acctTitle">Log in or sign up</h2>
         <button type="button" class="btn btn-ghost btn-sm btn-icon acct-x" aria-label="Close">✕</button></div>
       <div class="acct-modal-body"><div class="acct-state"><span class="acct-spin"></span>Opening Dorna sign-in…</div></div></div>`;
     document.body.appendChild(ov);
@@ -389,20 +389,20 @@
     const popped = !!(popup && !popup.closed);
     body.innerHTML = popped ? `
       <div class="acct-popup">
-        <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-popup-msg">Finish signing in in the window that opened.</span></div>
+        <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-popup-msg">Finish in the window that opened — log in, or choose <b>Sign up</b> if you're new.</span></div>
         <button type="button" class="acct-textbtn acct-reopen">Reopen sign-in window</button>
       </div>
       <details class="acct-phone">
         <summary>Use your phone instead</summary>
-        <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this system.</p>
+        <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in (new to Dorna? choose <b>Sign up</b>), and approve this system.</p>
         ${phoneHtml(j)}
       </details>
-      <p class="acct-foot">Without logging in, this system still runs its projects (offline mode). Logging in adds the assistant.</p>`
+      <p class="acct-foot">New to Dorna? Choose <b>Sign up</b> on the sign-in page. A new account's assistant starts once Dorna adds AI credits to it. Without logging in, this system still runs its projects.</p>`
     : `
-      <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this system.</p>
+      <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in (new to Dorna? choose <b>Sign up</b>), and approve this system.</p>
       ${phoneHtml(j)}
       <div class="acct-state"><span class="acct-spin"></span>Waiting for approval…</div>
-      <p class="acct-foot">Without logging in, this system still runs its projects (offline mode). Logging in adds the assistant.</p>`;
+      <p class="acct-foot">New to Dorna? Choose <b>Sign up</b> on the sign-in page. A new account's assistant starts once Dorna adds AI credits to it. Without logging in, this system still runs its projects.</p>`;
     let qrDone = false;
     const drawQr = () => {
       if (qrDone) return; qrDone = true;
@@ -415,7 +415,7 @@
     const reopen = body.querySelector(".acct-reopen");
     if (reopen) reopen.onclick = () => {
       const w = openPopup(signInUrl);
-      if (w) { popup = w; if (msgEl) msgEl.textContent = "Finish signing in in the window that opened."; }
+      if (w) { popup = w; if (msgEl) msgEl.innerHTML = "Finish in the window that opened — log in, or choose <b>Sign up</b> if you're new."; }
       else if (phone) { phone.open = true; }
     };
     if (popped) {
