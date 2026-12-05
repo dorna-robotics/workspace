@@ -141,10 +141,12 @@ class Account:
             self._forget()
 
     # ── login ────────────────────────────────────────────────────────
-    def start_login(self, device_name=None):
+    def start_login(self, device_name=None, google=False):
+        """A sign-in the robot then polls for (poll_login): the phone way's code, or with
+        google=True a Google window's address (auth_url) that approves the same kind of code."""
         name = device_name or socket.gethostname()
         try:
-            code, j = _http("POST", "/s/device/start", {"device_name": name})
+            code, j = _http("POST", "/s/device/google" if google else "/s/device/start", {"device_name": name})
         except OSError as e:
             raise AccountError(f"Can't reach the Dorna account server ({server_url()}): {e}")
         if code != 200 or not isinstance(j, dict) or not j.get("device_code"):
@@ -157,8 +159,11 @@ class Account:
                 "interval": float(j.get("interval") or 3), "polled": 0.0,
             }
             p = self._pending
-        return {"user_code": p["user_code"], "verify_url": p["verify_url"],
-                "expires_in": int(p["expires_at"] - time.time()), "interval": p["interval"]}
+        out = {"user_code": p["user_code"], "verify_url": p["verify_url"],
+               "expires_in": int(p["expires_at"] - time.time()), "interval": p["interval"]}
+        if google:
+            out["auth_url"] = j.get("auth_url", "")
+        return out
 
     def poll_login(self):
         """→ {status: pending|ok|expired|denied|none, ...}"""

@@ -224,6 +224,7 @@ html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger
 .acct-form .acct-go { min-height: 44px; width: 100%; display: inline-flex; align-items: center; justify-content: center; }
 .acct-form .acct-go .acct-spin { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
 .acct-msg:empty { display: none; }
+.acct-spin[hidden] { display: none; }
 .acct-msg { margin: 0; font-size: var(--text-sm); }
 .acct-alt { margin: 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 2px; font-size: var(--text-md); color: var(--muted); }
 .acct-alt .acct-textbtn { margin-left: 0; }
@@ -231,6 +232,13 @@ html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger
 .acct-phone-btn { justify-self: center; margin-left: 0; color: var(--muted); font-size: var(--text-sm); }
 .acct-phone-btn:hover { color: var(--text); }
 .acct-offline { text-align: center; }
+.acct-google { min-height: 44px; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: inherit; font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+.acct-google:hover { background: var(--surface2); }
+.acct-google:focus-visible { outline: none; box-shadow: var(--glow); }
+.acct-or { display: flex; align-items: center; gap: var(--space-3); color: var(--muted); font-size: var(--text-sm); }
+.acct-or::before, .acct-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 
 @media (max-width: 560px) {
   .acct-grid { grid-template-columns: 1fr; justify-items: center; text-align: center; }

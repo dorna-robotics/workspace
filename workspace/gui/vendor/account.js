@@ -402,7 +402,7 @@
     const y = Math.max(0, Math.round((window.screenY || 0) + ((window.outerHeight || h) - h) / 2));
     return `popup=yes,width=${w},height=${h},left=${x},top=${y}`;
   }
-  function openPopup(url) {
+  function openPopup(url, waitText) {
     let w = null;
     try { w = window.open(url || "about:blank", POPUP_NAME, popupFeatures()); } catch (_) { w = null; }
     if (!w) return null;
@@ -411,7 +411,7 @@
         w.document.title = "Dorna sign-in";
         const dark = theme() === "dark";                // the platform's --bg / --muted, until the sign-in page loads
         w.document.body.style.cssText = `margin:0;display:grid;place-items:center;min-height:100vh;font:15px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:${dark ? "#8e8e93" : "#86868b"};background:${dark ? "#000" : "#f2f2f7"}`;
-        w.document.body.textContent = "Opening Dorna sign-in…";
+        w.document.body.textContent = waitText || "Opening Dorna sign-in…";
       } catch (_) {}
     }
     try { w.focus(); } catch (_) {}
@@ -443,6 +443,7 @@
   // ── Log in / Create account, right here ─────────────────────────
   // Email and password, a code by email for a new account or a forgotten password; the
   // robot's account server talks to the login service. No web page, no address.
+  const GOOGLE_G = `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>`;
   const PW_HINT = "At least 8 characters, with upper- and lower-case letters, a number and a symbol.";
   let lastEmail = "";                              // kept while the page is open (phone and back)
   function openLogin(view) {
@@ -465,7 +466,8 @@
       <button type="button" class="acct-eye" aria-label="Show password" aria-pressed="false">Show</button></span></label>`;
     const VIEWS = {
       login: () => ["Log in", `
-        <p class="acct-lead">Log in with your Dorna account.</p>
+        <button type="button" class="acct-google" data-act="google">${GOOGLE_G}<span>Continue with Google</span></button>
+        <div class="acct-or"><span>or</span></div>
         ${field("email", "Email", "email", "username", 'inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254"')}
         ${pwField("Password", "current-password")}
         <div class="acct-row"><button type="button" class="acct-textbtn" data-go="forgot">Forgot password?</button></div>
@@ -473,6 +475,8 @@
         <p class="acct-alt">New to Dorna? <button type="button" class="acct-textbtn" data-go="signup">Create an account</button></p>
         <button type="button" class="acct-textbtn acct-phone-btn" data-go="phone">Log in with your phone instead</button>`],
       signup: () => ["Create your Dorna account", `
+        <button type="button" class="acct-google" data-act="google">${GOOGLE_G}<span>Continue with Google</span></button>
+        <div class="acct-or"><span>or</span></div>
         ${field("name", "Your name", "text", "name", 'maxlength="100"')}
         ${field("org", "Organization", "text", "organization", 'maxlength="100"')}
         ${field("email", "Email", "email", "username", 'inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254"')}
@@ -496,6 +500,10 @@
         ${pwField("New password", "new-password")}
         <p class="acct-foot">${PW_HINT}</p>
         <button type="submit" class="btn btn-primary acct-go">Set password and log in</button>`],
+      about: () => ["About you", `
+        ${field("name", "Your name", "text", "name", 'maxlength="100"')}
+        ${field("org", "Organization", "text", "organization", 'maxlength="100"')}
+        <button type="submit" class="btn btn-primary acct-go">Continue</button>`],
       new_password: () => ["Choose a new password", `
         <p class="acct-lead">Your account needs a new password before you continue.</p>
         ${pwField("New password", "new-password")}
@@ -507,9 +515,60 @@
       .catch(() => ({ ok: false, error: "Couldn't reach this system's server." }));
     async function signedIn(r) {
       if (st.name && st.org) await post("/profile", { name: st.name, org: st.org }).catch(() => {});
-      closeLogin();
       await refresh(true);
+      if (!document.body.contains(ov)) return;
+      if (status && status.logged_in && !(status.name && status.org)) {       // Google: no organization yet
+        st.name = st.name || status.name || ""; st.org = st.org || status.org || "";
+        st.signedEmail = r.email;
+        return show("about");
+      }
+      closeLogin();
       toast(`Logged in${r.email ? " as " + r.email : ""}`, "ok");
+    }
+    // Google: its own small window (Google's page); this one waits for it
+    async function google() {
+      clearTimeout(pollTimer); pollTimer = null;
+      closePopup();
+      popup = openPopup(null, "Opening Google…");   // now, while the click still counts
+      titleEl.textContent = "Continue with Google";
+      body.innerHTML = `<div class="acct-popup">
+          <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-g-msg">Finish in the Google window.</span></div>
+          <button type="button" class="acct-textbtn acct-g-again" hidden>Open the Google window again</button></div>
+        <p class="acct-alt"><button type="button" class="acct-textbtn acct-g-back">Use email and password instead</button></p>`;
+      const msgEl = body.querySelector(".acct-g-msg"), again = body.querySelector(".acct-g-again");
+      body.querySelector(".acct-g-back").onclick = () => { clearTimeout(pollTimer); pollTimer = null; closePopup(); show("login"); };
+      let j;
+      try {
+        j = await post("/login/start", { google: true });
+        if (!j || !j.auth_url) throw new Error((j && j.error) || "Couldn't start Google sign-in.");
+      } catch (e) {
+        closePopup();
+        return show(cur === "signup" ? "signup" : "login", /isn't set up/.test(e.message) ? "Google sign-in isn't available yet — use email and password." : e.message);
+      }
+      if (!document.body.contains(ov)) { closePopup(); return; }
+      const reopen = () => { const w = openPopup(j.auth_url, "Opening Google…"); if (w) popup = w; return !!w; };
+      if (popup && !popup.closed) { try { popup.location.href = j.auth_url; } catch (_) { closePopup(); } }
+      const spin = body.querySelector(".acct-spin");
+      const stuck = (t) => { msgEl.textContent = t; again.hidden = false; spin.hidden = true; };
+      if (!popup || popup.closed) stuck("Your browser blocked the Google window.");
+      again.onclick = () => { if (reopen()) { msgEl.textContent = "Finish in the Google window."; again.hidden = true; spin.hidden = false; } };
+      const watch = setInterval(() => {
+        if (!document.body.contains(ov)) return clearInterval(watch);
+        if (popup && popup.closed && again.hidden) stuck("The Google window was closed.");
+      }, 700);
+      const every = Math.max(1, Number(j.interval) || 2) * 1000;
+      const poll = async () => {
+        if (!document.body.contains(ov)) return;
+        let p;
+        try { p = await post("/login/poll"); } catch (_) { p = { status: "pending" }; }
+        if (p.status === "ok") { clearInterval(watch); closePopup(); return signedIn(p); }
+        if (p.status === "expired" || p.status === "denied" || p.status === "none") {
+          clearInterval(watch); closePopup();
+          return show("login", "That sign-in expired — try again.");
+        }
+        pollTimer = setTimeout(poll, every);
+      };
+      pollTimer = setTimeout(poll, every);
     }
     async function login() {
       const r = await call("login", { password: st.password });
@@ -545,6 +604,14 @@
         const r = await call("reset", { code: f.code.value, password: st.password });
         return r.ok ? login() : r;
       },
+      about: async () => {
+        const r = await post("/profile", { name: st.name, org: st.org }).catch(() => ({ ok: false, error: "Couldn't save it." }));
+        if (!r || !r.ok) return r || { ok: false };
+        if (status) { status.name = r.name; status.org = r.org; }
+        closeLogin();
+        await refresh(true);
+        toast(`Logged in${st.signedEmail ? " as " + st.signedEmail : ""}`, "ok");
+      },
       new_password: async () => {
         const r = await call("new_password", { password: st.password, session: st.session });
         if (r.signed_in) return signedIn(r);
@@ -557,7 +624,7 @@
       const [t, html] = VIEWS[cur]();
       titleEl.textContent = t;
       body.innerHTML = `<form class="acct-form" novalidate>${html.replace('<button type="submit"', '<p class="acct-err acct-msg" role="alert"></p><button type="submit"')}</form>
-        <p class="acct-foot acct-offline">Without logging in, this system still runs its projects.</p>`;
+        ${cur === "about" ? "" : `<p class="acct-foot acct-offline">Without logging in, this system still runs its projects.</p>`}`;
       const f = body.querySelector("form"), msgEl = body.querySelector(".acct-msg");
       if (msg) msgEl.textContent = msg;
       body.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => { keep(f); show(b.dataset.go); }; });
@@ -568,6 +635,8 @@
           b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Hide password" : "Show password");
         };
       });
+      const gb = body.querySelector('[data-act="google"]');
+      if (gb) gb.onclick = () => { keep(f); google(); };
       const rs = body.querySelector('[data-act="resend"]');
       if (rs) rs.onclick = async () => {
         rs.disabled = true;
