@@ -73,7 +73,7 @@
 .set-x:focus-visible { outline: none; box-shadow: var(--glow); }
 
 /* One grammar for every tab (Updates too — /orchestrator/system.js draws
-   into it): the title and one line, then sections. A section is a label
+   into it): the title, then sections. A section is a label
    and ONE grouped card; inside, rows split by hairlines. No other boxes,
    no uppercase labels; one button size, one pill. */
 .set-title h3 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }

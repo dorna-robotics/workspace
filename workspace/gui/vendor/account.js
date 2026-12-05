@@ -127,9 +127,11 @@
   }
 
   // ── Settings: a large modal, tabs down the side ──────────────────
-  // One grammar for every tab (account.css): a title and one line, then
-  // sections — a label and one grouped card of rows.
-  const title = (t, p) => `<header class="set-title"><h3>${t}</h3><p>${p}</p></header>`;
+  // One grammar for every tab (account.css): a title, then sections — a
+  // label and one grouped card of rows. No line under the title: it would
+  // list the tab's contents and go stale as features are added; each row
+  // explains itself.
+  const title = (t) => `<header class="set-title"><h3>${t}</h3></header>`;
   const sec = (label, inner, right) => `<section class="set-sec"><div class="set-sec-l"><span>${label}</span>${right ? `<span class="r">${right}</span>` : ""}</div><div class="set-group">${inner}</div></section>`;
   const row = (t, d, end) => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
   // the assistant's approvals (gui/ai/settings.py): which of its actions wait for an OK
@@ -209,38 +211,38 @@
     const loginBtn = `<button type="button" class="btn btn-primary set-login">Log in</button>`;
     if (tab === "account") {
       const reach = status && status.reachable !== false;
-      main.innerHTML = title("Account", "The Dorna account this robot is signed in to.") + (on
+      main.innerHTML = title("Account") + (on
         ? sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">${esc(status.email || status.account || "")}</div>
               <div class="set-row-d">${esc(status.account || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
-          + sec("Session", row("Log out", "Disconnects this robot from your account. Projects keep running; the assistant is off until you log in again.",
+          + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">Not logged in</div>
-              <div class="set-row-d">This robot runs in offline mode. Log in to use the assistant.</div></div>${loginBtn}</div>`));
+              <div class="set-row-d">This system runs in offline mode. Log in to use the assistant.</div></div>${loginBtn}</div>`));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         closeSettings();
         await post("/logout").catch(() => null);
         await refresh();
-        toast("Logged out — this robot runs in offline mode", "");
+        toast("Logged out — this system runs in offline mode", "");
       });
     } else if (tab === "updates") {
-      main.innerHTML = title("Updates", "Installed software and available upgrades. The robot restarts after an upgrade.") + `<div class="set-sys"></div>`;
+      main.innerHTML = title("Updates") + `<div class="set-sys"></div>`;
       mountUpdates(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
-      main.innerHTML = title("AI", "Your AI usage, and which of the assistant's actions wait for your approval.") + (on
+      main.innerHTML = title("AI") + (on
         ? sec("Usage", `<div class="set-row"><div class="set-usage">${usageHtml(status.usage)}</div></div>`)
           + sec("Approvals", APPROVALS.map(([v, t, d]) => `
               <label class="set-row set-choice${v === "none" ? " risky" : ""}"><input type="radio" name="setApprovals" value="${v}"${approvals === v ? " checked" : ""}/>
                 <span class="set-row-main"><span class="set-row-t">${esc(t)}${v === "all" ? " <em>Default</em>" : ""}</span><span class="set-row-d">${esc(d)}</span></span></label>`).join(""),
-              "Saved for you on this robot")
+              "Saved for you on this system")
         : sec("Assistant", row("Log in to use the assistant", "Usage and approvals belong to your Dorna account. Projects run without logging in.", loginBtn)));
       main.querySelectorAll('input[name="setApprovals"]').forEach((r) => { r.onchange = () => saveApprovals(r.value); });
     } else if (tab === "look") {
       const cur = document.documentElement.getAttribute("data-theme") || "light";
-      main.innerHTML = title("Appearance", "Light or dark theme for every page in this browser.") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">
+      main.innerHTML = title("Appearance") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">
         ${[["light", "Light"], ["dark", "Dark"]].map(([v, t]) => `<button type="button" role="radio" aria-checked="${cur === v}" class="set-theme${cur === v ? " on" : ""}" data-theme-pick="${v}">
           <span class="set-theme-prev ${v}"><i></i><i></i><i></i></span><span>${t}</span></button>`).join("")}</div>`);
       main.querySelectorAll(".set-theme").forEach((b) => {
@@ -389,15 +391,15 @@
       </div>
       <details class="acct-phone">
         <summary>Use your phone instead</summary>
-        <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this robot.</p>
+        <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this system.</p>
         ${phoneHtml(j)}
       </details>
-      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant.</p>`
+      <p class="acct-foot">Without logging in, this system still runs its projects (offline mode). Logging in adds the assistant.</p>`
     : `
-      <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this robot.</p>
+      <p class="acct-lead">On your phone or computer, open the link or scan the code, sign in, and approve this system.</p>
       ${phoneHtml(j)}
       <div class="acct-state"><span class="acct-spin"></span>Waiting for approval…</div>
-      <p class="acct-foot">Without logging in, this robot still runs its projects (offline mode). Logging in adds the assistant.</p>`;
+      <p class="acct-foot">Without logging in, this system still runs its projects (offline mode). Logging in adds the assistant.</p>`;
     let qrDone = false;
     const drawQr = () => {
       if (qrDone) return; qrDone = true;

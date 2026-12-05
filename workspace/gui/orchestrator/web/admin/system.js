@@ -143,7 +143,7 @@ function viewUnit() {
     table = `<div class="set-row"><div class="set-row-d">The software parts are listed here after the first upgrade from this page.</div></div>`;
   }
   if (!host) return;
-  host.innerHTML = section("This robot", "", rows, "", true)
+  host.innerHTML = section("This system", "", rows, "", true)
     + section("Software", "", table,
       `<div class="spacer"></div><button class="btn" id="btnSysCheck">Check again</button>`
       + (s.running ? `<button class="btn btn-primary" id="btnSysFollow">Show progress</button>`
@@ -155,17 +155,17 @@ function viewUnit() {
 // ── the CONFIRM ─────────────────────────────────────────────────────────
 function viewConfirm() {
   const s = S;
-  let html = `<div class="ver-sub">Installs the latest version of every part below, then restarts the unit. Takes several minutes — keep this page open.</div>`;
+  let html = `<div class="ver-sub">Installs the latest version of every part below, then restarts the system. Takes several minutes — keep this page open.</div>`;
   const runs = s.launched || [];
   if (runs.length) {
     const active = runs.filter(r => r.run_active);
     html += warn(`<b>${plural(runs.length, "project")} launched</b> — ${runs.map(r => esc(r.name) + (r.run_active ? " (running)" : "")).join(", ")}. `
       + `The upgrade stops the orchestrator: ${active.length ? "every run ends, " : ""}every project stops and its devices are released.`, active.length > 0);
   }
-  html += warn(`<b>The unit reboots</b> at the end — the pendant, the kiosk and every open page lose the bench for about a minute.`);
+  html += warn(`<b>The system reboots</b> at the end — the pendant, the kiosk and every open page lose the connection for about a minute.`);
   if (!s.record) html += warn(`This unit has not been upgraded from here before, so the changes to each part can't be listed yet. They will be next time.`);
   for (const p of s.parts) html += partWarnings(p).join("");
-  html += warn(`If something fails to start, the unit is <b>not restarted</b>. If this page can't reconnect, check the log over SSH: <code>journalctl -u ${esc(s.unit)}</code>.`);
+  html += warn(`If something fails to start, the system is <b>not restarted</b>. If this page can't reconnect, check the log over SSH: <code>journalctl -u ${esc(s.unit)}</code>.`);
   html += `<div class="ver-label">Will run</div><ul class="ver-cmds sh"><li>systemd-run --unit=${esc(s.unit)} --collect ${esc(s.helper_path)}</li></ul>`;
   card("Confirm upgrade", "", html,
     `<div class="spacer"></div><button class="btn" id="btnSysCancel">Cancel</button><button class="btn btn-warn" id="btnSysGo">Upgrade and reboot</button>`);
@@ -223,10 +223,10 @@ function viewProgress() {
     // Why the page lost the unit — said only when the step explains it.
     const off = fmtDur((Date.now() - run.down) / 1000);
     const [k, h, sub] = last === "reboot"
-      ? ["Rebooting", "The unit is restarting", "Everything is installed."]
+      ? ["Rebooting", "The system is restarting", "Everything is installed."]
       : last === "services"
       ? ["Reconnecting", "Restarting the services", "The connection drops while the new version starts."]
-      : ["Reconnecting", "Connection lost", "The upgrade keeps running on the unit."];
+      : ["Reconnecting", "Connection lost", "The upgrade keeps running on the system."];
     card("Upgrading", meta, `<div class="sys-big"><div class="ring"></div>
         <div class="sys-k">${k} · ${off}</div>
         <h2>${h}</h2>
@@ -238,7 +238,7 @@ function viewProgress() {
   const stick = !keep || keep.scrollTop + keep.clientHeight >= keep.scrollHeight - 8;
   card("Upgrading", meta, `${steps()}<div class="ver-label">Live log — journalctl -u ${esc(S ? S.unit : "dorna-upgrade")}</div>
     <pre class="sys-log" id="sysLog">${esc(run.lines.slice(-400).map(l => l.text).join("\n")) || "Waiting for the first line…"}</pre>`,
-    `<span class="ver-sub">Keep this page open — it reconnects on its own when the unit restarts.</span>`);
+    `<span class="ver-sub">Keep this page open — it reconnects on its own when the system restarts.</span>`);
   const log = q("sysLog");
   if (log && stick) log.scrollTop = log.scrollHeight;
 }
@@ -297,9 +297,9 @@ function viewResult() {
     }).join("");
     const head = ok
       ? `<div class="sys-big"><div class="tick">✓</div><h2>${failed.length ? "Upgraded, with failures" : "Upgraded"}</h2>
-         <div class="ver-sub">The unit rebooted and the orchestrator is back.${failed.length ? ` ${plural(failed.length, "part")} failed — see below and the full log.` : ""} Launch your projects again.</div></div>`
+         <div class="ver-sub">The system rebooted and the orchestrator is back.${failed.length ? ` ${plural(failed.length, "part")} failed — see below and the full log.` : ""} Launch your projects again.</div></div>`
       : `<div class="sys-big"><div class="bang">!</div><h2>Stopped before the reboot</h2>
-         <div class="ver-sub">${esc(r.reason || "")}. The parts before it are installed; the unit was NOT rebooted.</div></div>`;
+         <div class="ver-sub">${esc(r.reason || "")}. The parts before it are installed; the system was NOT rebooted.</div></div>`;
     card(ok ? "Upgrade finished" : "Upgrade stopped",
       `${fmtWhen(r.started)} → ${fmtWhen(r.finished)} · ${fmtDur((new Date(r.finished) - new Date(r.started)) / 1000)}`,
       head + (rows ? `<table class="sys-t"><tr><th>Part</th><th>Before</th><th>Now</th></tr>${rows}</table>` : "")
@@ -324,13 +324,13 @@ function viewResult() {
 
 // ── load ────────────────────────────────────────────────────────────────
 async function refresh(fetchRemote) {
-  card("This robot", "", `<div class="ver-busy">${fetchRemote ? "Checking for updates…" : "Loading…"}</div>`);
+  card("This system", "", `<div class="ver-busy">${fetchRemote ? "Checking for updates…" : "Loading…"}</div>`);
   try {
     S = await apiFetch(`/system?fetch=${fetchRemote ? 1 : 0}`);
     // A fresh check is the nav badge's news too (vendor/nav.js).
     if (fetchRemote && window.__navSystemRefresh) window.__navSystemRefresh();
   } catch (e) {
-    card("This robot", "", warn(esc(String(e.message || e)), true),
+    card("This system", "", warn(esc(String(e.message || e)), true),
       `<div class="spacer"></div><button class="btn btn-primary" id="btnSysCheck">Check again</button>`);
     onFoot({ btnSysCheck: () => refresh(true) });
     return;
