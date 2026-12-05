@@ -232,8 +232,7 @@
       main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof-row")));
       wirePic(main.querySelector(".set-prof-row"));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
-        closeSettings();
-        await post("/logout").catch(() => null);
+        await post("/logout").catch(() => null);         // Settings stays open: Account redraws as logged out
         await refresh();
         toast("Logged out — this system runs in offline mode", "");
       });
@@ -262,7 +261,8 @@
         };
       });
     }
-    main.querySelector(".set-login")?.addEventListener("click", () => { closeSettings(); openLogin(); });
+    // the login opens over Settings; closing it (done or cancelled) shows this tab again, redrawn
+    main.querySelector(".set-login")?.addEventListener("click", () => openLogin());
   }
   function shrinkPic(fileObj) {
     return new Promise((res, rej) => {
@@ -771,11 +771,12 @@
     };
     pollTimer = setTimeout(poll, interval);
   }
-  // Escape closes Settings / the login — and only that (the chat panel stays open)
+  // Escape closes the top window only: the login (it sits over Settings), then
+  // Settings — and nothing else (the chat panel stays open)
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !(settingsEl || document.getElementById("acctModal"))) return;
     e.stopImmediatePropagation();
-    closeLogin(); closeSettings();
+    if (document.getElementById("acctModal")) closeLogin(); else closeSettings();
   }, true);
 
   // ── updates waiting (the old System nav badge) ──────────────────
