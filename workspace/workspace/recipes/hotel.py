@@ -107,14 +107,10 @@ class Hotel(Recipe):
             if not motion_prm:
                 raise RecipeError("place_setting failed — could not compute place parameters")
 
-            # update approach — the entry point and the slide-in are ONE
-            # group: with fuse on they ride with the travel as one motion,
-            # so the robot does not stop at the shelf entry
+            # update approach
             motion_prm["approach"] = [
-                            [
-                                [self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0],
-                                [60+gap, 0, motion_prm["height_container"] + padding, 0, 0, 0]
-                            ],
+                            [[self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
+                            [[60+gap, 0, motion_prm["height_container"] + padding, 0, 0, 0]],
                             [
                                 [0, 0, motion_prm["height_container"] + padding, 0, 0, 0],
                                 motion_prm["contact"]
