@@ -74,7 +74,8 @@
   const initial = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
   function avatar(cls) {
     const on = status && status.logged_in;
-    return `<div class="acct-avatar ${cls || ""}${on ? "" : " off"}" aria-hidden="true">${on ? esc(initial(status.name || status.email || status.account)) : USER_ICON}${on && status.reachable === false ? '<i class="acct-offdot"></i>' : ""}</div>`;
+    const pic = on && status.avatar ? ` has-pic" style="background-image:url('/account/api/avatar?v=${encodeURIComponent(status.avatar)}')` : "";
+    return `<div class="acct-avatar ${cls || ""}${on ? "" : " off"}${pic}" aria-hidden="true">${pic ? "" : on ? esc(initial(status.name || status.email || status.account)) : USER_ICON}${on && status.reachable === false ? '<i class="acct-offdot"></i>' : ""}</div>`;
   }
 
   function render() {
@@ -216,21 +217,18 @@
       const reach = status && status.reachable !== false;
       const known = !!(status && status.name && status.org);
       main.innerHTML = title("Account") + (on
-        ? sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
+        ? sec("Profile", `<div class="set-row set-prof-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">${esc(status.name || status.email || status.account || "")}</div>
-              <div class="set-row-d">${status.org ? esc(status.org) + " · " : ""}${esc(status.email || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
-              <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`
-            + `<div class="set-row set-prof"><div class="set-row-main">
-                <div class="set-row-t">${known ? "Name and organization" : "Add your name and organization"}</div>
-</div>
-                <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${known ? "Edit" : "Add"}</button></div>`
+              <div class="set-row-d">${known ? esc(status.org) + " · " : ""}${esc(status.email || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
+              <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span>
+              <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${known ? "Edit" : "Add your name"}</button></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
           + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">Not logged in</div>
               <div class="set-row-d">This system runs in offline mode. Log in to use the assistant — new to Dorna? Sign up in the same window.</div></div>${loginBtn}</div>`));
-      main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof")));
+      main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof-row")));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         closeSettings();
         await post("/logout").catch(() => null);
@@ -264,19 +262,64 @@
     }
     main.querySelector(".set-login")?.addEventListener("click", () => { closeSettings(); openLogin(); });
   }
+  function shrinkPic(fileObj) {
+    return new Promise((res, rej) => {
+      const img = new Image(), url = URL.createObjectURL(fileObj);
+      img.onload = () => {
+        const k = Math.min(1, 512 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        res(c.toDataURL("image/jpeg", 0.9));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("That file isn't a picture")); };
+      img.src = url;
+    });
+  }
   // Account → name and organization: an inline form in its row; saved on the Dorna server
   let editing = false;
-  function editProfile(rowEl) {
-    if (!rowEl) return;
+  // the profile row's Edit: a form row under it — picture, name, organization
+  function editProfile(profRow) {
+    if (!profRow || editing) return;
     editing = true;
-    rowEl.classList.add("editing");
+    profRow.querySelector(".set-prof-edit").hidden = true;
+    const rowEl = document.createElement("div");
+    rowEl.className = "set-row set-prof editing";
+    profRow.after(rowEl);
     rowEl.innerHTML = `<form class="set-prof-form">
+        <div class="set-prof-pic"><span class="set-prof-k">Picture</span>
+          <button type="button" class="btn set-pic-pick">${status.avatar ? "Change picture" : "Add picture"}</button>
+          ${status.avatar ? `<button type="button" class="btn btn-ghost set-pic-x">Remove</button>` : ""}
+          <input type="file" accept="image/*" class="set-pic-file" hidden></div>
         <label>Your name<input name="name" autocomplete="name" maxlength="100" value="${esc(status.name || "")}" required></label>
         <label>Organization<input name="org" autocomplete="organization" maxlength="100" value="${esc(status.org || "")}" required></label>
         <div class="set-prof-foot"><span class="set-row-d set-prof-msg" role="alert"></span><span class="spacer"></span>
           <button type="button" class="btn set-prof-cancel">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div></form>`;
     const f = rowEl.querySelector("form"), msg = rowEl.querySelector(".set-prof-msg");
     (f.name.value ? f.org : f.name).focus();
+    // the picture saves on its own (no Save needed): a file → ≤512 px JPEG → the server's 256 px square
+    const file = rowEl.querySelector(".set-pic-file");
+    const setPic = async (body) => {
+      msg.textContent = "Saving the picture…";
+      const r = await post("/avatar", body).catch((ex) => ({ ok: false, error: ex.message }));
+      if (!r || !r.ok) { msg.textContent = (r && r.error) || "Couldn't save the picture"; return; }
+      status.avatar = r.avatar;
+      msg.textContent = "";
+      const keep = { name: f.name.value, org: f.org.value };
+      editing = false; render();                          // every avatar on the page, this one too
+      editProfile(settingsEl && settingsEl.querySelector(".set-prof-row"));
+      const nf = settingsEl && settingsEl.querySelector(".set-prof-form");
+      if (nf) { nf.name.value = keep.name; nf.org.value = keep.org; }
+    };
+    rowEl.querySelector(".set-pic-pick").onclick = () => file.click();
+    file.onchange = async () => {
+      if (!file.files[0]) return;
+      try { await setPic({ data: await shrinkPic(file.files[0]) }); }
+      catch (ex) { msg.textContent = ex.message; }
+    };
+    const x = rowEl.querySelector(".set-pic-x");
+    if (x) x.onclick = () => setPic({ remove: true });
     const done = () => { editing = false; paintSettings(); };
     rowEl.querySelector(".set-prof-cancel").onclick = done;
     f.onsubmit = async (e) => {

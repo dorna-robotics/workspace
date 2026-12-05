@@ -156,6 +156,23 @@ class ProfileHandler(_JsonHandler):
         self.write(await _off_loop(account.set_profile, str(b.get("name") or ""), str(b.get("org") or "")))
 
 
+class AvatarHandler(_JsonHandler):
+    """GET → your profile picture (JPEG; 404 without one). POST {data} | {remove}."""
+    @login_required
+    async def get(self):
+        data = await _off_loop(account.avatar)
+        if not data:
+            raise tornado.web.HTTPError(404)
+        self.set_header("Content-Type", "image/jpeg")
+        self.set_header("Cache-Control", "private, max-age=86400")   # ?v=<version> in the URL
+        self.finish(data)
+
+    @login_required
+    async def post(self):
+        b = self.body()
+        self.write(await _off_loop(account.set_avatar, b.get("data"), bool(b.get("remove"))))
+
+
 class ComponentsHandler(_JsonHandler):
     @login_required
     async def get(self):
@@ -172,5 +189,6 @@ def routes():
         (r"/account/api/login/poll", LoginPollHandler),
         (r"/account/api/logout", LogoutHandler),
         (r"/account/api/profile", ProfileHandler),
+        (r"/account/api/avatar", AvatarHandler),
         (r"/account/api/components", ComponentsHandler),
     ]

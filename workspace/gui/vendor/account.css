@@ -218,3 +218,11 @@ html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="
 .set-prof-foot .btn, .set-prof .btn { min-height: 44px; }
 .set-prof-msg:empty { display: none; }
 @media (max-width: 640px) { .set-prof-form { grid-template-columns: 1fr; } }
+/* a profile picture in place of the initial */
+.acct-avatar.has-pic { background-color: var(--surface3); background-size: cover; background-position: center; }
+.set-prof-row .set-prof-edit { flex: none; min-height: 44px; }
+.set-prof-pic { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.set-prof-pic .acct-avatar { margin-right: 6px; }
+.set-prof-pic .btn { min-height: 44px; }
+.set-prof-row .set-prof-edit[hidden] { display: none; }
+.set-prof-k { font-size: 13px; font-weight: 600; color: var(--text); margin-right: 6px; }

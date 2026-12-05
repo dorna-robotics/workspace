@@ -233,6 +233,45 @@ class Account:
                     self._status.update(name=j.get("name"), org=j.get("org"))
         return j
 
+    def set_avatar(self, data=None, remove=False):
+        """Your profile picture on the Dorna server: data (a data: URL) sets it, remove drops
+        it → {ok, avatar (its version)} or {ok: False, error}."""
+        d = self._load()
+        if not d:
+            return {"ok": False, "error": "not logged in"}
+        try:
+            code, j = _http("POST", "/s/device/api/me/avatar", {"remove": True} if remove else {"data": data},
+                            token=d["token"], timeout=30)
+        except OSError:
+            return {"ok": False, "error": "Couldn't reach the Dorna server — check this system's internet connection."}
+        if code != 200 or not isinstance(j, dict):
+            return {"ok": False, "error": (j or {}).get("error") if isinstance(j, dict) else f"server answered {code}"}
+        if j.get("ok"):
+            with self._lock:
+                if self._status:
+                    self._status["avatar"] = j.get("avatar")
+                self._avatar = None
+        return j
+
+    def avatar(self):
+        """Your picture's JPEG bytes (kept per version), or None."""
+        d = self._load()
+        v = (self._status or {}).get("avatar")
+        if not d or not v:
+            return None
+        cached = getattr(self, "_avatar", None)
+        if cached and cached[0] == v:
+            return cached[1]
+        req = urllib.request.Request(server_url() + "/s/device/api/me/avatar",
+                                     headers={"Authorization": "Bearer " + d["token"]})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                data = r.read(2 << 20)
+        except (OSError, urllib.error.HTTPError):
+            return None
+        self._avatar = (v, data)
+        return data
+
     # ── status ───────────────────────────────────────────────────────
     def status(self, force=False):
         """The account's status. Fresh within STATUS_TTL_S; once older, the last
@@ -286,7 +325,7 @@ class Account:
             return dict(st)
         usage = j.get("usage") or {}
         st = {**base, "logged_in": True, "reachable": True, "email": j.get("email") or d.get("email"),
-              "name": j.get("name") or None, "org": j.get("org") or None,
+              "name": j.get("name") or None, "org": j.get("org") or None, "avatar": j.get("avatar") or None,
               "account": j.get("account") or d.get("account"), "is_admin": bool(j.get("is_admin")),
               "ai_coauthor": j.get("ai_coauthor") or None,
               "usage": {"unlimited": bool(usage.get("unlimited")),
