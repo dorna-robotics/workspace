@@ -148,6 +148,14 @@ class LogoutHandler(_JsonHandler):
         self.write(await _off_loop(account.logout))
 
 
+class ProfileHandler(_JsonHandler):
+    """POST {name, org} → saved on the Dorna server (Settings → Account → Edit)."""
+    @login_required
+    async def post(self):
+        b = self.body()
+        self.write(await _off_loop(account.set_profile, str(b.get("name") or ""), str(b.get("org") or "")))
+
+
 class ComponentsHandler(_JsonHandler):
     @login_required
     async def get(self):
@@ -163,5 +171,6 @@ def routes():
         (r"/account/api/login/start", LoginStartHandler),
         (r"/account/api/login/poll", LoginPollHandler),
         (r"/account/api/logout", LogoutHandler),
+        (r"/account/api/profile", ProfileHandler),
         (r"/account/api/components", ComponentsHandler),
     ]

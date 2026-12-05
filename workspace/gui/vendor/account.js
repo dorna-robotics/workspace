@@ -74,7 +74,7 @@
   const initial = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
   function avatar(cls) {
     const on = status && status.logged_in;
-    return `<div class="acct-avatar ${cls || ""}${on ? "" : " off"}" aria-hidden="true">${on ? esc(initial(status.email || status.account)) : USER_ICON}${on && status.reachable === false ? '<i class="acct-offdot"></i>' : ""}</div>`;
+    return `<div class="acct-avatar ${cls || ""}${on ? "" : " off"}" aria-hidden="true">${on ? esc(initial(status.name || status.email || status.account)) : USER_ICON}${on && status.reachable === false ? '<i class="acct-offdot"></i>' : ""}</div>`;
   }
 
   function render() {
@@ -88,8 +88,8 @@
           el.className = "acct-nav";
           h.nav.appendChild(el);
         }
-        const who = on ? (status.email || status.account || "Account") : "Log in";
-        const sub = on ? (status.is_admin ? "Dorna admin" : status.account || "") : "Offline mode";
+        const who = on ? (status.name || status.email || status.account || "Account") : "Log in";
+        const sub = on ? (status.org || (status.is_admin ? "Dorna admin" : status.account || "")) : "Offline mode";
         // Settings either way: Updates is there, and an offline robot updates too
         const upd = updates ? `${updates} update${updates === 1 ? "" : "s"}` : "";
         el.innerHTML = `<button type="button" class="app-nav-link acct-nav-btn" title="${esc((on ? who : "Offline mode") + " — Settings" + (upd ? " · " + upd : ""))}" aria-label="Settings${upd ? ", " + upd : ""}">
@@ -167,7 +167,8 @@
     }
   }
 
-  function closeSettings() { if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
+  function closeSettings() {
+    editing = false; if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
   function openSettings(which) {
     closeSettings();
     if (which) tab = which;
@@ -185,7 +186,7 @@
     settingsEl = ov;
     ov.addEventListener("pointerdown", (e) => { if (e.target === ov) closeSettings(); });
     ov.querySelector(".set-x").onclick = closeSettings;
-    ov.querySelectorAll(".set-tab").forEach((b) => { b.onclick = () => { tab = b.dataset.tab; paintSettings(); }; });
+    ov.querySelectorAll(".set-tab").forEach((b) => { b.onclick = () => { tab = b.dataset.tab; editing = false; paintSettings(); }; });
     paintSettings();
     ov.querySelector(`.set-tab[data-tab="${tab}"]`)?.focus({ preventScroll: true });
     refresh(true);                                   // the latest usage
@@ -203,25 +204,33 @@
     const n = ov.querySelector(".set-tab-n");
     if (n) { n.hidden = !updates; n.textContent = updates || ""; }
     const main = ov.querySelector(".set-main");
-    // Updates draws itself (and polls during an upgrade): leave it be on a status refresh
+    // Updates draws itself (and polls during an upgrade): leave it be on a status refresh;
+    // the same for Account while its name / organization form is open
     if (tab === "updates" && painted === "updates") return;
+    if (tab === "account" && painted === "account" && editing) return;
     if (painted === "updates") unmountUpdates();
     painted = tab;
     main.scrollTop = 0;
     const loginBtn = `<button type="button" class="btn btn-primary set-login">Log in or sign up</button>`;
     if (tab === "account") {
       const reach = status && status.reachable !== false;
+      const known = !!(status && status.name && status.org);
       main.innerHTML = title("Account") + (on
         ? sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
-              <div class="set-row-t">${esc(status.email || status.account || "")}</div>
-              <div class="set-row-d">${esc(status.account || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
+              <div class="set-row-t">${esc(status.name || status.email || status.account || "")}</div>
+              <div class="set-row-d">${status.org ? esc(status.org) + " · " : ""}${esc(status.email || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`
+            + `<div class="set-row set-prof"><div class="set-row-main">
+                <div class="set-row-t">${known ? "Name and organization" : "Add your name and organization"}</div>
+                <div class="set-row-d">${known ? "Shown in your Dorna account, on the website and on your systems." : "Asked once — so the Dorna team knows who you are."}</div></div>
+                <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${known ? "Edit" : "Add"}</button></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
           + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">Not logged in</div>
               <div class="set-row-d">This system runs in offline mode. Log in to use the assistant — new to Dorna? Sign up in the same window.</div></div>${loginBtn}</div>`));
+      main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof")));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         closeSettings();
         await post("/logout").catch(() => null);
@@ -255,6 +264,36 @@
     }
     main.querySelector(".set-login")?.addEventListener("click", () => { closeSettings(); openLogin(); });
   }
+  // Account → name and organization: an inline form in its row; saved on the Dorna server
+  let editing = false;
+  function editProfile(rowEl) {
+    if (!rowEl) return;
+    editing = true;
+    rowEl.classList.add("editing");
+    rowEl.innerHTML = `<form class="set-prof-form">
+        <label>Your name<input name="name" autocomplete="name" maxlength="100" value="${esc(status.name || "")}" required></label>
+        <label>Organization<input name="org" autocomplete="organization" maxlength="100" value="${esc(status.org || "")}" required></label>
+        <div class="set-prof-foot"><span class="set-row-d set-prof-msg" role="alert"></span><span class="spacer"></span>
+          <button type="button" class="btn set-prof-cancel">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div></form>`;
+    const f = rowEl.querySelector("form"), msg = rowEl.querySelector(".set-prof-msg");
+    (f.name.value ? f.org : f.name).focus();
+    const done = () => { editing = false; paintSettings(); };
+    rowEl.querySelector(".set-prof-cancel").onclick = done;
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!f.name.value.trim()) { msg.textContent = "Your name, please"; f.name.focus(); return; }
+      if (!f.org.value.trim()) { msg.textContent = "Your organization, please"; f.org.focus(); return; }
+      const go = f.querySelector('[type="submit"]');
+      go.disabled = true; msg.textContent = "Saving…";
+      const r = await post("/profile", { name: f.name.value, org: f.org.value }).catch((ex) => ({ ok: false, error: ex.message }));
+      if (!r || !r.ok) { msg.textContent = (r && r.error) || "Couldn't save it"; go.disabled = false; return; }
+      status.name = r.name; status.org = r.org;
+      toast("Saved", "ok");
+      editing = false;
+      render();
+    };
+  }
+
   async function loadApprovals() {
     if (!(status && status.logged_in)) return;
     try {

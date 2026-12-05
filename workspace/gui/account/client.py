@@ -215,6 +215,24 @@ class Account:
         syncer().stop()
         return {"ok": True}
 
+    def set_profile(self, name, org):
+        """Your name and organization, saved on the Dorna server (the account's, not this
+        robot's) → {ok, name, org} or {ok: False, error}."""
+        d = self._load()
+        if not d:
+            return {"ok": False, "error": "not logged in"}
+        try:
+            code, j = _http("POST", "/s/device/api/me", {"name": name, "org": org}, token=d["token"], timeout=10)
+        except OSError:
+            return {"ok": False, "error": "Couldn't reach the Dorna server — check this system's internet connection."}
+        if code != 200 or not isinstance(j, dict):
+            return {"ok": False, "error": (j or {}).get("error") if isinstance(j, dict) else f"server answered {code}"}
+        if j.get("ok"):
+            with self._lock:
+                if self._status:
+                    self._status.update(name=j.get("name"), org=j.get("org"))
+        return j
+
     # ── status ───────────────────────────────────────────────────────
     def status(self, force=False):
         """The account's status. Fresh within STATUS_TTL_S; once older, the last
@@ -268,6 +286,7 @@ class Account:
             return dict(st)
         usage = j.get("usage") or {}
         st = {**base, "logged_in": True, "reachable": True, "email": j.get("email") or d.get("email"),
+              "name": j.get("name") or None, "org": j.get("org") or None,
               "account": j.get("account") or d.get("account"), "is_admin": bool(j.get("is_admin")),
               "ai_coauthor": j.get("ai_coauthor") or None,
               "usage": {"unlimited": bool(usage.get("unlimited")),
