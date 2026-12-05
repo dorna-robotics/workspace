@@ -115,24 +115,29 @@
   }
 
   function usageHtml(u) {
-    if (!u) return `<p class="set-p">Not known while this robot is offline.</p>`;
-    if (u.unlimited) return `<div class="set-usage-big">Unlimited</div><p class="set-p">This account has no AI usage limit.</p>`;
+    if (!u) return `<p class="set-row-d">Usage isn't available while the Dorna server can't be reached.</p>`;
+    if (u.unlimited) return `<div class="set-usage-big">Unlimited</div><p class="set-row-d">This account has no AI usage limit.</p>`;
     const p = Math.max(0, Math.min(100, Math.round(u.percent || 0)));
     const lvl = p >= 90 ? "bad" : p >= 70 ? "warn" : "ok";
     let extra = "";
-    if (status.is_admin && u.credits_left != null) extra = `<p class="set-p set-admin">${esc(u.credits_left)} of ${esc(u.credits_granted)} credits left (only Dorna admins see this)</p>`;
-    return `<div class="set-usage-row"><span class="set-usage-big">${p}%</span><span class="set-p">used</span></div>
+    if (status.is_admin && u.credits_left != null) extra = `<p class="set-row-d">${esc(u.credits_left)} of ${esc(u.credits_granted)} credits left (visible to Dorna admins only).</p>`;
+    return `<div class="set-usage-row"><span class="set-usage-big">${p}%</span><span class="set-row-d">used</span></div>
       <div class="acct-bar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${p}%"></span></div>
-      <p class="set-p">${p >= 100 ? "Out of AI usage — contact the Dorna team to add more. Projects keep running as usual." : "The assistant stops when this reaches 100%. Projects keep running either way."}</p>${extra}`;
+      <p class="set-row-d">${p >= 100 ? "Usage limit reached. Contact Dorna to add more. Projects are not affected." : "The assistant pauses at 100% until more usage is added. Projects are not affected."}</p>${extra}`;
   }
 
   // ── Settings: a large modal, tabs down the side ──────────────────
+  // One grammar for every tab (account.css): a title and one line, then
+  // sections — a label and one grouped card of rows.
+  const title = (t, p) => `<header class="set-title"><h3>${t}</h3><p>${p}</p></header>`;
+  const sec = (label, inner, right) => `<section class="set-sec"><div class="set-sec-l"><span>${label}</span>${right ? `<span class="r">${right}</span>` : ""}</div><div class="set-group">${inner}</div></section>`;
+  const row = (t, d, end) => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
   // the assistant's approvals (gui/ai/settings.py): which of its actions wait for an OK
   const APPROVALS = [
-    ["all", "Ask every time", "Robot moves, device changes, deleting, running commands and file edits all wait for your OK."],
-    ["careful", "Ask unless it's a file edit", "File edits go ahead. Robot moves, device changes and anything that can't be undone wait for your OK."],
-    ["motion", "Ask only when the robot moves", "Only launching, starting, resuming, parking or stopping a project waits for your OK."],
-    ["none", "Never ask", "Everything runs without asking — robot moves too. Stay by the robot."],
+    ["all", "Ask every time", "Robot moves, device changes, deletions, commands and file edits all wait for your approval."],
+    ["careful", "Ask unless it's a file edit", "File edits go ahead. Robot moves, device changes and anything that can't be undone wait for your approval."],
+    ["motion", "Ask only when the robot moves", "Only launching, starting, resuming, parking or stopping a project waits for your approval."],
+    ["none", "Never ask", "Everything runs without approval, robot moves included. Stay at the robot."],
   ];
   const TAB_ICONS = {
     account: USER_ICON,
@@ -156,7 +161,7 @@
       sysMod = sysMod || await import("/orchestrator/system.js");
       if (settingsEl && tab === "updates" && document.body.contains(el)) sysMod.mount(el);
     } catch (e) {
-      el.innerHTML = `<div class="set-card"><p class="set-p">Couldn't load updates: ${esc(e.message || e)}</p></div>`;
+      el.innerHTML = sec("Status", row("Couldn't load updates", esc(e.message || e)));
     }
   }
 
@@ -201,45 +206,43 @@
     if (painted === "updates") unmountUpdates();
     painted = tab;
     main.scrollTop = 0;
-    const head = (t, sub) => `<header class="set-sec-head"><h3>${t}</h3>${sub ? `<p>${sub}</p>` : ""}</header>`;
+    const loginBtn = `<button type="button" class="btn btn-primary set-login">Log in</button>`;
     if (tab === "account") {
-      main.innerHTML = head("Account") + (on ? `
-        <div class="set-card set-who">${avatar("lg")}<div class="set-who-txt">
-          <div class="set-who-name">${esc(status.email || status.account || "")}</div>
-          <div class="set-p">${esc(status.account || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div></div>
-        <div class="set-row"><div><div class="set-row-t">This robot</div>
-          <div class="set-p">${status.reachable === false ? "Can't reach the Dorna server — the assistant is unavailable until it's back online." : "Connected to your Dorna account."}</div></div>
-          <span class="set-pill ${status.reachable === false ? "warn" : "ok"}">${status.reachable === false ? "Offline" : "Online"}</span></div>
-        <div class="set-row"><div><div class="set-row-t">Log out</div>
-          <div class="set-p">This robot goes back to offline mode. Projects keep running; the assistant turns off.</div></div>
-          <button type="button" class="btn btn-sm set-danger set-logout">Log out</button></div>` : `
-        <div class="set-card"><div class="set-row-t">Not logged in</div>
-          <p class="set-p">This robot runs its projects in offline mode. Log in to add the assistant.</p>
-          <div><button type="button" class="btn btn-primary btn-sm set-login">Log in</button></div></div>`);
+      const reach = status && status.reachable !== false;
+      main.innerHTML = title("Account", "The Dorna account this robot is signed in to.") + (on
+        ? sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
+              <div class="set-row-t">${esc(status.email || status.account || "")}</div>
+              <div class="set-row-d">${esc(status.account || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
+              <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`
+            + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
+          + sec("Session", row("Log out", "Disconnects this robot from your account. Projects keep running; the assistant is off until you log in again.",
+              `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
+        : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
+              <div class="set-row-t">Not logged in</div>
+              <div class="set-row-d">This robot runs in offline mode. Log in to use the assistant.</div></div>${loginBtn}</div>`));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         closeSettings();
         await post("/logout").catch(() => null);
         await refresh();
         toast("Logged out — this robot runs in offline mode", "");
       });
-      main.querySelector(".set-login")?.addEventListener("click", () => { closeSettings(); openLogin(); });
     } else if (tab === "updates") {
-      main.innerHTML = head("Updates", "What this robot has installed, and installing the latest. The robot restarts at the end.") + `<div class="set-sys"></div>`;
+      main.innerHTML = title("Updates", "Installed software and available upgrades. The robot restarts after an upgrade.") + `<div class="set-sys"></div>`;
       mountUpdates(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
-      main.innerHTML = head("AI", "The assistant: how much of your account's AI usage is used, and what it asks you first.") +
-        `<h4 class="set-sub">Usage</h4><div class="set-card set-usage">${on ? usageHtml(status.usage) : `<p class="set-p">Log in to see it.</p>`}</div>` +
-        `<h4 class="set-sub">Approvals</h4><p class="set-p set-sub-p">Which of the assistant's actions wait for your OK. Saved for you on this robot.</p>` +
-        `<div class="set-choices" role="radiogroup" aria-label="AI approvals">${APPROVALS.map(([v, t, d]) => `
-          <label class="set-choice${v === "none" ? " risky" : ""}"><input type="radio" name="setApprovals" value="${v}"${approvals === v ? " checked" : ""}${approvals == null || !on ? " disabled" : ""}/>
-            <span class="set-choice-txt"><span class="set-choice-t">${esc(t)}${v === "all" ? ' <em>Default</em>' : ""}</span><span class="set-p">${esc(d)}</span></span></label>`).join("")}</div>
-        ${!on ? `<p class="set-p">Log in to change it.</p>` : approvals == null ? `<p class="set-p set-loading">Loading…</p>` : ""}`;
+      main.innerHTML = title("AI", "Your AI usage, and which of the assistant's actions wait for your approval.") + (on
+        ? sec("Usage", `<div class="set-row"><div class="set-usage">${usageHtml(status.usage)}</div></div>`)
+          + sec("Approvals", APPROVALS.map(([v, t, d]) => `
+              <label class="set-row set-choice${v === "none" ? " risky" : ""}"><input type="radio" name="setApprovals" value="${v}"${approvals === v ? " checked" : ""}/>
+                <span class="set-row-main"><span class="set-row-t">${esc(t)}${v === "all" ? " <em>Default</em>" : ""}</span><span class="set-row-d">${esc(d)}</span></span></label>`).join(""),
+              "Saved for you on this robot")
+        : sec("Assistant", row("Log in to use the assistant", "Usage and approvals belong to your Dorna account. Projects run without logging in.", loginBtn)));
       main.querySelectorAll('input[name="setApprovals"]').forEach((r) => { r.onchange = () => saveApprovals(r.value); });
     } else if (tab === "look") {
       const cur = document.documentElement.getAttribute("data-theme") || "light";
-      main.innerHTML = head("Appearance", "Applies to every page on this browser.") + `<div class="set-themes" role="radiogroup" aria-label="Theme">
+      main.innerHTML = title("Appearance", "Light or dark theme for every page in this browser.") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">
         ${[["light", "Light"], ["dark", "Dark"]].map(([v, t]) => `<button type="button" role="radio" aria-checked="${cur === v}" class="set-theme${cur === v ? " on" : ""}" data-theme-pick="${v}">
-          <span class="set-theme-prev ${v}"><i></i><i></i><i></i></span><span>${t}</span></button>`).join("")}</div>`;
+          <span class="set-theme-prev ${v}"><i></i><i></i><i></i></span><span>${t}</span></button>`).join("")}</div>`);
       main.querySelectorAll(".set-theme").forEach((b) => {
         b.onclick = () => {
           if (typeof window.setTheme === "function") window.setTheme(b.dataset.themePick);
@@ -248,6 +251,7 @@
         };
       });
     }
+    main.querySelector(".set-login")?.addEventListener("click", () => { closeSettings(); openLogin(); });
   }
   async function loadApprovals() {
     if (!(status && status.logged_in)) return;

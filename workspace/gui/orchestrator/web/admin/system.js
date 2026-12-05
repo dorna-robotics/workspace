@@ -45,13 +45,19 @@ const fmtUp = s => {
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
 const save = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} };
 
-function card(title, meta, body, foot = "") {
-  if (!host) return;
-  host.innerHTML = `<div class="sys-card">
-    <div class="sys-head"><span>${esc(title)}</span><div class="spacer"></div>${meta ? `<span class="mono">${esc(meta)}</span>` : ""}</div>
-    <div class="sys-body">${body}</div>
-    <div class="sys-foot" id="sysFoot">${foot}</div></div>`;
+// Settings' grammar (vendor/account.css): a section = a label (and its meta
+// on the right) over ONE grouped card; the view's buttons close the card.
+// flush: the body is rows / a table that run edge to edge.
+function section(title, meta, body, foot = "", flush = false) {
+  return `<section class="set-sec"><div class="set-sec-l"><span>${esc(title)}</span>${meta ? `<span class="r">${esc(meta)}</span>` : ""}</div>
+    <div class="set-group sys-card"><div class="sys-body${flush ? " flush" : ""}">${body}</div>${foot ? `<div class="sys-foot">${foot}</div>` : ""}</div></section>`;
 }
+function card(title, meta, body, foot = "") {
+  if (host) host.innerHTML = section(title, meta, body, foot);
+}
+// a row: a name on the left, its value (and a note under it) on the right
+const row = (t, v, sub = "") => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div></div>`
+  + `<div class="set-row-v">${v}${sub ? `<small>${sub}</small>` : ""}</div></div>`;
 function onFoot(handlers) {
   for (const [id, fn] of Object.entries(handlers)) q(id)?.addEventListener("click", fn);
 }
@@ -61,18 +67,18 @@ function partNow(p) {
   const n = p.now;
   if (!p.dir) return { runs: "—", installs: "re-applied every upgrade", pill: "" };
   const ref = p.tag || p.branch;   // a part pinned to a release names its tag (gui/orchestrator/project_git.py: pinned_state)
-  if (!n || !n.exists) return { runs: "not installed", installs: ref, pill: `<span class="pill off">new install</span>` };
-  if (!n.git) return { runs: "not a git folder", installs: ref, pill: `<span class="pill bad">replaced</span>` };
+  if (!n || !n.exists) return { runs: "not installed", installs: ref, pill: `<span class="pill off">New install</span>` };
+  if (!n.git) return { runs: "not a git folder", installs: ref, pill: `<span class="pill bad">Replaced</span>` };
   if (p.tag) return {
     runs: `${n.at_pin ? p.tag : "off " + p.tag} ${short(n.head && n.head.hash)}`, installs: `${p.tag} (pinned)`,
-    pill: n.at_pin ? `<span class="pill ok">up to date</span>` : `<span class="pill warn">off its tag</span>` };
+    pill: n.at_pin ? `<span class="pill ok">Up to date</span>` : `<span class="pill warn">Off its tag</span>` };
   const runs = `${n.branch} ${short(n.head && n.head.hash)}`;
   let pill;
-  if (n.reachable === false) pill = `<span class="pill off">can't check</span>`;
-  else if (n.switches) pill = `<span class="pill warn">branch changes</span>`;
+  if (n.reachable === false) pill = `<span class="pill off">Can't check</span>`;
+  else if (n.switches) pill = `<span class="pill warn">Branch changes</span>`;
   else if (n.behind) pill = `<span class="pill warn">${plural(n.behind, "update")}</span>`;
-  else pill = `<span class="pill ok">up to date</span>`;
-  if ((n.changes || []).length || (n.untracked || []).length) pill += ` <span class="pill warn">local changes</span>`;
+  else pill = `<span class="pill ok">Up to date</span>`;
+  if ((n.changes || []).length || (n.untracked || []).length) pill += ` <span class="pill warn">Local changes</span>`;
   return { runs, installs: n.target_branch || p.branch, pill };
 }
 
@@ -98,27 +104,27 @@ function partWarnings(p) {
 }
 
 function statusPill(s) {
-  if (!s.helper) return `<span class="pill bad">upgrade not installed</span>`;
-  if (s.running) return `<span class="pill warn">upgrading</span>`;
-  if (!s.record) return `<span class="pill off">not upgraded from here yet</span>`;
+  if (!s.helper) return `<span class="pill bad">Upgrades unavailable</span>`;
+  if (s.running) return `<span class="pill warn">Upgrading</span>`;
+  if (!s.record) return `<span class="pill off">Never upgraded from here</span>`;
   // s.to_update: the server's rule (system.py needs_update) — the nav's
   // badge counts the same list.
   if (s.to_update.length) return `<span class="pill warn">${plural(s.to_update.length, "part")} to update</span>`;
-  if (s.parts.some(p => p.dir && p.now && p.now.reachable === false)) return `<span class="pill off">can't check for updates</span>`;
-  return `<span class="pill ok">up to date</span>`;
+  if (s.parts.some(p => p.dir && p.now && p.now.reachable === false)) return `<span class="pill off">Can't check for updates</span>`;
+  return `<span class="pill ok">Up to date</span>`;
 }
 
 // ── the UNIT ────────────────────────────────────────────────────────────
 function viewUnit() {
   const s = S, r = s.record;
-  let rows = `<dt>Status</dt><dd>${statusPill(s)}</dd>
-    <dt>Upgrade tool</dt><dd>${s.helper
-      ? `installed${r && r.upgrade && r.upgrade.branch ? `<div class="ver-sub">channel ${esc(r.upgrade.branch)}</div>` : ""}`
-      : `not installed<div class="ver-sub">install it once from a terminal — the upgrade repo's README</div>`}</dd>`;
-  if (r && r.error) rows += `<dt>Last upgrade</dt><dd>${warn(esc(r.error), true)}</dd>`;
-  else if (r) rows += `<dt>Last upgrade</dt><dd>${esc(fmtWhen(r.finished))}`
-    + `<div class="ver-sub">${r.result === "finished" ? "finished" : `stopped — ${esc(r.reason || "")}`} · took ${esc(fmtTook((new Date(r.finished) - new Date(r.started)) / 1000))}</div></dd>`;
-  rows += `<dt>Uptime</dt><dd>${esc(fmtUp(s.uptime_s))}</dd>`;
+  let rows = row("Status", statusPill(s))
+    + row("Upgrade tool", s.helper ? "Installed" : "Not installed",
+          s.helper ? (r && r.upgrade && r.upgrade.branch ? `channel ${esc(r.upgrade.branch)}` : "")
+                   : "Install it once from a terminal (see the upgrade repo's README).");
+  if (r && r.error) rows += `<div class="set-row">${warn(esc(r.error), true)}</div>`;
+  else if (r) rows += row("Last upgrade", esc(fmtWhen(r.finished)),
+    `${r.result === "finished" ? "finished" : `stopped — ${esc(r.reason || "")}`} · took ${esc(fmtTook((new Date(r.finished) - new Date(r.started)) / 1000))}`);
+  rows += row("Uptime", esc(fmtUp(s.uptime_s)));
 
   let table;
   if (s.parts.length) {
@@ -134,12 +140,14 @@ function viewUnit() {
       }).join("") + `</table>`;
   } else {
     // (Each part records itself — the upgrade repo's lib/record.sh.)
-    table = `<div class="ver-sub">The parts are listed here after the next upgrade.</div>`;
+    table = `<div class="set-row"><div class="set-row-d">The software parts are listed here after the first upgrade from this page.</div></div>`;
   }
-  card("Installed", "", `<dl class="ver-rows">${rows}</dl>${table}`,
-    `<div class="spacer"></div><button class="btn" id="btnSysCheck">Check again</button>`
-    + (s.running ? `<button class="btn btn-primary" id="btnSysFollow">Show progress</button>`
-       : s.helper ? `<button class="btn btn-primary" id="btnSysUpgrade">Upgrade…</button>` : ""));
+  if (!host) return;
+  host.innerHTML = section("This robot", "", rows, "", true)
+    + section("Software", "", table,
+      `<div class="spacer"></div><button class="btn" id="btnSysCheck">Check again</button>`
+      + (s.running ? `<button class="btn btn-primary" id="btnSysFollow">Show progress</button>`
+         : s.helper ? `<button class="btn btn-primary" id="btnSysUpgrade">Upgrade…</button>` : ""), true);
   onFoot({ btnSysCheck: () => refresh(true), btnSysUpgrade: viewConfirm,
            btnSysFollow: () => follow(load() || { started_at: S.now - 3 * 3600, before: {} }) });
 }
@@ -159,7 +167,7 @@ function viewConfirm() {
   for (const p of s.parts) html += partWarnings(p).join("");
   html += warn(`If something fails to start, the unit is <b>not restarted</b>. If this page can't reconnect, check the log over SSH: <code>journalctl -u ${esc(s.unit)}</code>.`);
   html += `<div class="ver-label">Will run</div><ul class="ver-cmds sh"><li>systemd-run --unit=${esc(s.unit)} --collect ${esc(s.helper_path)}</li></ul>`;
-  card("Upgrade", "", html,
+  card("Confirm upgrade", "", html,
     `<div class="spacer"></div><button class="btn" id="btnSysCancel">Cancel</button><button class="btn btn-warn" id="btnSysGo">Upgrade and reboot</button>`);
   onFoot({ btnSysCancel: viewUnit, btnSysGo: start });
 }
@@ -316,13 +324,13 @@ function viewResult() {
 
 // ── load ────────────────────────────────────────────────────────────────
 async function refresh(fetchRemote) {
-  card("Installed", "", `<div class="ver-busy">${fetchRemote ? "Checking for updates…" : "Loading…"}</div>`);
+  card("This robot", "", `<div class="ver-busy">${fetchRemote ? "Checking for updates…" : "Loading…"}</div>`);
   try {
     S = await apiFetch(`/system?fetch=${fetchRemote ? 1 : 0}`);
     // A fresh check is the nav badge's news too (vendor/nav.js).
     if (fetchRemote && window.__navSystemRefresh) window.__navSystemRefresh();
   } catch (e) {
-    card("Installed", "", warn(esc(String(e.message || e)), true),
+    card("This robot", "", warn(esc(String(e.message || e)), true),
       `<div class="spacer"></div><button class="btn btn-primary" id="btnSysCheck">Check again</button>`);
     onFoot({ btnSysCheck: () => refresh(true) });
     return;

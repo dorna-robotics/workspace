@@ -25,7 +25,7 @@
 }
 .acct-avatar.off { background: var(--surface3); color: var(--muted); }
 .acct-avatar.sm { width: 24px; height: 24px; font-size: 12px; }
-.acct-avatar.lg { width: 52px; height: 52px; font-size: 22px; }
+.acct-avatar.lg { width: 44px; height: 44px; font-size: 19px; }
 .acct-avatar svg { width: 55%; height: 55%; }
 .acct-avatar .acct-offdot { right: -1px; top: -1px; }
 .acct-nav-btn { position: relative; min-height: 48px; }
@@ -64,18 +64,7 @@
 .set-tab svg { flex: none; }
 .set-tab-n { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--amber); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .set-tab-n[hidden] { display: none; }
-.set-main { overflow-y: auto; padding: 30px 44px 40px; display: grid; align-content: start; gap: 16px; }
-/* a part of a tab (AI: Usage, Approvals) */
-.set-sub { margin: 14px 0 -4px; font-size: 15px; font-weight: 650; color: var(--text); }
-.set-sub-p { margin-top: -6px; }
-/* Updates: the System page's card (/orchestrator/system.css), in the panel */
-.set-sys .sys-card { box-shadow: none; }
-.set-sys .sys-body { overflow-x: auto; }               /* the parts table on a narrow tablet */
-.set-sys .sys-foot { flex-wrap: wrap; }
-.set-sys .sys-foot .btn { min-height: 44px; }
-.set-sys .sys-steps { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-.set-sec-head h3 { margin: 0; font-size: 19px; font-weight: 700; }
-.set-sec-head p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.set-main { overflow-y: auto; padding: 30px 44px 40px; display: grid; align-content: start; gap: 28px; }
 .set-x {
   position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; z-index: 1; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
@@ -83,46 +72,47 @@
 .set-x:hover { background: var(--surface2); color: var(--text); }
 .set-x:focus-visible { outline: none; box-shadow: var(--glow); }
 
-.set-p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
-.set-card { border: 1px solid var(--border2); border-radius: var(--radius-md); padding: 18px; display: grid; gap: 10px; }
-.set-who { display: flex; align-items: center; gap: 16px; }
-.set-who-txt { min-width: 0; display: grid; gap: 2px; }
-.set-who-name { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 20px;
-  padding: 16px 2px; border-top: 1px solid var(--border2);
-}
-.set-row-t { font-size: 14.5px; font-weight: 600; margin-bottom: 3px; }
-.set-pill { flex: none; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
-.set-pill.ok { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
-.set-pill.warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, transparent); }
-.set-danger { flex: none; min-height: 44px; padding: 0 18px; color: var(--red); background: transparent; border: 1px solid color-mix(in srgb, var(--red) 45%, var(--border)); }
-.set-danger:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
+/* One grammar for every tab (Updates too — /orchestrator/system.js draws
+   into it): the title and one line, then sections. A section is a label
+   and ONE grouped card; inside, rows split by hairlines. No other boxes,
+   no uppercase labels; one button size, one pill. */
+.set-title h3 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.set-title p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.set-sec { display: grid; gap: 8px; min-width: 0; }
+.set-sec-l { display: flex; align-items: center; gap: 12px; min-height: 20px; padding: 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.set-sec-l .r { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
+.set-group { min-width: 0; border: 1px solid var(--border2); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
+html:not([data-theme="light"]) .set-group { background: var(--surface2); border-color: var(--border); }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 14px 18px; min-height: 44px; }
+.set-group > * + .set-row, .set-group > .set-row + * { border-top: 1px solid var(--border2); }
+html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="light"]) .set-group > .set-row + * { border-color: var(--border); }
+.set-row-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.set-row-t { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.set-row-d { font-size: 13px; line-height: 1.45; color: var(--muted); }
+.set-row-d b { color: var(--text); font-weight: 600; }
+.set-row-v { flex: none; max-width: 60%; text-align: right; font-size: 14px; overflow-wrap: anywhere; }
+.set-row-v small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.set-modal .btn { flex: none; min-height: 44px; padding: 0 18px; justify-content: center; font-size: 14px; font-weight: 600; }
+.set-modal .pill { text-transform: none; letter-spacing: 0; font-size: 12.5px; padding: 4px 11px; }
 
-.set-usage { gap: 12px; }
+.set-usage { flex: 1; display: grid; gap: 10px; }
 .set-usage-row { display: flex; align-items: baseline; gap: 6px; }
-.set-usage-big { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
-.set-admin { font-size: 12px; }
+.set-usage-big { font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
 .acct-bar { height: 8px; border-radius: 999px; background: var(--surface3); overflow: hidden; }
 .acct-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--motion-med) var(--ease); }
 .acct-bar.warn span { background: var(--amber); }
 .acct-bar.bad span { background: var(--red); }
 
-.set-choices { display: grid; gap: 8px; }
-.set-choice {
-  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; cursor: pointer;
-  border: 1px solid var(--border2); border-radius: var(--radius-md); transition: border-color var(--motion-fast), background var(--motion-fast);
-}
-.set-choice:hover { border-color: var(--border); background: var(--surface2); }
-.set-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-dim); }
-.set-choice.risky:has(input:checked) { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+/* AI approvals: radio rows in the one group */
+.set-choice { align-items: flex-start; cursor: pointer; transition: background var(--motion-fast); }
+.set-choice:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.set-choice:has(input:checked) { background: var(--accent-dim); }
+.set-choice.risky:has(input:checked) { background: color-mix(in srgb, var(--amber) 12%, transparent); }
 .set-choice input { margin: 1px 0 0; accent-color: var(--accent); width: 20px; height: 20px; flex: none; }
-.set-choice:has(input:disabled) { cursor: default; opacity: .6; }
-.set-choice-txt { display: grid; gap: 3px; }
-.set-choice-t { font-size: 14.5px; font-weight: 600; }
-.set-choice-t em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: var(--surface3); vertical-align: 1px; }
+.set-choice.risky input { accent-color: var(--amber); }
+.set-choice .set-row-t em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: var(--surface3); vertical-align: 1px; }
 
-.set-themes { display: grid; grid-template-columns: repeat(2, minmax(0, 180px)); gap: 12px; }
+.set-themes { display: grid; grid-template-columns: repeat(2, minmax(0, 180px)); gap: 12px; padding: 14px 18px; }
 .set-theme {
   display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border2); border-radius: var(--radius-md);
   background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
@@ -137,6 +127,9 @@
 .set-theme-prev.light i { background: #fff; box-shadow: 0 0 0 1px #e5e5ea; }
 .set-theme-prev.dark { background: #000; }
 .set-theme-prev.dark i { background: #2c2c2e; }
+
+/* Updates: system.js's sections stack like the other tabs' */
+.set-sys { display: grid; gap: 28px; min-width: 0; }
 
 /* tablet portrait: a slimmer side, less padding */
 @media (max-width: 1000px) {
