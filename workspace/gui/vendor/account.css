@@ -94,6 +94,9 @@ html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="
 .set-row-v small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
 .set-modal .btn { flex: none; min-height: 44px; padding: 0 18px; justify-content: center; font-size: 14px; font-weight: 600; }
 .set-modal .pill { text-transform: none; letter-spacing: 0; font-size: 12.5px; padding: 4px 11px; }
+/* dark: a plain button sits on the card's own surface2 — lift it one step so it reads */
+html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
+html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
 
 .set-usage { flex: 1; display: grid; gap: 10px; }
 .set-usage-row { display: flex; align-items: baseline; gap: 6px; }
@@ -209,7 +212,8 @@ html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="
 
 /* Account → name and organization: the inline form */
 .set-prof.editing { display: block; }
-.set-prof-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; width: 100%; }
+/* one field per line, full width; Cancel / Save at the row's right edge like every row's controls */
+.set-prof-form { display: grid; grid-template-columns: 1fr; gap: 14px; width: 100%; }
 .set-prof-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
 .set-prof-form input { font: inherit; font-size: 15px; font-weight: 400; min-height: 44px; padding: 0 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--surface2); color: var(--text); box-sizing: border-box; width: 100%; }
@@ -217,12 +221,15 @@ html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="
 .set-prof-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
 .set-prof-foot .btn, .set-prof .btn { min-height: 44px; }
 .set-prof-msg:empty { display: none; }
-@media (max-width: 640px) { .set-prof-form { grid-template-columns: 1fr; } }
 /* a profile picture in place of the initial */
 .acct-avatar.has-pic { background-color: var(--surface3); background-size: cover; background-position: center; }
 .set-prof-row .set-prof-edit { flex: none; min-height: 44px; }
-.set-prof-pic { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.set-prof-pic .acct-avatar { margin-right: 6px; }
-.set-prof-pic .btn { min-height: 44px; }
 .set-prof-row .set-prof-edit[hidden] { display: none; }
-.set-prof-k { font-size: 13px; font-weight: 600; color: var(--text); margin-right: 6px; }
+/* the profile picture is its own button: tap the avatar to add or change it */
+.set-pic-btn { position: relative; flex: none; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
+.set-pic-btn:focus-visible { outline: none; box-shadow: var(--glow); }
+.set-pic-btn:hover .acct-avatar { filter: brightness(.92); }
+.set-pic-cam { position: absolute; right: -4px; bottom: -4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface3); color: var(--text); border: 2px solid var(--surface); box-sizing: border-box; transition: background var(--motion-fast); }
+html:not([data-theme="light"]) .set-pic-cam { border-color: var(--surface2); }
+.set-pic-btn:hover .set-pic-cam { background: var(--accent); color: #fff; }

@@ -217,7 +217,7 @@
       const reach = status && status.reachable !== false;
       const known = !!(status && status.name && status.org);
       main.innerHTML = title("Account") + (on
-        ? sec("Profile", `<div class="set-row set-prof-row">${avatar("lg")}<div class="set-row-main">
+        ? sec("Profile", `<div class="set-row set-prof-row">${picBtn()}<div class="set-row-main">
               <div class="set-row-t">${esc(status.name || status.email || status.account || "")}</div>
               <div class="set-row-d">${known ? esc(status.org) + " · " : ""}${esc(status.email || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span>
@@ -229,6 +229,7 @@
               <div class="set-row-t">Not logged in</div>
               <div class="set-row-d">This system runs in offline mode. Log in to use the assistant — new to Dorna? Sign up in the same window.</div></div>${loginBtn}</div>`));
       main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof-row")));
+      wirePic(main.querySelector(".set-prof-row"));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         closeSettings();
         await post("/logout").catch(() => null);
@@ -277,9 +278,34 @@
       img.src = url;
     });
   }
+  // The profile picture: tap the avatar, pick a file — saved at once (≤512 px JPEG → the
+  // server's 256 px square). Removing it is in Edit.
+  const CAM_ICON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
+  const picBtn = () => `<button type="button" class="set-pic-btn" title="${status && status.avatar ? "Change picture" : "Add a picture"}" aria-label="${status && status.avatar ? "Change picture" : "Add a picture"}">${avatar("lg")}<span class="set-pic-cam">${CAM_ICON}</span></button><input type="file" accept="image/*" class="set-pic-file" hidden>`;
+  async function setPic(body) {
+    const r = await post("/avatar", body).catch((ex) => ({ ok: false, error: ex.message }));
+    if (!r || !r.ok) { toast((r && r.error) || "Couldn't save the picture", "bad"); return false; }
+    status.avatar = r.avatar;
+    const b = settingsEl && settingsEl.querySelector(".set-pic-btn");
+    if (b) b.outerHTML = picBtn().replace(/<input[^>]*>$/, "");   // this row, even while Edit is open
+    wirePic(settingsEl && settingsEl.querySelector(".set-prof-row"));
+    render();                                             // every other avatar on the page
+    toast(body.remove ? "Picture removed" : "Picture saved", "ok");
+    return true;
+  }
+  function wirePic(profRow) {
+    const b = profRow && profRow.querySelector(".set-pic-btn"), file = profRow && profRow.querySelector(".set-pic-file");
+    if (!b || !file) return;
+    b.onclick = () => file.click();
+    file.onchange = async () => {
+      const f0 = file.files[0]; file.value = "";
+      if (!f0) return;
+      try { await setPic({ data: await shrinkPic(f0) }); } catch (ex) { toast(ex.message, "bad"); }
+    };
+  }
   // Account → name and organization: an inline form in its row; saved on the Dorna server
   let editing = false;
-  // the profile row's Edit: a form row under it — picture, name, organization
+  // the profile row's Edit: a form row under it — name, organization (and Remove picture)
   function editProfile(profRow) {
     if (!profRow || editing) return;
     editing = true;
@@ -288,44 +314,21 @@
     rowEl.className = "set-row set-prof editing";
     profRow.after(rowEl);
     rowEl.innerHTML = `<form class="set-prof-form">
-        <div class="set-prof-pic"><span class="set-prof-k">Picture</span>
-          <button type="button" class="btn set-pic-pick">${status.avatar ? "Change picture" : "Add picture"}</button>
-          ${status.avatar ? `<button type="button" class="btn btn-ghost set-pic-x">Remove</button>` : ""}
-          <input type="file" accept="image/*" class="set-pic-file" hidden></div>
         <label>Your name<input name="name" autocomplete="name" maxlength="100" value="${esc(status.name || "")}" required></label>
         <label>Organization<input name="org" autocomplete="organization" maxlength="100" value="${esc(status.org || "")}" required></label>
-        <div class="set-prof-foot"><span class="set-row-d set-prof-msg" role="alert"></span><span class="spacer"></span>
+        <div class="set-prof-foot">${status.avatar ? `<button type="button" class="btn btn-ghost set-pic-x">Remove picture</button>` : ""}
+          <span class="set-row-d set-prof-msg" role="alert"></span><span class="spacer"></span>
           <button type="button" class="btn set-prof-cancel">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div></form>`;
     const f = rowEl.querySelector("form"), msg = rowEl.querySelector(".set-prof-msg");
     (f.name.value ? f.org : f.name).focus();
-    // the picture saves on its own (no Save needed): a file → ≤512 px JPEG → the server's 256 px square
-    const file = rowEl.querySelector(".set-pic-file");
-    const setPic = async (body) => {
-      msg.textContent = "Saving the picture…";
-      const r = await post("/avatar", body).catch((ex) => ({ ok: false, error: ex.message }));
-      if (!r || !r.ok) { msg.textContent = (r && r.error) || "Couldn't save the picture"; return; }
-      status.avatar = r.avatar;
-      msg.textContent = "";
-      const keep = { name: f.name.value, org: f.org.value };
-      editing = false; render();                          // every avatar on the page, this one too
-      editProfile(settingsEl && settingsEl.querySelector(".set-prof-row"));
-      const nf = settingsEl && settingsEl.querySelector(".set-prof-form");
-      if (nf) { nf.name.value = keep.name; nf.org.value = keep.org; }
-    };
-    rowEl.querySelector(".set-pic-pick").onclick = () => file.click();
-    file.onchange = async () => {
-      if (!file.files[0]) return;
-      try { await setPic({ data: await shrinkPic(file.files[0]) }); }
-      catch (ex) { msg.textContent = ex.message; }
-    };
     const x = rowEl.querySelector(".set-pic-x");
-    if (x) x.onclick = () => setPic({ remove: true });
+    if (x) x.onclick = async () => { if (await setPic({ remove: true })) x.remove(); };
     const done = () => { editing = false; paintSettings(); };
     rowEl.querySelector(".set-prof-cancel").onclick = done;
     f.onsubmit = async (e) => {
       e.preventDefault();
-      if (!f.name.value.trim()) { msg.textContent = "Your name, please"; f.name.focus(); return; }
-      if (!f.org.value.trim()) { msg.textContent = "Your organization, please"; f.org.focus(); return; }
+      if (!f.name.value.trim()) { msg.textContent = "Enter your name."; f.name.focus(); return; }
+      if (!f.org.value.trim()) { msg.textContent = "Enter your organization."; f.org.focus(); return; }
       const go = f.querySelector('[type="submit"]');
       go.disabled = true; msg.textContent = "Saving…";
       const r = await post("/profile", { name: f.name.value, org: f.org.value }).catch((ex) => ({ ok: false, error: ex.message }));
