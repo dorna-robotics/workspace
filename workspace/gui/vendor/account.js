@@ -90,9 +90,11 @@
         }
         const who = on ? (status.email || status.account || "Account") : "Log in";
         const sub = on ? (status.is_admin ? "Dorna admin" : status.account || "") : "Offline mode";
-        el.innerHTML = `<button type="button" class="app-nav-link acct-nav-btn" title="${esc(on ? who + " — Settings" : "Log in to your Dorna account")}" aria-label="${on ? "Settings" : "Log in"}">
-            ${avatar()}<span class="acct-nav-txt"><span class="acct-nav-who">${esc(who)}</span><span class="acct-nav-sub">${esc(sub)}</span></span></button>`;
-        el.querySelector("button").onclick = () => (on ? openSettings() : openLogin());
+        // Settings either way: Updates is there, and an offline robot updates too
+        const upd = updates ? `${updates} update${updates === 1 ? "" : "s"}` : "";
+        el.innerHTML = `<button type="button" class="app-nav-link acct-nav-btn" title="${esc((on ? who : "Offline mode") + " — Settings" + (upd ? " · " + upd : ""))}" aria-label="Settings${upd ? ", " + upd : ""}">
+            ${avatar()}${updates ? `<span class="acct-badge" aria-hidden="true">${updates}</span>` : ""}<span class="acct-nav-txt"><span class="acct-nav-who">${esc(who)}</span><span class="acct-nav-sub">${esc(upd ? upd + " available" : sub)}</span></span></button>`;
+        el.querySelector("button").onclick = () => openSettings(on ? null : "account");
         continue;
       }
       let el = h.bar.querySelector(":scope > .acct");
@@ -146,6 +148,11 @@
   async function mountUpdates(el) {
     css("/orchestrator/system.css");
     try {
+      if (!window.DornaTime) await new Promise((res, rej) => {   // system.js formats times with it
+        const sc = document.createElement("script");
+        sc.src = "/vendor/time.js"; sc.onload = res; sc.onerror = () => rej(new Error("time.js didn't load"));
+        document.head.appendChild(sc);
+      });
       sysMod = sysMod || await import("/orchestrator/system.js");
       if (settingsEl && tab === "updates" && document.body.contains(el)) sysMod.mount(el);
     } catch (e) {
@@ -162,7 +169,7 @@
     ov.innerHTML = `<div class="set-modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
         <nav class="set-side" aria-label="Settings">
           <h2 id="setTitle" class="set-h">Settings</h2>
-          <div class="set-tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" class="set-tab" data-tab="${k}">${TAB_ICONS[k]}<span>${t}</span></button>`).join("")}</div>
+          <div class="set-tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" class="set-tab" data-tab="${k}">${TAB_ICONS[k]}<span>${t}</span>${k === "updates" ? `<span class="set-tab-n"${updates ? "" : " hidden"}>${updates || ""}</span>` : ""}</button>`).join("")}</div>
         </nav>
         <section class="set-main" role="tabpanel"></section>
         <button type="button" class="set-x" aria-label="Close settings" title="Close (Esc)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
@@ -186,6 +193,8 @@
       const sel = b.dataset.tab === tab;
       b.classList.toggle("on", sel); b.setAttribute("aria-selected", String(sel)); b.tabIndex = sel ? 0 : -1;
     });
+    const n = ov.querySelector(".set-tab-n");
+    if (n) { n.hidden = !updates; n.textContent = updates || ""; }
     const main = ov.querySelector(".set-main");
     // Updates draws itself (and polls during an upgrade): leave it be on a status refresh
     if (tab === "updates" && painted === "updates") return;
@@ -437,6 +446,26 @@
     closeLogin(); closeSettings();
   }, true);
 
+  // ── updates waiting (the old System nav badge) ──────────────────
+  // How many parts of the robot's upgrade are behind (gui/orchestrator/
+  // system.py needs_update; cached server-side, a fresh check at most
+  // hourly). Unknown on the first ask (the check runs in the background):
+  // asked again in 20 s. The Updates tab calls __navSystemRefresh after its
+  // own check.
+  let updates = 0;
+  function checkUpdates(again) {
+    fetch("/orchestrator/api/system/summary", { headers: hdrs(), cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j) return;
+        if (j.to_update == null) { if (again) setTimeout(() => checkUpdates(false), 20000); return; }
+        const n = j.to_update.length;
+        if (n !== updates) { updates = n; render(); }
+      })
+      .catch(() => {});
+  }
+  window.__navSystemRefresh = () => checkUpdates(false);
+
   window.dornaAccount = {
     get status() { return status; },
     get loggedIn() { return !!(status && status.logged_in); },
@@ -444,6 +473,23 @@
     onChange(cb) { listeners.push(cb); if (status) cb(status); },
   };
 
-  const start = () => { refresh(); setInterval(() => refresh(), 60000); };
+  const start = async () => {
+    setInterval(() => refresh(), 60000);
+    checkUpdates(true);
+    setInterval(() => checkUpdates(false), 10 * 60 * 1000);
+    await refresh();
+    // /orchestrator/?settings=updates (the old System page's address), or an
+    // upgrade this browser started (system.js keeps it through the reboot):
+    // open Settings on that tab
+    const u = new URL(location.href), want = u.searchParams.get("settings");
+    let follow = false;
+    try { follow = !!localStorage.getItem("system_upgrade"); } catch (_) {}
+    if (want != null) {
+      u.searchParams.delete("settings");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    }
+    const t = follow ? "updates" : TABS.some((x) => x[0] === want) ? want : null;
+    if (t) openSettings(t);
+  };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

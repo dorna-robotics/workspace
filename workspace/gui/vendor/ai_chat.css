@@ -487,3 +487,16 @@ html.ai-open .ai-grip {
   .ai-pending span, .ai-tool.running .dot, .ai-panel .ai-mic.on { animation: none; opacity: .6; }
   .ai-send, .ai-tab { transition: none; }
 }
+
+/* Touch screens (a tablet, the pendant): every control a finger-sized 44 px. */
+@media (pointer: coarse) {
+  .ai-head { height: 56px; }
+  .ai-tab, .ai-head .ai-iconbtn { width: 44px; height: 44px; }
+  .ai-title { height: 44px; }
+  .ai-acts { min-height: 36px; }
+  .ai-copy { height: 36px; padding: 0 12px; font-size: 13px; }
+  .ai-panel .ai-attach, .ai-panel .ai-mic, .ai-panel .ai-send { width: 44px; height: 44px; min-width: 44px; }
+  .ai-ap-foot .btn { min-height: 44px; min-width: 110px; }
+  .ai-tools-sum, .ai-think summary, .ai-ap-more summary { min-height: 44px; display: inline-flex; align-items: center; }
+  .ai-speak, .ai-stop { min-height: 44px; padding: 0 12px; }
+}

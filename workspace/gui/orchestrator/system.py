@@ -1,6 +1,6 @@
 """The bench's system — what ``upgrade`` installed, and running it.
 
-The admin's System page (``system.html``) reads :func:`state`, starts
+Settings → Updates (vendor/account.js mounting web/admin/system.js) reads :func:`state`, starts
 :func:`start`, and follows :func:`log`.
 
 NOTHING HERE KNOWS THE PARTS. The ``upgrade`` repo's top-level setup.sh

@@ -78,7 +78,7 @@ _PAGES_DOC = ("projects: the list of all projects; operator: a project's operato
                  if HAS_DEV else "the project's own page (its 3D view, files and logs)")
               + "; scene_builder: the Scene Builder (tab: " + ", ".join(BUILDER_TABS) + "), with a project its scene "
               "and recipes loaded in it — as New Scene with the project's folder does, so the user never types a path; "
-              "system: the System page (updates, the robot's logs)")
+              "system: Settings → Updates (what's installed, installing the latest)")
 
 TOOLS = [
     _tool("list_projects", "List the projects on this robot with their state (offline / idle / running …)."),
@@ -1248,7 +1248,7 @@ def t_open_page(session, a):
     if page == "projects":
         return nav("/" if HAS_HOME else "/orchestrator/", "Projects")
     if page == "system":
-        return nav("/orchestrator/system.html", "System")
+        return nav("/orchestrator/?settings=updates", "Updates")
     if page == "scene_builder":
         tab = _tab(a, BUILDER_TABS)
         store = {"sb_tab": tab} if tab else {}
@@ -1310,7 +1310,7 @@ LABELS = {
     "set_run_parameters": lambda a: "Saving the run parameters",
     "read_hmi_spec": lambda a: "Reading the HMI pages",
     "create_project": lambda a: f"Making the project {a.get('name', '')}",
-    "open_page": lambda a: "Opening " + {"projects": "the projects", "system": "the System page",
+    "open_page": lambda a: "Opening " + {"projects": "the projects", "system": "Updates",
                                          "scene_builder": f"the Scene Builder{' with ' + a['project'] if a.get('project') else ''}",
                                          "operator": f"{a.get('project') or 'the project'} (run)"}.get(
                                              a.get("page"), a.get("project") or "the project"),
