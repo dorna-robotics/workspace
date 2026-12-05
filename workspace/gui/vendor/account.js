@@ -310,6 +310,7 @@
   // browser) → the phone way: the QR code and the short code.
   let popup = null, popupWatch = null;
   const POPUP_NAME = "dornaSignIn";
+  const theme = () => (document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
   function popupFeatures() {
     const w = 480, h = 720;
     const x = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || w) - w) / 2));
@@ -323,7 +324,8 @@
     if (!url) {
       try {
         w.document.title = "Dorna sign-in";
-        w.document.body.style.cssText = "margin:0;display:grid;place-items:center;min-height:100vh;font:15px system-ui,sans-serif;color:GrayText;background:Canvas";
+        const dark = theme() === "dark";                // the platform's --bg / --muted, until the sign-in page loads
+        w.document.body.style.cssText = `margin:0;display:grid;place-items:center;min-height:100vh;font:15px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:${dark ? "#8e8e93" : "#86868b"};background:${dark ? "#000" : "#f2f2f7"}`;
         w.document.body.textContent = "Opening Dorna sign-in…";
       } catch (_) {}
     }
@@ -379,7 +381,8 @@
       return;
     }
     if (!document.body.contains(ov)) { closePopup(); return; }
-    const signInUrl = j.verify_url + (j.verify_url.includes("?") ? "&" : "?") + "from=robot";
+    // theme: the sign-in page draws in this page's light/dark (Dorna server, SIGNIN_STYLE spec)
+    const signInUrl = j.verify_url + (j.verify_url.includes("?") ? "&" : "?") + "from=robot&theme=" + theme();
     if (popup && !popup.closed) {
       try { popup.location.href = signInUrl; } catch (_) { closePopup(); }
     }
