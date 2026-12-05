@@ -222,7 +222,7 @@
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`
             + `<div class="set-row set-prof"><div class="set-row-main">
                 <div class="set-row-t">${known ? "Name and organization" : "Add your name and organization"}</div>
-                <div class="set-row-d">${known ? "Shown in your Dorna account, on the website and on your systems." : "Asked once — so the Dorna team knows who you are."}</div></div>
+</div>
                 <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${known ? "Edit" : "Add"}</button></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
           + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
