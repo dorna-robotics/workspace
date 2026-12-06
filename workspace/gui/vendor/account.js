@@ -222,7 +222,7 @@
               <div class="set-row-t">${esc(status.name || status.email || status.account || "")}</div>
               <div class="set-row-d">${known ? esc(status.org) + " · " : ""}${esc(status.email || "")}${status.is_admin ? " · Dorna admin" : ""}</div></div>
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span>
-              <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${known ? "Edit" : "Add your name"}</button></div>`
+              <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>Edit</button></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
           + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
@@ -501,10 +501,6 @@
         ${pwField("New password", "new-password")}
         <p class="acct-foot">${PW_HINT}</p>
         <button type="submit" class="btn btn-primary acct-go">Set password and log in</button>`],
-      about: () => ["About you", `
-        ${field("name", "Your name", "text", "name", 'maxlength="100"')}
-        ${field("org", "Organization", "text", "organization", 'maxlength="100"')}
-        <button type="submit" class="btn btn-primary acct-go">Continue</button>`],
       new_password: () => ["Choose a new password", `
         <p class="acct-lead">Your account needs a new password before you continue.</p>
         ${pwField("New password", "new-password")}
@@ -517,12 +513,8 @@
     async function signedIn(r) {
       if (st.name && st.org) await post("/profile", { name: st.name, org: st.org }).catch(() => {});
       await refresh(true);
-      if (!document.body.contains(ov)) return;
-      if (status && status.logged_in && !(status.name && status.org)) {       // Google: no organization yet
-        st.name = st.name || status.name || ""; st.org = st.org || status.org || "";
-        st.signedEmail = r.email;
-        return show("about");
-      }
+      // a profile with gaps (Google gives no organization) is filled in Settings →
+      // Account → Edit, the one place for it; the login ends here
       closeLogin();
       toast(`Logged in${r.email ? " as " + r.email : ""}`, "ok");
     }
@@ -605,14 +597,6 @@
         const r = await call("reset", { code: f.code.value, password: st.password });
         return r.ok ? login() : r;
       },
-      about: async () => {
-        const r = await post("/profile", { name: st.name, org: st.org }).catch(() => ({ ok: false, error: "Couldn't save it." }));
-        if (!r || !r.ok) return r || { ok: false };
-        if (status) { status.name = r.name; status.org = r.org; }
-        closeLogin();
-        await refresh(true);
-        toast(`Logged in${st.signedEmail ? " as " + st.signedEmail : ""}`, "ok");
-      },
       new_password: async () => {
         const r = await call("new_password", { password: st.password, session: st.session });
         if (r.signed_in) return signedIn(r);
@@ -625,7 +609,7 @@
       const [t, html] = VIEWS[cur]();
       titleEl.textContent = t;
       body.innerHTML = `<form class="acct-form" novalidate>${html.replace('<button type="submit"', '<p class="acct-err acct-msg" role="alert"></p><button type="submit"')}</form>
-        ${cur === "about" ? "" : `<p class="acct-foot acct-offline">Without logging in, this system still runs its projects.</p>`}`;
+        <p class="acct-foot acct-offline">Without logging in, this system still runs its projects.</p>`;
       const f = body.querySelector("form"), msgEl = body.querySelector(".acct-msg");
       if (msg) msgEl.textContent = msg;
       body.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => { keep(f); show(b.dataset.go); }; });
