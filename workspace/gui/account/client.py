@@ -271,25 +271,27 @@ class Account:
                     self._status.update(name=j.get("name"), org=j.get("org"))
         return j
 
-    def github_link(self, cmd):
-        """Your GitHub account (Settings → Account): cmd "start" → {ok, auth_url} (GitHub's sign-in,
-        in a small window; status() shows github once it's linked); "unlink" → {ok}."""
+    def github_link(self, cmd, link=None):
+        """Your GitHub account (Settings → Account): cmd "start" → {ok, user_code, verify_url, link,
+        interval} (enter the code on GitHub's page) or {ok, auth_url}; "poll" {link} → {ok, status,
+        github?}; "unlink" → {ok}."""
         d = self._load()
         if not d:
             return {"ok": False, "error": "not logged in"}
-        if cmd not in ("start", "unlink"):
+        if cmd not in ("start", "poll", "unlink"):
             return {"ok": False, "error": "bad request"}
         try:
-            code, j = _http("POST", "/s/device/api/github/link", {"cmd": cmd}, token=d["token"], timeout=15)
+            code, j = _http("POST", "/s/device/api/github/link", {"cmd": cmd, "link": str(link or "")},
+                            token=d["token"], timeout=20)
         except OSError:
             return {"ok": False, "error": "Couldn't reach the Dorna server — check this system's internet connection."}
         j = j if isinstance(j, dict) else {}
         if code != 200:
             return {"ok": False, "error": j.get("error") or f"The Dorna server answered {code}."}
-        if cmd == "unlink":
+        if cmd == "unlink" or j.get("status") == "ok":
             with self._lock:
                 if self._status:
-                    self._status["github"] = None
+                    self._status["github"] = j.get("github") if cmd == "poll" else None
         return {"ok": True, **j}
 
     def set_avatar(self, data=None, remove=False):

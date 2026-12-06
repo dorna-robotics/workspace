@@ -270,3 +270,7 @@ html:not([data-theme="light"]) .set-pic-cam { border-color: var(--surface2); }
 .set-pic-btn:hover .set-pic-cam { background: var(--accent); color: #fff; }
 /* Account → GitHub: Link GitHub (the mark, then the words) */
 .set-gh-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.set-gh-wait { flex-wrap: wrap; }
+.set-gh-code { font-family: var(--mono); font-size: 28px; font-weight: 700; letter-spacing: 3px; margin: 6px 0; user-select: all; }
+.set-gh-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.set-gh-btns .btn { min-height: 44px; }
