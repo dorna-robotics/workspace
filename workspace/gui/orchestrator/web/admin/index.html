@@ -326,9 +326,24 @@
       <button class="btn btn-ghost btn-sm btn-icon" id="btnModalClose" title="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <div class="modal-body">
-      <div class="field-row">
+      <div class="field">
+        <label>GitHub link <span class="label-optional">(optional)</span></label>
+        <input class="input" id="f_git" type="text" placeholder="https://github.com/owner/project" autocomplete="off" spellcheck="false"/>
+        <div class="hint">Downloads the project into this robot's projects folder — then no path or port is needed, and the name is the repository's unless you type one.</div>
+      </div>
+      <div class="gh-key" id="gitKeyBox" hidden>
+        <p><b id="gitKeyRepo"></b> is private. Let this robot in with its key for that repository — nobody has to accept anything:</p>
+        <ol>
+          <li><a id="gitKeyLink" target="_blank" rel="noopener">Open the repository's Deploy keys ↗</a> (its owner or an admin)</li>
+          <li>Title: this robot's name. Key: <button type="button" class="btn btn-sm" id="gitKeyCopy">Copy key</button></li>
+          <li>Tick <i>Allow write access</i> only if this robot should push there. Add key.</li>
+        </ol>
+        <textarea class="input gh-key-text" id="gitKeyText" rows="3" readonly></textarea>
+        <div class="hint">Then press Add workspace again.</div>
+      </div>
+      <div class="field-row" id="manualFields">
         <div class="field">
-          <label>Name *</label>
+          <label>Name <span class="req-star">*</span></label>
           <input class="input" id="f_name" type="text" placeholder="workflow" autocomplete="off"/>
         </div>
         <div class="field">
@@ -343,12 +358,12 @@
           <div class="hint">Leave empty for local.</div>
         </div>
         <div class="field">
-          <label>Port *</label>
+          <label>Port <span class="req-star">*</span></label>
           <input class="input" id="f_port" type="number" value="5010"/>
         </div>
       </div>
       <div class="field">
-        <label>Path to main.py *</label>
+        <label>Path to main.py <span class="req-star">*</span></label>
         <input class="input" id="f_path" type="text" placeholder="/home/dorna/.../projects/workflow/main.py"/>
       </div>
     </div>

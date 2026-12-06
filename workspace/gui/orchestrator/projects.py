@@ -1,6 +1,7 @@
 """Making a project: a new one from the starter project (examples/base) on
 a chassis (scenes/core/<chassis>.j2), in the projects folder, registered
-with the orchestrator — for the AI's create_project.
+with the orchestrator — for the AI's create_project. And where a project's
+folder is (github.py).
 
 A project is a registry card (``Orchestrator.workspaces[name]``) plus its
 FOLDER, the parent of ``path_to_file`` (main.py). New projects land in the
@@ -179,7 +180,7 @@ def _set_launch_key(text: str, key: str, value: str) -> str:
 
 BENCH = """{{# THIS unit's values — git-ignored, one per unit (robot). {chassis}.j2
    imports it:  {{% import "bench.j2" as bench %}} ... ip: "{{{{ bench.robot_ip }}}}"
-   The project's files can be shared by several units; a
+   The project's files are shared by every unit that has it (GitHub); a
    unit's own addresses, serial ports and measured offsets live here only.
    New unit: copy bench.example.j2 to bench.j2 and fill it in. A device
    added to layout.j2 puts its address here too. #}}

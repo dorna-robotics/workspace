@@ -43,17 +43,23 @@ def _owner(path: str) -> str:
     return pwd.getpwuid(os.stat(path).st_uid).pw_name
 
 
-def _git(cwd: str, *args: str, timeout: float = GIT_TIMEOUT_S, check: bool = True):
-    """``git -C cwd args…`` as the folder's owner. Returns (rc, stdout, stderr)."""
+def _git(cwd: str, *args: str, timeout: float = GIT_TIMEOUT_S, check: bool = True,
+         secret_env: Optional[dict] = None):
+    """``git -C cwd args…`` as the folder's owner. Returns (rc, stdout, stderr).
+
+    ``secret_env`` (a token's ``GIT_CONFIG_*``) reaches git through the
+    process environment only — never the command line, which ``ps`` shows."""
     env = ["GIT_TERMINAL_PROMPT=0",
            "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10"]
     owner = _owner(cwd)
+    keep = [f"--preserve-env={','.join(secret_env)}"] if secret_env else []
     if os.geteuid() == 0 and owner != "root":
-        cmd = ["sudo", "-u", owner, "-H", "env", *env, "git", "-C", cwd, *args]
+        cmd = ["sudo", *keep, "-u", owner, "-H", "env", *env, "git", "-C", cwd, *args]
     else:
         cmd = ["env", *env, "git", "-C", cwd, *args]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                           env=dict(os.environ, **secret_env) if secret_env else None)
     except subprocess.TimeoutExpired:
         raise GitError(f"git {' '.join(args)}: no answer in {timeout:g} s")
     if check and p.returncode != 0:
@@ -70,12 +76,14 @@ def _commit(repo: str, ref: str) -> Optional[dict]:
     return {"hash": h, "subject": subject, "date": date}
 
 
-def version(project_dir: str, fetch: bool = True) -> dict:
+def version(project_dir: str, fetch: bool = True, ref: Optional[str] = None) -> dict:
     """What this bench runs and how it compares with the remote.
 
     ``fetch`` asks the remote first (``git fetch origin``); a failure is
     reported as ``reachable: False`` with git's own message, and the rest
-    is what the last successful fetch knew."""
+    is what the last successful fetch knew. ``ref``: compare with this
+    remote branch instead of ``origin/<branch>`` (a project linked through
+    Dorna's GitHub — github.panel_version fetches it)."""
     rc, repo, err = _git(project_dir, "rev-parse", "--show-toplevel", check=False)
     if rc != 0:
         return {"git": False, "error": err or "not a git repository"}
@@ -89,7 +97,7 @@ def version(project_dir: str, fetch: bool = True) -> dict:
         out["reachable"] = rc == 0
         out["fetch_error"] = "" if rc == 0 else err
         out["checked_at"] = time.time()
-    remote = f"origin/{branch}"
+    remote = ref or f"origin/{branch}"
     rc, _, _ = _git(repo, "rev-parse", "--verify", "--quiet", remote, check=False)
     out["remote_ref"] = remote if (rc == 0 and not out["detached"]) else None
     out["remote"] = _commit(repo, remote) if out["remote_ref"] else None

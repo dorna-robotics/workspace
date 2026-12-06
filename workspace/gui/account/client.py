@@ -2,7 +2,7 @@
 
 Offline is the default. With no token this unit only runs existing
 projects; logging in (an OAuth-style device-code flow against the account
-server, ``DORNA_ACCOUNT_SERVER``) turns on the AI chat.
+server, ``DORNA_ACCOUNT_SERVER``) turns on the AI chat and the projects' GitHub versions.
 
     start_login()  → POST /s/device/start        {user_code, verify_url, ...}
     poll_login()   → POST /s/device/token        pending | ok | expired | denied
@@ -13,7 +13,8 @@ server, ``DORNA_ACCOUNT_SERVER``) turns on the AI chat.
                      every ~5 min on a status refresh, in its own thread; silent)
 
 The AI chats (~/.workspace/ai) are copied to the server for the Dorna
-team by sync.py (its own thread, started here).
+team by sync.py (its own thread, started here); the projects go to their
+own GitHub repositories (gui/orchestrator/github.py), not to the server.
 
 The token lives in ``~/.workspace/account.json`` (mode 600) and is never
 handed to a page: only this module and the AI client read it. Everything
@@ -209,6 +210,12 @@ class Account:
                         "is_admin": bool(j.get("is_admin")), "server": server_url(), "at": time.time()})
             self._pending = None
         self.report_projects_soon()      # outside the lock: it takes it
+        try:                             # projects GitHub has nothing for: their first version
+            from gui.orchestrator import github  # where installed; login works without it
+        except ImportError:
+            github = None
+        if github is not None:
+            github.kick()
 
     SIGNIN_ACTIONS = ("login", "new_password", "signup", "confirm", "resend", "forgot", "reset")
 
