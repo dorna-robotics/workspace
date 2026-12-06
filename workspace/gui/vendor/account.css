@@ -268,3 +268,5 @@ html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger
   background: var(--surface3); color: var(--text); border: 2px solid var(--surface); box-sizing: border-box; transition: background var(--motion-fast); }
 html:not([data-theme="light"]) .set-pic-cam { border-color: var(--surface2); }
 .set-pic-btn:hover .set-pic-cam { background: var(--accent); color: #fff; }
+/* Account → GitHub: Link GitHub (the mark, then the words) */
+.set-gh-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }

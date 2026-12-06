@@ -224,6 +224,12 @@
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span>
               <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>Edit</button></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
+          + sec("GitHub", status.github
+              ? row(`Linked as <a href="https://github.com/${encodeURIComponent(status.github)}" target="_blank" rel="noopener">${esc(status.github)}</a>`,
+                  "Your projects' repositories are shared with this GitHub account, to open and edit on github.com.",
+                  `<button type="button" class="btn set-gh-unlink"${reach ? "" : " disabled"}>Unlink</button>`)
+              : row("Not linked", "Link your GitHub account to open and edit your projects on github.com.",
+                  `<button type="button" class="btn set-gh-link"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${GH_ICON}<span>${ghBusy ? "Waiting for GitHub…" : "Link GitHub"}</span></button>`))
           + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
@@ -231,6 +237,15 @@
               <div class="set-row-d">This system runs in offline mode. Log in to use the assistant — new to Dorna? Sign up in the same window.</div></div>${loginBtn}</div>`));
       main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof-row")));
       wirePic(main.querySelector(".set-prof-row"));
+      main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
+      main.querySelector(".set-gh-unlink")?.addEventListener("click", async (e) => {
+        e.currentTarget.disabled = true;
+        const r = await post("/github", { cmd: "unlink" }).catch(() => ({ ok: false }));
+        if (!r.ok) { toast(r.error || "Couldn't unlink it", "bad"); e.currentTarget.disabled = false; return; }
+        if (status) status.github = null;
+        toast("GitHub unlinked — that account no longer has your projects", "ok");
+        paintSettings();
+      });
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         await post("/logout").catch(() => null);         // Settings stays open: Account redraws as logged out
         await refresh();
@@ -307,6 +322,45 @@
   // Account → name and organization: an inline form in its row; saved on the Dorna server
   let editing = false;
   // the profile row's Edit: a form row under it — name, organization (and Remove picture)
+  // Link GitHub: GitHub's own sign-in in a small window; the Dorna server keeps the (verified)
+  // username and shares the account's project repositories with it. Done when status has it.
+  const GH_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`;
+  let ghBusy = false;
+  async function linkGitHub() {
+    if (ghBusy) return;
+    const w = openPopup(null, "Opening GitHub…");     // now, while the click still counts
+    ghBusy = true; paintSettings();
+    const r = await post("/github", { cmd: "start" }).catch(() => ({ ok: false, error: "Couldn't reach this system's server." }));
+    if (!r.ok || !r.auth_url) {
+      try { w && w.close(); } catch (_) {}
+      ghBusy = false; paintSettings();
+      toast(r.error || "Couldn't start linking GitHub", "bad");
+      return;
+    }
+    let win = w;
+    if (win && !win.closed) { try { win.location.href = r.auth_url; } catch (_) { win = null; } }
+    if (!win || win.closed) win = openPopup(r.auth_url, "Opening GitHub…");
+    if (!win) { ghBusy = false; paintSettings(); toast("Your browser blocked the GitHub window — allow pop-ups and try again", "bad"); return; }
+    const until = Date.now() + 5 * 60 * 1000;
+    const tick = async () => {
+      await refresh(true).catch(() => {});
+      if (status && status.github) {
+        ghBusy = false; try { win.close(); } catch (_) {}
+        toast(`GitHub linked as ${status.github} — accept GitHub's invitations to see your projects there`, "ok");
+        paintSettings(); return;
+      }
+      if (win.closed || Date.now() > until) {
+        // the window closed (GitHub's page closes itself once linked) or we gave up: one last look
+        await refresh(true).catch(() => {});
+        ghBusy = false; paintSettings();
+        if (status && status.github) toast(`GitHub linked as ${status.github}`, "ok");
+        return;
+      }
+      setTimeout(tick, 2000);
+    };
+    setTimeout(tick, 2000);
+  }
+
   function editProfile(profRow) {
     if (!profRow || editing) return;
     editing = true;

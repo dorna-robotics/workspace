@@ -170,6 +170,13 @@ class ProfileHandler(_JsonHandler):
         self.write(await _off_loop(account.set_profile, str(b.get("name") or ""), str(b.get("org") or "")))
 
 
+class GitHubLinkHandler(_JsonHandler):
+    """POST {cmd: start | unlink} → your GitHub account, linked from Settings → Account."""
+    @login_required
+    async def post(self):
+        self.write(await _off_loop(account.github_link, str(self.body().get("cmd") or "")))
+
+
 class AvatarHandler(_JsonHandler):
     """GET → your profile picture (JPEG; 404 without one). POST {data} | {remove}."""
     @login_required
@@ -205,5 +212,6 @@ def routes():
         (r"/account/api/logout", LogoutHandler),
         (r"/account/api/profile", ProfileHandler),
         (r"/account/api/avatar", AvatarHandler),
+        (r"/account/api/github", GitHubLinkHandler),
         (r"/account/api/components", ComponentsHandler),
     ]

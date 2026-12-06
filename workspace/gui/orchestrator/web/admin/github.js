@@ -86,6 +86,16 @@ function failed(e, retry) {
   buttons([["Close", "", close], ["Try again", "btn-primary", retry]]);
 }
 
+// the versions saved by themselves read as what happened, not as their commit messages
+// (github.py AUTO_TITLES; the old builder website's commits are by "AI Builder")
+function verText(v) {
+  const web = v.author === "AI Builder";
+  const title = { "This robot's copy": "Saved automatically from this robot",
+                  "First version": "First version, saved automatically",
+                  "Version history starts": "Started on the Dorna website" }[v.title] || v.title;
+  return { title, by: web ? "Dorna website" : v.author };
+}
+
 function render() {
   const g = gh, n = (g.changes || []).length;
   titleEl.textContent = `GitHub — ${name}`;
@@ -103,7 +113,7 @@ function render() {
     line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
     act = `<button class="btn btn-primary" data-gh="push">${busy === "push" ? "Pushing…" : "Push"}</button>`;
   } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
-  const vers = (g.versions || []).map((v) => `<li><b>${esc(v.title)}</b><span class="ver-sub">${esc(v.author)} · ${ago(v.at)} · <span class="ver-hash">${esc(v.short)}</span></span></li>`).join("");
+  const vers = (g.versions || []).map((v, i) => { const t = verText(v); return `<li><b>${esc(t.title)}</b>${i === 0 ? ` <span class="pill">Latest</span>` : ""}<span class="ver-sub">${esc(t.by)} · ${ago(v.at)} · <span class="ver-hash">${esc(v.short)}</span></span></li>`; }).join("");
   const files = (fs) => fs.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
   body.innerHTML = `
     <div class="gh-row"><span>${link}</span><button class="btn btn-ghost" data-gh="check" title="Look on GitHub for changes made outside this robot">${busy === "check" ? "Checking…" : "Check"}</button></div>
@@ -116,7 +126,7 @@ function render() {
       ? `GitHub changed ${files(conflicts.files)}, which also ${conflicts.files.length === 1 ? "has" : "have"} unsaved changes here — nothing was changed. Save to GitHub, then pull again — or ask Dorna AI.`
       : `GitHub and this project changed the same lines in ${files(conflicts.files)} — nothing was changed. Ask Dorna AI to combine them, or edit one side so they agree and pull again.`, true) : ""}
     <div class="gh-row"><span>People you invite can open it on github.com.</span><button class="btn btn-ghost" data-gh="people">People…</button></div>
-    ${vers ? `<div class="ver-label">Saved versions</div><ul class="gh-vers">${vers}</ul>` : ""}`;
+    ${vers ? `<div class="ver-label">Version history</div><ul class="gh-vers">${vers}</ul>` : ""}`;
   const acts = { check: () => act_("check", () => load(true)), save, push: () => act_("push", push), pull: () => act_("pull", pull), people: () => showPeople(true), ask };
   body.querySelectorAll("[data-gh]").forEach((b) => b.addEventListener("click", acts[b.dataset.gh]));
   buttons([["Close", "", close]]);

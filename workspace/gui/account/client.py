@@ -271,6 +271,27 @@ class Account:
                     self._status.update(name=j.get("name"), org=j.get("org"))
         return j
 
+    def github_link(self, cmd):
+        """Your GitHub account (Settings → Account): cmd "start" → {ok, auth_url} (GitHub's sign-in,
+        in a small window; status() shows github once it's linked); "unlink" → {ok}."""
+        d = self._load()
+        if not d:
+            return {"ok": False, "error": "not logged in"}
+        if cmd not in ("start", "unlink"):
+            return {"ok": False, "error": "bad request"}
+        try:
+            code, j = _http("POST", "/s/device/api/github/link", {"cmd": cmd}, token=d["token"], timeout=15)
+        except OSError:
+            return {"ok": False, "error": "Couldn't reach the Dorna server — check this system's internet connection."}
+        j = j if isinstance(j, dict) else {}
+        if code != 200:
+            return {"ok": False, "error": j.get("error") or f"The Dorna server answered {code}."}
+        if cmd == "unlink":
+            with self._lock:
+                if self._status:
+                    self._status["github"] = None
+        return {"ok": True, **j}
+
     def set_avatar(self, data=None, remove=False):
         """Your profile picture on the Dorna server: data (a data: URL) sets it, remove drops
         it → {ok, avatar (its version)} or {ok: False, error}."""
@@ -364,6 +385,7 @@ class Account:
         usage = j.get("usage") or {}
         st = {**base, "logged_in": True, "reachable": True, "email": j.get("email") or d.get("email"),
               "name": j.get("name") or None, "org": j.get("org") or None, "avatar": j.get("avatar") or None,
+              "github": j.get("github") or None,
               "account": j.get("account") or d.get("account"), "is_admin": bool(j.get("is_admin")),
               "ai_coauthor": j.get("ai_coauthor") or None,
               "usage": {"unlimited": bool(usage.get("unlimited")),
