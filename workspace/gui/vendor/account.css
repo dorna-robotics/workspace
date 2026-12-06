@@ -274,3 +274,6 @@ html:not([data-theme="light"]) .set-pic-cam { border-color: var(--surface2); }
 .set-gh-code { font-family: var(--mono); font-size: 28px; font-weight: 700; letter-spacing: 3px; margin: 6px 0; user-select: all; }
 .set-gh-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .set-gh-btns .btn { min-height: 44px; }
+.set-gh-perm { min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); }
+.set-gh-perm:disabled { opacity: .5; }
+.set-row-t svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }

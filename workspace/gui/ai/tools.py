@@ -70,7 +70,7 @@ def _have(mod):
 HAS_HOME, HAS_DEV = _have("gui.home.handlers"), _have("gui.devmode.handlers")
 # Where a person does it themselves, on this Workspace's own screens
 _GITHUB_UI = ("the GitHub button on the project's card (" + ("the projects page" if HAS_HOME else "the Orchestrator")
-              + ") opens its versions; People… in it invites or removes someone")
+              + ") opens its versions; GitHub accounts are linked, with their access, in Settings → Account")
 # The tabs a page remembers in the browser (localStorage) and opens on
 OPERATOR_TABS = {"main": "project", "view": "3d", "devices": "devices", "parameters": "params", "version": "version"}
 BUILDER_TABS = ("scene", "recipes", "schedule", "replay")
@@ -183,13 +183,6 @@ TOOLS = [
           "Earlier versions on GitHub still hold what was saved before. To share them again, remove the lines "
           "from .gitignore with edit_project_file.",
           {"project": _P, "patterns": {"type": "array", "items": {"type": "string"}}}, ["patterns"]),
-    _tool("github_access", "Who can open the project's private GitHub repository on github.com, and invite or "
-          "remove a GitHub user by username (GitHub emails them the invitation; they accept it). list needs "
-          "nothing; add and remove ask the user to approve. Dorna's team always has it. To do it themselves: "
-          + _GITHUB_UI + ".",
-          {"project": _P, "cmd": {"type": "string", "enum": ["list", "add", "remove"]},
-           "user": {"type": "string", "description": "a GitHub username (add, remove)"},
-           "can_edit": {"type": "boolean", "description": "add: push changes too (default: view only)"}}, ["cmd"]),
     _tool("read_docs", "Read the Workspace's documentation and code: docs/*.md, .claude/skills/<skill>/SKILL.md, "
           "examples/<project>/…, scenes/, workspace/… (the platform source). A folder path lists it.",
           {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, ["path"]),
@@ -1429,21 +1422,6 @@ def t_keep_local(session, a):
             f"{len(r['untracked'])} file(s); saved {r['saved']}" + (f", pushed {r['pushed']}" if r.get("pushed") else "")), []
 
 
-def t_github_access(session, a):
-    name = _name(session, a)
-    gh, cmd, user = _github(), a["cmd"], str(a.get("user") or "").strip()
-    if cmd != "list" and not user:
-        raise ToolError("user: the GitHub username")
-    try:
-        r = (gh.access(name) if cmd == "list" else gh.grant(name, user, bool(a.get("can_edit"))) if cmd == "add"
-             else gh.revoke(name, user))
-    except (gh.GitError, ValueError, OSError) as e:
-        raise ToolError(str(e))
-    people = [f"{p['user']} ({'can edit' if p['can_edit'] else 'can view'}{', invited — not accepted yet' if p.get('invited') else ''})"
-              for p in r.get("people") or []]
-    return (f"{r.get('url') or name}: " + ("; ".join(people) if people else "no one outside Dorna's team")), []
-
-
 # the assistant changed a project's files: its next version names Dorna AI as co-author
 PROJECT_WRITES = {"write_project_file", "edit_project_file", "set_run_parameters", "add_component_from_file",
                   "install_vision_model", "update_detection_config"}
@@ -1507,7 +1485,6 @@ LABELS = {
     "save_project_version": lambda a: "Saving a version to GitHub",
     "project_conflicts": lambda a: "Comparing this robot's changes with GitHub's",
     "pull_project": lambda a: "Combining the changes from GitHub" if a.get("resolved") else "Pulling changes from GitHub",
-    "github_access": lambda a: {"add": f"Inviting {a.get('user')} on GitHub", "remove": f"Removing {a.get('user')} on GitHub"}.get(a.get("cmd"), "Who has it on GitHub"),
     "open_page": lambda a: "Opening " + {"projects": "the projects", "system": "Updates",
                                          "scene_builder": f"the Scene Builder{' with ' + a['project'] if a.get('project') else ''}",
                                          "operator": f"{a.get('project') or 'the project'} (run)"}.get(
@@ -1566,11 +1543,6 @@ def approval(session, name, args):
                 + (f", with the overlapping edits in {', '.join(sorted(res))} combined" if res else "")
                 + ", and push the result — its files on this robot change to include them (never during a run; "
                 "unsaved edits here are never overwritten).")
-    if name == "github_access" and args.get("cmd") in ("add", "remove"):
-        if args["cmd"] == "add":
-            return (f"Invite the GitHub user {args.get('user')} to {proj}'s private repository "
-                    f"({'can edit' if args.get('can_edit') else 'can view'}).")
-        return f"Remove the GitHub user {args.get('user')} from {proj}'s repository."
     if name == "device_command":
         verb = "Recover" if args.get("action") == "recover" else "Release"
         return f"{verb} the device {args.get('device')} — {proj}."
@@ -1593,7 +1565,7 @@ def approval_kind(name, args):
         return "motion"
     if name in ("device_command", "camera_settings", "detection_test"):
         return "device"
-    if name in ("fs_delete", "run_command", "open_page", "github_access"):
+    if name in ("fs_delete", "run_command", "open_page"):
         return "undo"
     return "change"
 
@@ -1620,9 +1592,6 @@ def approval_outcome(name, args):
         return "A file on the robot changes"
     if name == "pull_project":
         return "The project on this robot takes in the changes from GitHub"
-    if name == "github_access":
-        return ("Someone gets access to the project on GitHub" if a.get("cmd") == "add"
-                else "Someone loses access to the project on GitHub")
     if name == "run_command":
         # the assistant's own reason says what the command is for
         return (a.get("reason") or "").strip() or "The assistant runs a command on the robot"

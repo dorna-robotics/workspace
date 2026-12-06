@@ -194,7 +194,7 @@ def _who(email: str) -> List[str]:
     return ["-c", f"user.name={name}", "-c", f"user.email={email}"]
 
 
-def _log(d: str, n: int = 5) -> List[dict]:
+def _log(d: str, n: int = 50) -> List[dict]:
     rc, raw, _ = _git(d, "log", f"-n{n}", "--format=%H%x1f%h%x1f%an%x1f%ct%x1f%s%x1e", "HEAD", check=False)
     out = []
     for rec in raw.split("\x1e") if rc == 0 else []:
@@ -379,6 +379,38 @@ def save(d: str, message: str, email: str = "", by_ai: bool = False, name: str =
                 pass
         h = _rev(d, "HEAD") or ""
         return {"rev": h, "short": h[:7], "coauthor": "Dorna AI" if ai else None}
+
+
+# ── Restore: an earlier version's files, as a new version ───────────────
+def restore(d: str, rev: str, email: str = "", name: str = "") -> dict:
+    """The project's files back to how they were in the version ``rev`` (one in its
+    history), saved as a NEW version on top — the history keeps everything, the version
+    restored from included. Changes not saved yet are saved as a version first, so
+    nothing is lost. Untracked-and-ignored files (records, bench.j2) aren't touched."""
+    rev = str(rev or "").strip()
+    if not rev or not all(c in "0123456789abcdef" for c in rev.lower()):
+        raise ValueError("Which version? (its id)")
+    before = None
+    with _lock(d):
+        if not _own(d) or not _rev(d, "HEAD"):
+            raise ValueError("This project has no saved versions yet.")
+        full = _rev(d, rev)
+        if not full or _git(d, "merge-base", "--is-ancestor", full, "HEAD", check=False)[0]:
+            raise ValueError("That version isn't in this project's history.")
+        unsaved = bool(_changes(d))
+        title = _git(d, "log", "-1", "--format=%s", full)[1].strip()
+        when = _git(d, "log", "-1", "--format=%cd", "--date=format:%b %d, %Y", full)[1].strip()
+    if unsaved:                       # nothing lost: what's here now is a version first
+        before = save(d, f"Before restoring \"{title}\" ({full[:7]})", email, False, name)["short"]
+    with _lock(d):
+        _branch(d)
+        if _git(d, "rev-parse", f"{full}^{{tree}}")[1].strip() == _git(d, "rev-parse", "HEAD^{tree}")[1].strip():
+            raise ValueError("The project is already exactly like that version.")
+        _git(d, "read-tree", "-u", "--reset", full)        # index and files as they were; later files go
+        _git(d, *_who(email), "commit", "-q", "-m",
+             f"Restore \"{title}\" ({full[:7]}, {when})\n\nThe project's files as they were in {full[:7]}.")
+        h = _rev(d, "HEAD") or ""
+        return {"rev": h, "short": h[:7], "restored": full[:7], "saved_first": before}
 
 
 # ── Push / Pull ─────────────────────────────────────────────────────────
@@ -577,7 +609,8 @@ def panel_version(d: str, name: str, fetch: bool = True) -> dict:
         except GitError as e:
             ok, err = False, str(e)
     info = project_git.version(d, fetch=False, ref="dorna/main" if _rev(d, REF) else None)
-    info.update(url=_URLS.get(name) or "Dorna's GitHub", reachable=ok, fetch_error=err, dorna=True)
+    info.update(url=_URLS.get(name) or "Dorna's GitHub", reachable=ok, fetch_error=err, dorna=True,
+                versions=_log(d) if _rev(d, "HEAD") else [])
     return info
 
 
@@ -599,11 +632,11 @@ def panel_update(d: str, name: str, email: str) -> dict:
 
 
 def pull_guard(orch, name: str) -> None:
-    """Pull changes the project's files: never while a run is in progress (the
-    button and the assistant both ask here first). Launched but idle is fine —
+    """Pull and Restore change the project's files: never while a run is in progress (the
+    buttons and the assistant ask here first). Launched but idle is fine —
     the next launch uses the new files."""
     if orch is not None and name in orch.workspaces and _run_state(orch, name)["run_active"]:
-        raise ValueError(f"A run is in progress on {name} — pull after it finishes (pulling changes the "
+        raise ValueError(f"A run is in progress on {name} — try again after it finishes (this changes the "
                          "project's files).")
 
 
@@ -757,41 +790,11 @@ def ignore(d: str, name: str, patterns: List[str], email: str = "", by_ai: bool 
     return out
 
 
-# ── People's own GitHub accounts on the repository ──────────────────────
-def _access_call(method: str, body: dict) -> dict:
-    from gui.account import account
-    from gui.account.client import _http
-    tok = account.token()
-    if not tok:
-        raise GitError("Log in to use GitHub.")
-    try:
-        code, j = _http(method, "/s/device/api/github/access", body, token=tok, timeout=TOKEN_TIMEOUT_S)
-    except OSError:
-        raise GitError("The Dorna account server can't be reached — check this robot's network.")
-    if code != 200 or not isinstance(j, dict):
-        raise GitError((j or {}).get("error") if isinstance(j, dict) else f"the account server answered {code}")
-    return j
-
-
-def access(name: str) -> dict:
-    """{url, people: [{user, can_edit, invited}]} — who has the repository on github.com."""
-    return _access_call("POST", {"project": name, "cmd": "list"})
-
-
-def grant(name: str, user: str, can_edit: bool = False) -> dict:
-    """Invite a GitHub user to the project's repository (they accept the email GitHub sends)."""
-    return _access_call("POST", {"project": name, "cmd": "add", "user": user, "can_edit": bool(can_edit)})
-
-
-def revoke(name: str, user: str) -> dict:
-    return _access_call("POST", {"project": name, "cmd": "remove", "user": user})
-
-
 # ── the routes: /orchestrator/api/workspace/<n>/github ───────────────────────────
 class GitHubHandler(AuthedHandler):
     """``GET  …/github?fetch=1``  the project against its repository (state())
     ``POST …/github``  ``{cmd: draft|save|push|pull, message?}`` (save: the version and its push),
-                       ``{cmd: access}``, ``{cmd: grant, user, can_edit?}``, ``{cmd: revoke, user}``
+                       ``{cmd: restore, rev}`` (an earlier version's files as a new version, pushed)
 
     Logged in only (401 {error: "login required"}); a project on another
     node is refused — its folder is there."""
@@ -858,14 +861,17 @@ class GitHubHandler(AuthedHandler):
             elif cmd == "pull":
                 await asyncio.get_running_loop().run_in_executor(_status_pool, pull_guard, self.orch, name)
                 out = await self._off(pull, d, name, await self._email())
-            elif cmd == "access":
-                out = await self._off(access, name)
-            elif cmd == "grant":
-                out = await self._off(grant, name, str(b.get("user") or ""), bool(b.get("can_edit")))
-            elif cmd == "revoke":
-                out = await self._off(revoke, name, str(b.get("user") or ""))
+            elif cmd == "restore":              # an earlier version's files, as a new version, then its push
+                await asyncio.get_running_loop().run_in_executor(_status_pool, pull_guard, self.orch, name)
+                out = await self._off(restore, d, str(b.get("rev") or ""), await self._email(), name)
+                try:
+                    out["github"] = await self._off(push, d, name)
+                except (GitError, ValueError) as e:
+                    out["push_error"] = str(e)
+                st = await asyncio.get_running_loop().run_in_executor(_status_pool, _run_state, self.orch, name)
+                out["launched"] = bool(st.get("launched"))
             else:
-                raise ValueError("cmd: draft, save, push, pull, access, grant or revoke")
+                raise ValueError("cmd: draft, save, push, pull or restore")
             self.write(out)
         except (GitError, ValueError, OSError) as e:
             self.set_status(400)

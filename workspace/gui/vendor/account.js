@@ -224,19 +224,7 @@
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span>
               <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>Edit</button></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
-          + sec("GitHub", status.github
-              ? row(`Linked as <a href="https://github.com/${encodeURIComponent(status.github)}" target="_blank" rel="noopener">${esc(status.github)}</a>`,
-                  "Your projects' repositories are shared with this GitHub account, to open and edit on github.com.",
-                  `<button type="button" class="btn set-gh-unlink"${reach ? "" : " disabled"}>Unlink</button>`)
-              : ghFlow
-              ? `<div class="set-row set-gh-wait"><div class="set-row-main"><div class="set-row-t">Enter this code on GitHub</div>
-                  <div class="set-gh-code">${esc(ghFlow.code)}</div>
-                  <div class="set-row-d">GitHub's page opened in a new window — type the code there and click <b>Authorize</b>. This finishes by itself.</div></div>
-                  <div class="set-gh-btns"><button type="button" class="btn set-gh-copy">Copy code</button>
-                  <button type="button" class="btn set-gh-open">Open GitHub</button>
-                  <button type="button" class="btn btn-ghost set-gh-cancel">Cancel</button></div></div>`
-              : row("Not linked", "Link your GitHub account to open and edit your projects on github.com.",
-                  `<button type="button" class="btn set-gh-link"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${GH_ICON}<span>${ghBusy ? "Opening GitHub…" : "Link GitHub"}</span></button>`))
+          + sec("GitHub", ghSection(reach))
           + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
@@ -250,14 +238,26 @@
       });
       main.querySelector(".set-gh-open")?.addEventListener("click", () => { if (ghFlow) ghFlow.win = openPopup(ghFlow.url, "Opening GitHub…") || ghFlow.win; });
       main.querySelector(".set-gh-cancel")?.addEventListener("click", () => { stopGitHub(); paintSettings(); });
-      main.querySelector(".set-gh-unlink")?.addEventListener("click", async (e) => {
-        e.currentTarget.disabled = true;
-        const r = await post("/github", { cmd: "unlink" }).catch(() => ({ ok: false }));
-        if (!r.ok) { toast(r.error || "Couldn't unlink it", "bad"); e.currentTarget.disabled = false; return; }
-        if (status) status.github = null;
-        toast("GitHub unlinked — that account no longer has your projects", "ok");
+      main.querySelectorAll(".set-gh-perm").forEach((sel) => sel.addEventListener("change", async () => {
+        const login = sel.dataset.login, can_edit = sel.value === "edit";
+        sel.disabled = true;
+        const r = await post("/github", { cmd: "set", login, can_edit }).catch(() => ({ ok: false }));
+        if (!r.ok) { toast(r.error || "Couldn't change it", "bad"); paintSettings(); return; }
+        if (status) status.github_links = r.github_links;
+        toast(`${login} can ${can_edit ? "edit" : "view"} your projects on GitHub`, "ok");
         paintSettings();
-      });
+      }));
+      main.querySelectorAll(".set-gh-unlink").forEach((b) => b.addEventListener("click", async () => {
+        const login = b.dataset.login;
+        if (window.confirmDialog && !await window.confirmDialog({ title: `Remove ${login}?`,
+          message: `${login} loses access to this account's projects on GitHub.`, confirm: "Remove", variant: "danger" })) return;
+        b.disabled = true;
+        const r = await post("/github", { cmd: "unlink", login }).catch(() => ({ ok: false }));
+        if (!r.ok) { toast(r.error || "Couldn't remove it", "bad"); b.disabled = false; return; }
+        if (status) { status.github_links = r.github_links; status.github = r.github || null; }
+        toast(`${login} removed — it no longer has your projects on GitHub`, "ok");
+        paintSettings();
+      }));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         await post("/logout").catch(() => null);         // Settings stays open: Account redraws as logged out
         await refresh();
@@ -337,6 +337,31 @@
   // Link GitHub: GitHub's own sign-in in a small window; the Dorna server keeps the (verified)
   // username and shares the account's project repositories with it. Done when status has it.
   const GH_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`;
+  // Settings → Account → GitHub: the account's linked GitHub accounts (each gets every one of
+  // the account's project repositories, can edit or can view), and linking another one.
+  function ghSection(reach) {
+    const links = (status && status.github_links) || [];
+    const off = reach ? "" : " disabled";
+    const rows = links.map((g) => row(
+      `${GH_ICON}<a href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener">${esc(g.login)}</a>`,
+      g.mine ? "Linked by you" : "Linked by someone on your account",
+      `<div class="set-gh-btns"><select class="set-gh-perm" data-login="${esc(g.login)}" aria-label="${esc(g.login)}'s access"${off}>
+          <option value="edit"${g.can_edit ? " selected" : ""}>Can edit</option>
+          <option value="view"${g.can_edit ? "" : " selected"}>Can view</option></select>
+        <button type="button" class="btn btn-ghost set-gh-unlink" data-login="${esc(g.login)}"${off}>Remove</button></div>`)).join("");
+    const wait = ghFlow ? `<div class="set-row set-gh-wait"><div class="set-row-main"><div class="set-row-t">Enter this code on GitHub</div>
+        <div class="set-gh-code">${esc(ghFlow.code)}</div>
+        <div class="set-row-d">GitHub's page opened in a new window. Sign in there as the account to link, type the code and click <b>Authorize</b>.</div></div>
+        <div class="set-gh-btns"><button type="button" class="btn set-gh-copy">Copy code</button>
+        <button type="button" class="btn set-gh-open">Open GitHub</button>
+        <button type="button" class="btn btn-ghost set-gh-cancel">Cancel</button></div></div>` : "";
+    const add = ghFlow ? "" : row(links.length ? "Link another GitHub account" : "Not linked",
+      links.length ? "Each linked account gets all your projects on github.com."
+        : "Link GitHub accounts to open and edit your projects on github.com.",
+      `<button type="button" class="btn set-gh-link"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${GH_ICON}<span>${ghBusy ? "Opening GitHub…" : links.length ? "Link another" : "Link GitHub"}</span></button>`);
+    return rows + wait + add;
+  }
+
   let ghBusy = false, ghFlow = null;          // ghFlow: {code, url, link, win, timer} while GitHub waits for the code
   function stopGitHub() {
     if (ghFlow) { clearTimeout(ghFlow.timer); try { ghFlow.win && ghFlow.win.close(); } catch (_) {} }
@@ -348,50 +373,31 @@
     ghBusy = true; paintSettings();
     const r = await post("/github", { cmd: "start" }).catch(() => ({ ok: false, error: "Couldn't reach this system's server." }));
     ghBusy = false;
-    if (!r.ok || !(r.user_code || r.auth_url)) {
+    if (!r.ok || !r.user_code) {
       try { w && w.close(); } catch (_) {}
       paintSettings();
       toast(r.error || "Couldn't start linking GitHub", "bad");
       return;
     }
-    const url = r.auth_url || r.verify_url;
+    const url = r.verify_url;
     let win = w;
     if (win && !win.closed) { try { win.location.href = url; } catch (_) { win = null; } }
-    if (r.user_code) {                              // GitHub's device page: the person types the code
-      ghFlow = { code: r.user_code, url, link: r.link, win };
+    ghFlow = { code: r.user_code, url, link: r.link, win };
+    paintSettings();
+    const every = Math.max(5, Number(r.interval) || 5) * 1000;
+    const poll = async () => {
+      if (!ghFlow) return;
+      const p = await post("/github", { cmd: "poll", link: ghFlow.link }).catch(() => ({ ok: true, status: "pending" }));
+      if (!ghFlow) return;
+      if (p.status === "pending" || p.ok === false && !p.status) { ghFlow.timer = setTimeout(poll, every); return; }
+      const done = p.status === "ok";
+      stopGitHub();
+      if (done && status && p.github_links) { status.github_links = p.github_links; status.github = p.github || status.github; }
+      toast(done ? `${p.login} linked — accept GitHub's invitations to see your projects there`
+        : p.error || (p.status === "denied" ? "GitHub linking was cancelled" : "The code expired — try again"), done ? "ok" : "bad");
       paintSettings();
-      const every = Math.max(5, Number(r.interval) || 5) * 1000;
-      const poll = async () => {
-        if (!ghFlow) return;
-        const p = await post("/github", { cmd: "poll", link: ghFlow.link }).catch(() => ({ ok: true, status: "pending" }));
-        if (!ghFlow) return;
-        if (p.status === "pending" || p.ok === false && !p.status) { ghFlow.timer = setTimeout(poll, every); return; }
-        const done = p.status === "ok";
-        stopGitHub();
-        if (done && status) status.github = p.github;
-        toast(done ? `GitHub linked as ${p.github} — accept GitHub's invitations to see your projects there`
-          : p.error || (p.status === "denied" ? "GitHub linking was cancelled" : "The code expired — try again"), done ? "ok" : "bad");
-        paintSettings();
-      };
-      ghFlow.timer = setTimeout(poll, every);
-      return;
-    }
-    // GitHub's sign-in page (a client secret on the server): it closes itself once linked
-    if (!win || win.closed) win = openPopup(url, "Opening GitHub…");
-    if (!win) { paintSettings(); toast("Your browser blocked the GitHub window — allow pop-ups and try again", "bad"); return; }
-    ghBusy = true; paintSettings();
-    const until = Date.now() + 5 * 60 * 1000;
-    const tick = async () => {
-      await refresh(true).catch(() => {});
-      if ((status && status.github) || win.closed || Date.now() > until) {
-        if (!(status && status.github) && win.closed) await refresh(true).catch(() => {});
-        ghBusy = false; try { win.close(); } catch (_) {}
-        if (status && status.github) toast(`GitHub linked as ${status.github} — accept GitHub's invitations to see your projects there`, "ok");
-        paintSettings(); return;
-      }
-      setTimeout(tick, 2000);
     };
-    setTimeout(tick, 2000);
+    ghFlow.timer = setTimeout(poll, every);
   }
 
   function editProfile(profRow) {

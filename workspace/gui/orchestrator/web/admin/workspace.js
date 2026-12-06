@@ -14,6 +14,7 @@
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isBooting, canStart, isStarted, isWaiting, fmtUptime, fmtTimestamp, esc, wsViewerUrl, connectStatusWS, confirmDialog, deviceFaultGate, wireCommand, feedback, downEdge, toast, notify, unnotify, notifyHost } from "./api.js";
 import { renderKwargsForm, readKwargsForm, validateKwargsForm, loadKwargsFromFile, loadKwargsFromBench, mountScreen, frozenValues, recordChip, loadScene } from "./kwargs.js";
 import { openFileBrowser } from "./files.js";
+import { versionHistory } from "./versions.js";
 import { resetSchedule, ingestScheduleEvent, attachSchedule, showSchedule, getScheduleCounts } from "./schedule.js";
 
 const params  = new URLSearchParams(window.location.search);
@@ -236,7 +237,11 @@ function _verState(h, v) {
     html += _verWarn("This bench cannot reach the GitHub repository — no read key, or no network. Get latest will fail until it can.", true);
     html += `<div class="ver-err">${esc(v.fetch_error)}</div>`;
   }
+  if (v.dorna) html += `<div class="vh-hist"></div>`;
   h.body.innerHTML = html;
+  versionHistory(h.body.querySelector(".vh-hist"), v.versions || [], { url: v.url,
+    blocked: v.run_active ? "A run is in progress — restore after it finishes." : "",
+    changes: (v.changes || []).length, onRestore: (pick) => _verRestore(h, pick) });
   // A project linked through Dorna's GitHub with work here not on GitHub: Push changes
   const local = v.dorna && ((v.changes || []).length || v.ahead);
   _verFoot(h, [["Check again", "", () => loadVersion(h, true)],
@@ -281,6 +286,23 @@ async function _verPush(h, v) {
     h.body.innerHTML = out;
     _verFoot(h, [["Check again", "btn-primary", () => loadVersion(h, true)]]);
   }]]);
+}
+
+// Restore (Dorna's GitHub only): an earlier version's files, as a new version on
+// top (github.py restore), then pushed — the history keeps every version.
+async function _verRestore(h, pick) {
+  _verBusy(h, "Restoring…");
+  let r, err = "";
+  try { r = await apiFetch(_ghApi(), { method: "POST", body: JSON.stringify({ cmd: "restore", rev: pick.rev }) }); }
+  catch (e) { err = String(e.message || e); }
+  window.dispatchEvent(new Event("github-changed"));
+  let html = err ? _verWarn(`Not restored: ${esc(err)}`, true)
+    : `<div class="ver-ok"><span class="tick">✓</span><div>Restored <span class="ver-hash">${esc(r.restored)}</span>, saved as <span class="ver-hash">${esc(r.short)}</span></div></div>`;
+  if (r && r.saved_first) html += `<div class="ver-sub">The changes that weren't saved are the version <span class="ver-hash">${esc(r.saved_first)}</span>.</div>`;
+  if (r && r.push_error) html += _verWarn(`Not on GitHub yet: ${esc(r.push_error)}`, true);
+  if (r && r.launched) html += _verWarn("Relaunch the project to use the restored files — the running project still has the old ones loaded.");
+  h.body.innerHTML = html;
+  _verFoot(h, [["Close", "", "close"], ["Check again", "btn-primary", () => loadVersion(h, true)]]);
 }
 
 function _verConfirm(h, v) {

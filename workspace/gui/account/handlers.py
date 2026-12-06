@@ -171,11 +171,13 @@ class ProfileHandler(_JsonHandler):
 
 
 class GitHubLinkHandler(_JsonHandler):
-    """POST {cmd: start | poll | unlink, link?} → your GitHub account, linked from Settings → Account."""
+    """POST {cmd: start | poll | set | unlink, link?, login?, can_edit?} → the account's GitHub
+    accounts, from Settings → Account."""
     @login_required
     async def post(self):
         b = self.body()
-        self.write(await _off_loop(account.github_link, str(b.get("cmd") or ""), b.get("link")))
+        self.write(await _off_loop(account.github_link, str(b.get("cmd") or ""), b.get("link"),
+                                   b.get("login"), b.get("can_edit")))
 
 
 class AvatarHandler(_JsonHandler):

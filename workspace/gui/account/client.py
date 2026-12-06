@@ -52,6 +52,15 @@ class AccountError(Exception):
     pass
 
 
+def _links(j):
+    """The account's linked GitHub accounts from the server's answer: [{login, can_edit, mine}]."""
+    out = []
+    for x in j.get("github_links") or ([{"login": j["github"], "can_edit": True, "mine": True}] if j.get("github") else []):
+        if isinstance(x, dict) and x.get("login"):
+            out.append({"login": str(x["login"]), "can_edit": bool(x.get("can_edit")), "mine": bool(x.get("mine"))})
+    return out
+
+
 def _http(method, path, body=None, token=None, timeout=HTTP_TIMEOUT_S):
     """(status, json-or-None). Raises OSError when the server can't be reached."""
     data = json.dumps(body).encode() if body is not None else None
@@ -271,28 +280,30 @@ class Account:
                     self._status.update(name=j.get("name"), org=j.get("org"))
         return j
 
-    def github_link(self, cmd, link=None):
-        """Your GitHub account (Settings → Account): cmd "start" → {ok, user_code, verify_url, link,
-        interval} (enter the code on GitHub's page) or {ok, auth_url}; "poll" {link} → {ok, status,
-        github?}; "unlink" → {ok}."""
+    def github_link(self, cmd, link=None, login=None, can_edit=None):
+        """The account's GitHub accounts (Settings → Account): cmd "start" → {ok, user_code,
+        verify_url, link, interval} (the code is entered on GitHub's page) or {ok, auth_url};
+        "poll" {link} → {ok, status, login?, github_links?}; "set" {login, can_edit} and
+        "unlink" {login} → {ok, github_links}."""
         d = self._load()
         if not d:
             return {"ok": False, "error": "not logged in"}
-        if cmd not in ("start", "poll", "unlink"):
+        if cmd not in ("start", "poll", "set", "unlink"):
             return {"ok": False, "error": "bad request"}
         try:
-            code, j = _http("POST", "/s/device/api/github/link", {"cmd": cmd, "link": str(link or "")},
+            code, j = _http("POST", "/s/device/api/github/link",
+                            {"cmd": cmd, "link": str(link or ""), "login": str(login or ""), "can_edit": bool(can_edit)},
                             token=d["token"], timeout=20)
         except OSError:
             return {"ok": False, "error": "Couldn't reach the Dorna server — check this system's internet connection."}
         j = j if isinstance(j, dict) else {}
         if code != 200:
             return {"ok": False, "error": j.get("error") or f"The Dorna server answered {code}."}
-        if cmd == "unlink" or j.get("status") == "ok":
+        if "github_links" in j:
             with self._lock:
                 if self._status:
-                    self._status["github"] = j.get("github") if cmd == "poll" else None
-        return {"ok": True, **j}
+                    self._status.update(github=j.get("github") or None, github_links=_links(j))
+        return {"ok": True, **j, "github_links": _links(j)} if "github_links" in j else {"ok": True, **j}
 
     def set_avatar(self, data=None, remove=False):
         """Your profile picture on the Dorna server: data (a data: URL) sets it, remove drops
@@ -387,7 +398,7 @@ class Account:
         usage = j.get("usage") or {}
         st = {**base, "logged_in": True, "reachable": True, "email": j.get("email") or d.get("email"),
               "name": j.get("name") or None, "org": j.get("org") or None, "avatar": j.get("avatar") or None,
-              "github": j.get("github") or None,
+              "github": j.get("github") or None, "github_links": _links(j),
               "account": j.get("account") or d.get("account"), "is_admin": bool(j.get("is_admin")),
               "ai_coauthor": j.get("ai_coauthor") or None,
               "usage": {"unlimited": bool(usage.get("unlimited")),
