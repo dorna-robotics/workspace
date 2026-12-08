@@ -600,7 +600,7 @@
   async function loadSession() {
     const r = await fetch(API + "/session" + (sid ? "?id=" + encodeURIComponent(sid) : ""), { headers: hdrs(false) });
     if (r.status === 401) { window.dornaAccount?.refresh(true); return; }
-    if (r.status === 403) { loaded = true; log.innerHTML = ""; assistantBubble().error(((await r.json().catch(() => ({}))).error || "Not allowed") + " — set the orchestrator token in the admin page."); return; }
+    if (r.status === 403) { loaded = true; log.innerHTML = ""; assistantBubble().error(((await r.json().catch(() => ({}))).error || "Not allowed")); return; }
     const j = await r.json();
     sid = j.id; ls.set(SID_KEY, sid);
     loaded = true;

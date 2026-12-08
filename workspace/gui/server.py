@@ -1,7 +1,6 @@
 """
 Unified GUI server — serves orchestrator and scene builder on one port.
 
-    http://<ip>:5000/orchestrator/     → orchestrator dashboard
     http://<ip>:5000/scene-builder/    → scene builder
     http://<ip>:5000/                  → the projects page (gui/home)
 
@@ -235,7 +234,7 @@ def make_app(port=5000):
 
         # ---- Orchestrator WebSocket + GUI (catch-all last) ----
         (r"/orchestrator/ws/status", StatusWebSocket, dict(orch=orch)),
-        (r"/orchestrator/?", tornado.web.RedirectHandler, {"url": "/orchestrator/index.html"}),
+        (r"/orchestrator/?", tornado.web.RedirectHandler, {"url": "/"}),
         (r"/orchestrator/(.*)", NoCacheStaticFileHandler, {"path": ORCH_WEB_DIR}),
 
         # ---- Scene Builder API (must be before catch-all) ----
@@ -323,7 +322,7 @@ def main():
     orch.loop.add_callback(_ws_poll_loop, orch)
 
     print(f"Dorna Workspace server running on {host}:{port}")
-    print(f"  Orchestrator:  http://{host}:{port}/orchestrator/")
+    print(f"  Projects:      http://{host}:{port}/")
     print(f"  Scene Builder: http://{host}:{port}/scene-builder/")
     if https_port and ctx is not None:
         print(f"  HTTPS:         https://{host}:{https_port}/  (self-signed, ~/.workspace/tls/cert.pem)")

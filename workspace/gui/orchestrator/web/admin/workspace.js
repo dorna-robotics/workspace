@@ -19,7 +19,7 @@ import { resetSchedule, ingestScheduleEvent, attachSchedule, showSchedule, getSc
 const params  = new URLSearchParams(window.location.search);
 const wsName  = (params.get("name") || "").trim();
 
-if (!wsName) window.location.replace("index.html");
+if (!wsName) window.location.replace("/");
 
 let wsInfo      = null;
 let lastLogs    = "";
@@ -782,7 +782,7 @@ function updateStatusUI(st) {
   // Steps panel is purely a live view — when the workspace dies, the
   // panel resets cleanly to "No steps yet". History lives in the
   // timestamped log file under <project_dir>/log/workspace.log; the
-  // dashboard card's "Last run" indicator and the LOGS panel here are
+  // project card's "Last run" indicator and the LOGS panel here are
   // the durable surfaces. This avoids a stale half-rendered timeline
   // after a kill that no longer reflects what's running.
   renderStep(st?.step, running);
@@ -3577,7 +3577,7 @@ function renderControls(state, launched, running) {
       // the dialog instead of sending another request.
       if (cmd === "replan" && _replan) { openReplanModal(); return false; }
       // Device-fault gate for Start / Resume. Identical contract to
-      // the dashboard card: fetch fresh status, prompt with the list
+      // the project card: fetch fresh status, prompt with the list
       // of blocking device ids if any, abort if operator cancels. See
       // deviceFaultGate in api.js.
       if (cmd === "start") {
@@ -4431,7 +4431,7 @@ function updatePendantUI() {
   // and Park are when there is nothing to pause or park; the Main tab
   // is where a run gets launched. Booting (LAUNCHED_NOT_READY) is
   // disabled too — api.js canStart, the same rule as the sidebar and
-  // the dashboard card, so the pendant can never offer Start mid-boot.
+  // the project card, so the pendant can never offer Start mid-boot.
   $("pendantStart").disabled   = !canStart(state);
   $("pendantStart").classList.toggle("start-hint", _startHint);
   $("pendantStart").title      = !launched
@@ -4448,7 +4448,7 @@ function updatePendantUI() {
 
   // Relabel the Start tile to "Resume" once the workspace has begun
   // a run — same cmd, but the slot's meaning shifts from "begin" to
-  // "continue". Same rule everywhere (sidebar, dashboard card,
+  // "continue". Same rule everywhere (sidebar, project card,
   // pendant) so an operator sees one consistent vocabulary.
   const startLabelEl = $("pendantStart")?.querySelector("span");
   if (startLabelEl) {
@@ -4457,7 +4457,7 @@ function updatePendantUI() {
 }
 
 // Wire pendant buttons — api.js wireCommand, as on the sidebar and the
-// dashboard cards: the tap answers at once (sound, vibration, pressed),
+// project cards: the tap answers at once (sound, vibration, pressed),
 // Park and Kill are hold-to-activate (the tile fills and ticks for two
 // seconds under the finger, releasing early cancels).
 // One run command from the pendant — the bar's tiles and the pause

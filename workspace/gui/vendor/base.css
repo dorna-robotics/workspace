@@ -450,7 +450,7 @@ a:hover { color: var(--accent-h); }
 }
 /* THE mark — the one round mark of the platform, in a message and
    wherever else a line of plain text says "this is a problem" (a
-   form field's error, the dashboard card, the replan refusal, the
+   form field's error, the project card, the replan refusal, the
    System page): <span class="msg-mark sm" data-level="bad">!</span> */
 .msg-mark.sm { width: 15px; height: 15px; font-size: 10px; }
 .msg-word {
