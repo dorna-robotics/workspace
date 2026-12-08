@@ -127,7 +127,7 @@
     <button class="ai-latest" type="button" title="Jump to the latest message" aria-label="Jump to the latest message" hidden>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg><span class="ai-latest-dot" aria-hidden="true"></span></button>
     <div class="ai-compose">
-      <div class="ai-out" role="status" hidden><b>Out of AI credits</b>Contact the Dorna team to add more. Your projects keep running as usual.</div>
+      <div class="ai-out" role="status" hidden><b>Out of AI credits</b>Contact the Dorna team (sales@dorna.ai) to add more. Your projects keep running as usual.</div>
       <div class="ai-atts" hidden></div>
       <div class="ai-compose-row">
         <button class="ai-iconbtn ai-attach" type="button" title="Attach files — images, PDFs, 3D models, vision models (up to 100 MB each)" aria-label="Attach files">${CLIP_ICON}</button>
