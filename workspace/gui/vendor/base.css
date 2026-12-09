@@ -607,7 +607,7 @@ html:not(.hosted) .page-head > .msg-line { display: none !important; }
 .ws-brand-app { font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: -0.1px; }
 /* the page's name — which app and page this is, at a glance (the vision
    server's top bar has the same) */
-.topbar-title { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; color: var(--text); margin: 0; }
+.topbar-title { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; color: var(--text); margin: 0; white-space: nowrap; flex: none; }
 
 @media (max-width: 768px) {
   :root { --topbar-h: 48px; }

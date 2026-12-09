@@ -1013,6 +1013,7 @@ async function pollStatus() {
   const s = status.state || "NOT_LAUNCHED";
   const pill = $("#dvState");
   pill.className = `pill ${stateVariant(s)}`;
+  pill.title = stateLabel(s);                 // a narrow bar shows the dot only
   pill.innerHTML = `<span class="dot ${stateVariant(s)}"></span><span>${esc(stateLabel(s))}</span>`;
 }
 

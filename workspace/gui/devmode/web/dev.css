@@ -78,7 +78,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
    lose their icons and some padding, so the bar stays one row */
 @container (max-width: 1000px) {
   .dv-toolbar .btn { padding-inline: var(--space-3); }
-  .dv-toolbar .btn > svg:first-child { display: none; }
+  .dv-toolbar .btn:not(.btn-icon) > svg:first-child { display: none; }
 }
 .dv-frame { flex: 1; width: 100%; min-height: 0; border: none; background: var(--bg); display: block; }
 .dv-small { font-size: var(--text-sm); }
@@ -359,3 +359,11 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 body > .dv-proj { display: none; }
 .dv-wf-acts { display: flex; gap: var(--space-1); flex: none; }
 .dv-main[data-wv] .dv-wf-acts { display: none; }
+/* a portrait tablet: the bar's buttons take short names and the state pill
+   keeps its dot (its colour and the Launch button tell the rest) */
+@container (max-width: 800px) {
+  .dv-long { display: none; }
+  .dv-proj-name { max-width: 160px; }
+  .dv-proj > .pill > span:not(.dot) { display: none; }
+  .dv-proj > .pill { padding-inline: var(--space-2); }
+}
