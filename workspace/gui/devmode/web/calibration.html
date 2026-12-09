@@ -377,7 +377,7 @@ function where(s) {
   if (!pts.length) return `Plate ${plateNo(s.plate)}`;
   const byPlate = {};
   pts.forEach(p => (byPlate[plateNo(p.plate)] ||= []).push(p.hole));
-  return Object.entries(byPlate).map(([k, v]) => `Plate ${k} · ${v.join(" ")}`).join("; ");
+  return Object.entries(byPlate).map(([k, v]) => `Plate ${k} · ${v.join(", ")}`).join("; ");
 }
 
 let selected = new Set();
