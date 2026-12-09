@@ -9,8 +9,7 @@ the robot — carrying the Atlas pH probe from the tool rack:
                probe never travels dry between samples
 
 Each is its own BT action, gated by facts so they run in order per
-vial; the planner sequences vials (windowed by plan_window). Vials are
-the single objects dim → slicing auto-engages.
+vial; the scheduler runs the whole batch.
 
 WHY ReadPH is split out as its own read-only action — declarative retry
 =======================================================================

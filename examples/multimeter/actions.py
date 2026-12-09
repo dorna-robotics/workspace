@@ -73,9 +73,7 @@ class Start(Action):
         return ~started()
 
     def eff(self):
-        # ``_ctx_all_objects`` gives the un-sliced sample list so later
-        # slices still see the seeds. See pace_bt/actions.py:Start for
-        # the same trick.
+        # ``_ctx_all_objects``: every sample of the batch.
         samples = self._ctx_all_objects().get("sample", [])
         seeds = [+started()]
         # No per-sample seed facts are needed (read_done starts false

@@ -305,7 +305,7 @@ class Bench:
                 project_name=self.launch.get("project_name"),
                 plan_window=int(self.launch.get("plan_window", 4)),
                 slice_dim=self.launch.get("slice_dim"),
-                scheduler=str(self.launch.get("scheduler", "cpsat")),
+                scheduler=str(self.launch.get("scheduler", "dispatch")),
                 route=self.launch.get("route"),
                 seed_facts=seeds,
                 until_phase=name,

@@ -17,8 +17,8 @@ Park          motor off (canonical)
 ```
 
 Each step is its own BT action, gated by facts (`picked → presented1 →
-presented2 → placed`) so they run in order per tube. Tubes are the
-single objects dim, so windowed planning auto-engages (`plan_window`).
+presented2 → placed`) so they run in order per tube; the scheduler
+runs the whole batch.
 
 ## Scene
 

@@ -84,7 +84,7 @@ def workflow_fn(*, workspace, core, **kwargs):
         # Unset → the launcher auto-infers it from the single objects
         # key. Only multi-dimension protocols need to name it here.
         slice_dim=LAUNCH.get("slice_dim"),
-        scheduler=str(LAUNCH.get("scheduler", "cpsat")),
+        scheduler=str(LAUNCH.get("scheduler", "dispatch")),
         # The module holding ROUTE — phases.py for a phased project; unset,
         # the actions module's own ROUTE (launcher._load_route).
         route=LAUNCH.get("route"),

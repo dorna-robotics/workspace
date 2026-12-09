@@ -7,8 +7,7 @@ For each of ``batch_size`` tubes, the robot:
   4. Place     — return the tube to its slot
 
 Each is its own BT action, gated by facts so they run in order per tube;
-the planner sequences tubes (windowed by plan_window). Tubes are the
-single objects dim → slicing auto-engages.
+the scheduler runs the whole batch.
 
 Pattern reference: examples/capping/actions.py (per-item
 multi-action) + examples/feeder/actions.py (slots from the

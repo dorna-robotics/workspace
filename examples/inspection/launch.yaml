@@ -13,8 +13,7 @@ recipes:      recipes.j2
 actions:      actions.py
 checks:       checks.py
 
-plan_window:  4
-scheduler:    cpsat
+scheduler:    dispatch
 
 
 # Where the platform writes — relative to this folder, or absolute.
