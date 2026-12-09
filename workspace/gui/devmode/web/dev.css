@@ -61,21 +61,22 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .dv-main:not([data-tab="workflow"]) .dv-flow, .dv-main:not([data-wv="flow"]) .dv-flow { display: none; }
 /* Workflow ▸ Project, not launched: the builder's 3D view over the page's 3D area (dev.js placeView) */
 .dv-main[data-tab="workflow"]:not([data-wv]) .dv-view.dv-over { display: flex; position: fixed; z-index: 3; }
-.dv-toolbar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border2); background: var(--surface); flex-wrap: wrap; }
+.dv-toolbar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border2); background: var(--surface); flex-wrap: nowrap; min-width: 0; }
 .dv-toolbar .btn { min-height: 44px; }
 .dv-sep { width: 1px; align-self: stretch; background: var(--border2); margin: 0 var(--space-2); }
-.dv-sel { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-sel { max-width: 340px; min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-toolbar > .btn, .dv-toolbar > .dv-menu, .dv-toolbar > .dv-seg { flex: none; }
 /* a narrow page (a tablet, or the assistant's panel open): the toolbars
    keep their buttons — the selection line (the builder's Selection
    panel says the same) and the HMI note give way */
 .dv-main { container-type: inline-size; }
-@container (max-width: 900px) {
+@container (max-width: 1100px) {
   .dv-toolbar { gap: var(--space-2); row-gap: var(--space-2); padding: var(--space-2) var(--space-3); }
-  .dv-toolbar .dv-sel, .dv-toolbar .dv-sep, #hmiMsg { display: none; }
+  .dv-toolbar .dv-sel, .dv-toolbar .dv-sep { display: none; }
 }
 /* narrower still (a landscape tablet beside the AI panel): the buttons
    lose their icons and some padding, so the bar stays one row */
-@container (max-width: 720px) {
+@container (max-width: 1000px) {
   .dv-toolbar .btn { padding-inline: var(--space-3); }
   .dv-toolbar .btn > svg:first-child { display: none; }
 }
@@ -350,3 +351,11 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-menu-list a:hover { background: var(--surface2); }
 .dv-menu-list a[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .dv-camwin .hint { font-size: var(--text-sm); color: var(--muted); line-height: 1.4; }
+
+/* the project at the start of the open tab's bar (dev.js placeHead) */
+.dv-proj { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.dv-proj-name { font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 220px; }
+.dv-proj > .pill, .dv-proj > .dv-run { flex: none; }
+body > .dv-proj { display: none; }
+.dv-wf-acts { display: flex; gap: var(--space-1); flex: none; }
+.dv-main[data-wv] .dv-wf-acts { display: none; }

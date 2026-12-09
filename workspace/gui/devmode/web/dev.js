@@ -55,8 +55,16 @@ function showTab(t) {
   history.replaceState(null, "", `?project=${encodeURIComponent(PROJECT)}#${t}`);
   setAiContext();
   ({ scene: openScene, workflow: openWorkflow, hmi: openHmi, calibration: openCalibration })[t]();
-  syncFrame(); placeView();
+  syncFrame(); placeView(); placeHead();
   renderRun(); showWfMsg();
+}
+// the project (name, state, run controls) leads the open tab's bar: the top bar
+// is the same on every page, so it has no row of its own
+function placeHead() {
+  const bar = document.querySelector(`#dvMain .dv-pane[data-pane="${tab}"] .dv-toolbar`)
+    || document.getElementById(tab === "workflow" ? "wfBar" : "sbBar");
+  const head = document.getElementById("dvHead");
+  if (bar && head.parentElement !== bar) bar.prepend(head);
 }
 $$("#dvRail button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -857,7 +865,10 @@ function relayBuilder(w) {
 let wfMsg = null, wfKey = "";
 function relayWorkflow() {
   const d = $("#wfFrame").contentDocument;
-  watchLine(d?.getElementById("deskMsg"), (m) => { wfMsg = m; showWfMsg(); });
+  // embedded, the project page's messages go to its head row's line, and that row is
+  // hidden here (two bars at most): they show in this page's top bar instead
+  watchLine(d?.getElementById("deskHeadMsg") || d?.getElementById("deskMsg"), (m) => { wfMsg = m; showWfMsg(); });
+  wfActions(d);
   const ctl = d?.getElementById("controls");
   if (ctl) new MutationObserver(renderRun).observe(ctl, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
   renderRun();
@@ -869,15 +880,32 @@ async function goProjectPage() {
   await setView("");
   return onProjectPage();
 }
+// The project page's Info and Files buttons, on the Workflow bar (its own head
+// row is hidden here): a tap presses the page's own button.
+function wfActions(d) {
+  const box = $("#wfActs");
+  box.innerHTML = "";
+  for (const id of ["btnVersion", "btnFiles"]) {
+    const src = d?.getElementById(id);
+    if (!src) continue;
+    const b = document.createElement("button");
+    b.className = "btn btn-ghost btn-icon";
+    b.title = src.title; b.setAttribute("aria-label", src.title.split(" —")[0]);
+    b.innerHTML = src.innerHTML;
+    b.onclick = () => d.getElementById(id)?.click();
+    box.appendChild(b);
+  }
+}
 function showWfMsg() {
-  const m = wfMsg && (wfMsg.urgent || wfMsg.level === "warn") ? wfMsg : null;
-  $('#dvRail [data-tab="workflow"]').classList.toggle("attn", !!m && !onProjectPage());
-  const k = m && !onProjectPage() ? `${m.level}|${m.text}` : "";
+  const here = onProjectPage();
+  const m = wfMsg && (here || wfMsg.urgent || wfMsg.level === "warn") ? wfMsg : null;
+  $('#dvRail [data-tab="workflow"]').classList.toggle("attn", !!m && !here);
+  const k = m ? `${here}|${m.level}|${m.text}` : "";
   if (k === wfKey) return;
   wfKey = k;
   if (!k) return unnotify("wf");
   notify({ id: "wf", level: m.level, label: "Workflow", text: m.text,
-           actions: [{ label: "Open Workflow", primary: true, wire: (b) => { b.onclick = () => { unnotify("wf"); goProjectPage(); }; } }] });
+           actions: here ? [] : [{ label: "Open Workflow", primary: true, wire: (b) => { b.onclick = () => { unnotify("wf"); goProjectPage(); }; } }] });
 }
 
 // The strip mirrors the sidebar's buttons. A tap presses the sidebar's

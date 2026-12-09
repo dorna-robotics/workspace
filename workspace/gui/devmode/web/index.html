@@ -51,16 +51,18 @@
     </div>
   </header>
 
-  <!-- The project's head row: which project, its state, its run controls
-       — the top bar is the same on every page and carries none of them. -->
-  <div class="page-head">
-    <div class="page-head-title"><span class="page-head-kicker">Developer mode</span><span class="page-head-name" id="dvProject">—</span></div>
+  <div class="dv-banner" id="dvBanner" hidden></div>
+
+  <!-- The project: its name, state and run controls. No row of its own (the
+       top bar is the same on every page): dev.js puts it at the start of the
+       open tab's bar, so the page has two bars, not three. -->
+  <div class="dv-proj" id="dvHead">
+    <span class="dv-proj-name" id="dvProject">—</span>
     <span class="pill off" id="dvState"><span class="dot"></span><span>—</span></span>
     <!-- the project page's run controls, on every tab but Workflow ▸ Project (which shows its own) -->
     <div class="dv-run" id="dvRun" hidden></div>
+    <div class="dv-sep"></div>
   </div>
-
-  <div class="dv-banner" id="dvBanner" hidden></div>
 
   <div class="dv-body">
     <!-- The rail: one view at a time, the scene builder's rail grammar -->
@@ -112,6 +114,9 @@
           <button data-wv="recipes" title="The project's recipes (recipes.j2): pick one to pose the robot at its reference">Recipes</button>
           <button data-wv="replay" title="Play back a recorded run in the 3D view">Replay</button>
         </div>
+        <div class="spacer"></div>
+        <!-- the project page's Info and Files (dev.js wfActions), on its own view only -->
+        <div class="dv-wf-acts" id="wfActs"></div>
       </div>
       <iframe class="dv-frame" id="wfFrame" title="Project page"></iframe>
 
@@ -125,9 +130,8 @@
       <!-- HMI: the operator's screen, exactly as Open HMI shows it -->
       <section class="dv-pane" data-pane="hmi">
         <div class="dv-toolbar">
-          <span class="muted dv-small" id="hmiMsg">The operator's screen, as it opens on the robot. Reload after you change its files.</span>
           <div class="spacer"></div>
-          <button class="btn btn-ghost" id="hmiReload">Reload</button>
+          <button class="btn btn-ghost" id="hmiReload" title="Reload the operator's screen, after you change its files">Reload</button>
           <a class="btn" id="hmiOpen" target="_blank" rel="noopener" title="The operator's screen on its own, as Open on the Projects page shows it">Open HMI ↗</a>
         </div>
         <iframe class="dv-frame" id="hmiFrame" title="HMI"></iframe>
@@ -136,7 +140,6 @@
       <!-- Calibration; Show 3D swaps the builder's 3D view in for the page -->
       <section class="dv-pane" data-pane="calibration">
         <div class="dv-toolbar">
-          <span class="muted dv-small">Calibration</span>
           <div class="spacer"></div>
           <span class="pill off" id="calLive" hidden></span>
           <button class="btn" id="calView" aria-pressed="false" title="The bench in 3D beside the calibration page, following the real robot"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span>Show 3D</span></button>

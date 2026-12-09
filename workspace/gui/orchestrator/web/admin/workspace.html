@@ -27,7 +27,10 @@
     html.hosted .acct, html.hosted .acct-fixed, html.hosted .ai-toggle, html.hosted .ai-panel,
     html.hosted:not(.embedded) #pendantDesktop,
     html.embedded .viewer-tab[data-vtab="sched"],
-    html.embedded #deskHead > .page-head-title, html.embedded #statePill { display: none !important; }
+    html.embedded #deskHead { display: none !important; }
+    /* Developer mode's HMI tab (?hosted=1): its bar names the project and its
+       state, so the pendant's own head row goes too (two bars at most) */
+    html.hosted:not(.embedded) .pendant-head { display: none !important; }
     /* each scene device's simulation switch (embedded only): saved to
        the project's scene — mode, not state (device-guide §16) */
     .sim-sw { flex: none; }
