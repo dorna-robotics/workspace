@@ -125,7 +125,7 @@
     if (status.is_admin && u.credits_left != null) extra = `<p class="set-row-d">${esc(u.credits_left)} of ${esc(u.credits_granted)} credits left (visible to Dorna admins only).</p>`;
     return `<div class="set-usage-row"><span class="set-usage-big">${p}%</span><span class="set-row-d">used</span></div>
       <div class="acct-bar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${p}%"></span></div>
-      <p class="set-row-d">${p >= 100 ? "Usage limit reached. Contact Dorna to add more. Projects are not affected." : "The assistant pauses at 100% until more usage is added. Projects are not affected."}</p>${extra}`;
+      <p class="set-row-d">${p >= 100 ? "Usage limit reached. Contact Dorna (sales@dorna.ai) to add more. Projects are not affected." : "The assistant pauses at 100% until more usage is added. Projects are not affected."}</p>${extra}`;
   }
 
   // ── Settings: a large modal, tabs down the side ──────────────────

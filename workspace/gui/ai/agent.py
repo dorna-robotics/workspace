@@ -78,7 +78,7 @@ def _updates_display():
     return any(MODEL.startswith(m) for m in UPDATES_MODELS)
 
 
-OUT_OF_CREDITS = "Out of AI credits. Contact the Dorna team to add more."
+OUT_OF_CREDITS = "Out of AI credits. Contact the Dorna team (sales@dorna.ai) to add more."
 
 
 def _sessions_dir():

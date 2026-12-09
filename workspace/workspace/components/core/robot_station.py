@@ -20,7 +20,8 @@ device bus:
   * **Robot alarm.** A motion command returns a negative numeric value
     (e.g. ``-44``, ``-600``) — robot reports a fault (limit hit, IK
     failure, E-stop, etc.). State goes ``down`` with
-    ``msg="alarm code N (method)"``. ``on_connection_lost`` is **NOT**
+    ``msg="robot alarm (err0=…) …"`` — the detail is the controller's
+    alarm broadcast (``on_alarm``). ``on_connection_lost`` is **NOT**
     fired because reconnecting won't clear an alarm — the operator
     clears it (Disable Alarm, Operator Controls).
 
@@ -42,6 +43,7 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import threading
 import time
 from contextlib import contextmanager
@@ -132,6 +134,25 @@ class RobotStation:
         # kills the homing routine.
         self._expected_alarm_depth = 0
 
+        # The controller's alarm BROADCAST — {"cmd":"alarm","alarm":1,
+        # "err0".."err7"}: which motor tripped and why. dorna2 hands it
+        # to us on its read thread, which must never block: the
+        # callback only queues it; one worker thread keeps it for
+        # the device message and calls the on_alarm listeners
+        # (Core journals it). ``_last_alarm`` is cleared when the
+        # station is ok again.
+        self._last_alarm: Optional[dict] = None
+        self._on_alarm_listeners: list[Callable[[dict], None]] = []
+        self._alarm_q: "queue.Queue[dict]" = queue.Queue(maxsize=64)
+        threading.Thread(target=self._alarm_worker, daemon=True,
+                         name=f"robot-alarm:{label}").start()
+        register = getattr(self._client, "register_alarm_callback", None)
+        if callable(register):
+            register(self._alarm_broadcast)
+        else:
+            print(f"⚠️ {label}: this dorna2 has no alarm broadcast — "
+                  f"robot alarms are logged without the motor detail", flush=True)
+
         # Initial connect — non-fatal: a flaky network must not crash
         # workspace startup. ALWAYS attempted regardless of sim
         # (device-guide §16: bus state reflects hardware reachability,
@@ -172,6 +193,55 @@ class RobotStation:
         with self._listeners_lock:
             self._on_connection_lost_listeners.append(callback)
 
+    def on_alarm(self, callback: Callable[[dict], None]) -> None:
+        """Fired once per controller alarm broadcast, on the station's
+        alarm thread: ``callback({"time", "msg", "expected"})`` —
+        ``msg`` verbatim from the controller, ``expected`` True inside
+        an expect_alarms window."""
+        with self._listeners_lock:
+            self._on_alarm_listeners.append(callback)
+
+    def _alarm_broadcast(self, stamped: dict) -> None:
+        """dorna2's read thread: queue and return (drop if full —
+        never block the link)."""
+        try:
+            self._alarm_q.put_nowait(dict(stamped,
+                                          expected=self._expected_alarm_depth > 0))
+        except Exception:
+            pass
+
+    def _alarm_worker(self) -> None:
+        while True:
+            alarm = self._alarm_q.get()
+            try:
+                with self._listeners_lock:
+                    if not alarm["expected"]:
+                        self._last_alarm = alarm
+                    in_alarm = self.state == "down" and self.msg.startswith("robot alarm")
+                    cbs = list(self._on_alarm_listeners)
+                # Down on this alarm before its broadcast arrived: the
+                # message gains the detail now.
+                if in_alarm and not alarm["expected"]:
+                    self._set_state("down", self._alarm_text())
+                for cb in cbs:
+                    try:
+                        cb(alarm)
+                    except Exception:
+                        log.exception("RobotStation[%s]: alarm listener raised", self.label)
+            except Exception:
+                log.exception("RobotStation[%s]: alarm worker", self.label)
+
+    def _alarm_text(self) -> str:
+        """The device message for a robot in alarm. ``get_alarm()``
+        answers only the alarm FLAG (1), so the detail comes from the
+        controller's broadcast: its non-zero err fields, verbatim."""
+        a = self._last_alarm
+        msg = (a or {}).get("msg") or {}
+        errs = [f"{k}={v}" for k, v in sorted(msg.items())
+                if k.startswith("err") and v not in (0, 0.0, None, "")]
+        detail = f" ({', '.join(errs)})" if errs else ""
+        return f"robot alarm{detail} — fix the cause, then Disable Alarm (Operator Controls)"
+
     @contextmanager
     def expect_alarms(self, reason: str = ""):
         """Suppress fault interception for a procedure whose alarms are
@@ -205,7 +275,7 @@ class RobotStation:
                     self._set_state("down", f"connection lost after {reason or 'expected-alarm window'}")
                     self._fire_connection_lost()
                 elif alarm_code:
-                    self._set_state("down", f"robot alarm (code {alarm_code}) — fix the cause, then Disable Alarm (Operator Controls)")
+                    self._set_state("down", self._alarm_text())
                 else:
                     self._set_state("ok", "")
 
@@ -226,7 +296,7 @@ class RobotStation:
         proves two-way comms and settles the state:
 
           * answered, no alarm → ``state="ok"``;
-          * answered, alarm N  → ``state="down"``, "robot alarm (code N)…"
+          * answered, alarm    → ``state="down"``, "robot alarm (err…)…"
             — the link is back; the alarm is the operator's to clear
             (Disable Alarm). A reconnect cannot clear it, so retrying
             would only flap the panel between "recovering" and the alarm.
@@ -255,7 +325,7 @@ class RobotStation:
             if alarm_code:
                 self._set_state(
                     "down",
-                    f"robot alarm (code {alarm_code}) — fix the cause, then Disable Alarm (Operator Controls)",
+                    self._alarm_text(),
                 )
                 return True
             self._set_state("ok", "")
@@ -377,6 +447,8 @@ class RobotStation:
             prev_state = self.state
             self.state = new_state
             self.msg = new_msg
+            if new_state == "ok":
+                self._last_alarm = None
             cbs = list(self._listeners)
             down_cbs = list(self._on_down_listeners) if (
                 new_state == "down" and prev_state != "down"
@@ -505,7 +577,7 @@ class RobotStation:
                 if station._expected_alarm_depth <= 0:
                     alarm_code = station._read_alarm_state()
                     if alarm_code:
-                        station._set_state("down", f"robot alarm (code {alarm_code}) — fix the cause, then Disable Alarm (Operator Controls)")
+                        station._set_state("down", station._alarm_text())
                 # else: motion failed but robot is healthy — don't flip
                 # device state.
             elif (
