@@ -241,7 +241,7 @@ async function loadScene() {
       syncFrame();                                // the import put the builder back on Scene
       setSaveReady(ok);
       if (!ok) return banner("The scene did not finish loading in the builder — Reload the page to try again.", true);
-      meshesSettled(w).then((ok) => { if (ok && !thumbDone) saveThumb(true); });
+      meshesSettled(w).then((ok) => { if (ok && !thumbDone) saveThumb(); });
     });
   }, { once: true });
 }
@@ -299,7 +299,6 @@ $("#sbNew").onclick = () => {
 $("#sbParams").onclick = () => sbSel && openParams(sbSel.name, true);
 $("#sbBuild").onclick = () => buildComponent(null);
 $("#sbEditPart").onclick = () => sbSel && buildComponent(sbSel.type);
-$("#sbThumb").onclick = () => saveThumb(false);
 
 $("#sbSave").onclick = async () => {
   const w = $("#sbFrame").contentWindow;
@@ -318,7 +317,7 @@ $("#sbSave").onclick = async () => {
     const what = parts.length ? `Saved to ${r.files.join(", ")}: ${parts.join(", ")}.` : "Nothing to save — the files already match.";
     const skip = r.skipped.length ? ` Not saved, because the scene file computes them with a template (edit the file itself): ${r.skipped.join(", ")}.` : "";
     banner(esc(what + skip) + (r.relaunch && parts.length ? " Relaunch the project to use it." : ""));
-    saveThumb(true);
+    saveThumb();
     loadInfo();
   } catch (e) {
     banner(`Save failed: ${esc(e.message)} <button class="btn btn-sm" id="sbReload">Reload the Scene builder</button>`, true);
@@ -372,19 +371,17 @@ async function meshesSettled(w, ms = 180000, still = 3) {
   return false;
 }
 
-async function saveThumb(quiet) {
+// the project's picture on the Projects page: the 3D view, saved by itself
+// once its meshes settle
+async function saveThumb() {
   const png = snapshot();
-  if (!png) { if (!quiet) banner("The 3D view is not ready yet.", true); return; }
+  if (!png) return;
   try {
     const r = await fetch(`/home/api/projects/${encodeURIComponent(PROJECT)}/thumb`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: png }),
     });
-    if (!r.ok) throw new Error(r.status);
-    thumbDone = true;
-    if (!quiet) banner("Saved this view as the project's picture.");
-  } catch (_) {
-    if (!quiet) banner("The Projects page cannot take a picture on this unit yet.", true);
-  }
+    if (r.ok) thumbDone = true;
+  } catch (_) { /* no picture this time; the next load tries again */ }
 }
 
 // Settings window. /info carries every part's window (its schema), so
