@@ -19,6 +19,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .page h1 { font-size: var(--text-xl); font-weight: 700; margin: 0; }
 .page-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap; }
 .page-head .sub { color: var(--muted); font-size: var(--text-sm); }
+/* the setup's controls (simulated, rebuild): a plain row, not a bar — the page above names the project */
+#vSetup > .page-head { background: none; border: 0; padding: 0; min-height: 0; margin-bottom: var(--space-3); }
 .panel { position: relative; background: var(--surface); border-radius: var(--radius-lg);
          box-shadow: var(--shadow-sm); padding: var(--space-5); }
 .panel + .panel { margin-top: var(--space-5); }
@@ -185,9 +187,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
   <!-- ═══ 2 · setup ═══ -->
   <section class="view" id="vSetup" hidden>
     <div class="page-head">
-      <h1 id="projTitle"></h1>
-      <span class="sub mono" id="projPath"></span>
-      <span class="chip" id="planSource"></span>
       <div class="spacer"></div>
       <span class="row" id="simNote" hidden></span>
       <label class="switch" id="robotSimSw" title="The robot's simulation mode, in the scene (the same switch as the robot's on Workflow). Simulated: the calibration and Home rail run on the simulated robot and nothing is saved. Real robot: they drive the real robot and each measured point is saved."><input type="checkbox" id="robotSim" aria-label="Simulated robot"/><span id="robotSimTxt">Simulated</span></label>
@@ -397,10 +396,7 @@ function openProject(p) {
   $("#railSet").onclick = () => window.parent.__dvOpenSettings(p.robot);
   railHomed = !p.rail_axis;            // until the robot answers (readRail)
   readRail();
-  $("#projTitle").textContent = p.project;
   $("#runTitle").textContent = `Calibrating ${p.project}`;
-  $("#projPath").textContent = p.main;
-  $("#planSource").innerHTML = p.source === "derived" ? `<span class="k">Plan</span> from the scene and recipes` : `<span class="k">Plan</span> ${esc(p.source)}`;
   $("#sceneFiles").textContent = p.scene.map(f => f.split("/").pop()).join(" + ");
   $("#calFile").textContent = p.calibration_file ? p.calibration_file.split("/").slice(-2).join("/") : "core/calibrate.json";
   const errs = Object.entries(p.recipe_errors || {});
