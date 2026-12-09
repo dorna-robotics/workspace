@@ -2385,7 +2385,21 @@ if (node) {
         // cards look the same in a row (no dark slabs on the light page)
         const bgWas = scene.background;
         try { scene.background = snapBackdrop(); } catch (_) {}
+        // the setup as it is, not the editor around it: no anchor axes, overlays,
+        // handles or replay ghosts, and every part's outline on and black (the
+        // edge toggle and the hover highlight are the person's view, not the picture)
+        const hid = [], edges = [];
+        if (typeof anchorsLayer !== "undefined" && anchorsLayer.visible) hid.push(anchorsLayer);
+        scene.traverse((o) => {
+          if (o !== scene && /^__/.test(o.name || "") && o.visible) hid.push(o);
+          const el = o.userData && o.userData.__edgeLines;
+          if (el) edges.push([el, el.visible, el.material && el.material.color && el.material.color.getHex()]);
+        });
+        hid.forEach((o) => { o.visible = false; });
+        for (const [el] of edges) { el.visible = true; if (el.material && el.material.color) el.material.color.setHex(0x000000); }
         renderer.render(scene, camera);
+        hid.forEach((o) => { o.visible = true; });
+        for (const [el, v, c] of edges) { el.visible = v; if (c != null) el.material.color.setHex(c); }
         scene.background = bgWas;
         const out = document.createElement("canvas");
         out.width = W; out.height = H;
