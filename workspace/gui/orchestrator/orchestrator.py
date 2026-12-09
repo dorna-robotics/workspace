@@ -211,6 +211,52 @@ class Orchestrator:
         self.save_registry()
         return {"status": "ok", "removed": True, "name": name}
 
+    def rename_workspace(self, old: str, new: str, path_to_file: Optional[str] = None) -> None:
+        """Re-key a stopped local workspace as ``new`` — the card keeps
+        its place in the registry, its port and label. ``path_to_file``
+        is its main.py after a folder rename (the caller moved it)."""
+        if old not in self.workspaces:
+            raise ValueError(f"Unknown workspace: {old}")
+        if new in self.workspaces:
+            raise ValueError(f"A project named {new} already exists.")
+        ws = self.workspaces[old]
+        if ws.is_remote():
+            raise RuntimeError("A remote project is renamed on its own node.")
+        if self.is_launched(old):
+            raise RuntimeError("Refuse to rename: the project is launched. Kill it first.")
+        fresh = WorkspaceInfo(name=new, path_to_file=path_to_file or ws.path_to_file,
+                              port=ws.port, node_url=None, label=ws.label)
+        # File parameters stored under the old folder (<old>/_uploads/…)
+        # follow it to the new one.
+        old_dir = os.path.dirname(ws.path_to_file or "")
+        new_dir = os.path.dirname(path_to_file or "")
+        values = dict(ws.kwargs_values)
+        if old_dir and new_dir and old_dir != new_dir:
+            olds = {old_dir, os.path.realpath(old_dir)}
+
+            def moved(v):
+                for od in olds if isinstance(v, str) else ():
+                    if v == od or v.startswith(od + os.sep):
+                        return new_dir + v[len(od):]
+                if isinstance(v, list):
+                    return [moved(x) for x in v]
+                if isinstance(v, dict):
+                    return {k: moved(x) for k, x in v.items()}
+                return v
+            values = {k: moved(v) for k, v in values.items()}
+        fresh.kwargs_values = values
+        self.workspaces = {(new if k == old else k): (fresh if k == old else v)
+                           for k, v in self.workspaces.items()}
+        self.save_registry()
+
+    def free_port(self, start: int = 5010) -> int:
+        """The lowest port from ``start`` no registered workspace uses."""
+        used = {ws.port for ws in self.workspaces.values()}
+        port = start
+        while port in used or port == self._orch_port:
+            port += 1
+        return port
+
     def list_workspaces(self) -> List[Dict]:
         return [ws.to_dict() for ws in self.workspaces.values()]
 
@@ -252,7 +298,12 @@ class Orchestrator:
         # reach disk until the process exits — making the LOGS panel
         # appear empty even when the process is happily running and
         # printing. ``-u`` flushes per write, matching tty behavior.
-        if platform.system() == "Windows":
+        # ORCH_PYTHON: the interpreter for runtimes, when not the bench's root python3 (an
+        # orchestrator run unprivileged, e.g. to show a setup in simulation)
+        py = os.environ.get("ORCH_PYTHON", "").strip()
+        if py:
+            cmd = [py, "-u", ws.path_to_file, "--port", str(ws.port)]
+        elif platform.system() == "Windows":
             cmd = [sys.executable, "-u", ws.path_to_file, "--port", str(ws.port)]
         else:
             cmd = ["sudo", "python3", "-u", ws.path_to_file, "--port", str(ws.port)]

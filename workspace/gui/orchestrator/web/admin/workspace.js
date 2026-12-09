@@ -20,7 +20,7 @@ import { resetSchedule, ingestScheduleEvent, attachSchedule, showSchedule, getSc
 const params  = new URLSearchParams(window.location.search);
 const wsName  = (params.get("name") || "").trim();
 
-if (!wsName) window.location.replace("index.html");
+if (!wsName) window.location.replace("/");
 
 let wsInfo      = null;
 let lastLogs    = "";
@@ -376,6 +376,9 @@ async function loadVersion(h, fetchRemote = true) {
     _verFoot(h, [["Close", "", "close"], ["Check again", "btn-primary", () => loadVersion(h, true)]]);
   }
 }
+$("pmToParams").addEventListener("click", () => {
+  document.querySelector('.pendant-tab[data-ptab="params"]')?.click();
+});
 $("btnVersion").addEventListener("click", () => { _verOverlay.classList.add("show"); loadVersion(VER_MODAL, true); });
 $("btnVersionModalClose").addEventListener("click", closeVersion);
 _verOverlay.addEventListener("click", (e) => { if (e.target === _verOverlay) closeVersion(); });
@@ -768,9 +771,20 @@ function updateStatusUI(st) {
   const curUpper  = state.toUpperCase();
   const wasLaunched = isLaunched(_lastState);
   _lastState = state;
-  // Crossing into or out of a launched run swaps what the pendant's
-  // Main tab is FOR: run setup before, the project's screen after.
-  if (_pendantMode && wasLaunched !== isLaunched(state)) {
+  // Main and Parameters: before the run the pendant opens on Parameters
+  // (set up, launch), once it is up on Main (the project's screen). A
+  // section the operator chose — View, Devices, Version — stays put. Only
+  // NOT_LAUNCHED counts as "before": a run's status blinking OFFLINE /
+  // UNKNOWN must not throw the operator off Main.
+  const nowLaunched = isLaunched(state);
+  if (!prevUpper || (wasLaunched !== nowLaunched && (nowLaunched || curUpper === "NOT_LAUNCHED"))) {
+    if (_pendantTab === "project" || _pendantTab === "params") _pendantTab = nowLaunched ? "project" : "params";
+    if (curUpper === "NOT_LAUNCHED") mountMainPreview();
+    _applyPendantTab();
+  }
+  // Crossing into or out of a launched run swaps the Parameters tab
+  // between run setup (before) and what the run was started with.
+  if (_pendantMode && wasLaunched !== nowLaunched) {
     renderPendantParams(true);
     _applyPendantTab();
   }
@@ -784,13 +798,14 @@ function updateStatusUI(st) {
     lastErrRow.style.display = "none";
   }
 
-  // Accent the header border with state colour
+  // Accent the project's head row with the state colour
+  $("deskHead")?.setAttribute("data-state", variant);
   document.querySelector(".ws-header")?.setAttribute("data-state", variant);
 
   // Steps panel is purely a live view — when the workspace dies, the
   // panel resets cleanly to "No steps yet". History lives in the
   // timestamped log file under <project_dir>/log/workspace.log; the
-  // dashboard card's "Last run" indicator and the LOGS panel here are
+  // project card's "Last run" indicator and the LOGS panel here are
   // the durable surfaces. This avoids a stale half-rendered timeline
   // after a kill that no longer reflects what's running.
   renderStep(st?.step, running);
@@ -1054,6 +1069,9 @@ function buildHmi(spec) {
   if (!host) return;
   _hmiInstances = [];
   host.innerHTML = "";
+  // the Main screen shown before launch (mountMainPreview) goes too
+  ++_hmiMountSeq;
+  if (host.shadowRoot) host.shadowRoot.innerHTML = "<slot></slot>";   // the widgets are light DOM
   const widgets = (spec && spec.widgets) || [];
   if (!widgets.length) { _applyPendantTab(); return; }
   // Stats sit together in a row; everything else stacks in order.
@@ -1108,10 +1126,15 @@ function buildHmi(spec) {
 //                                      (style it in your own CSS)
 //   data-bind-attr="key" data-attr="src"  → sets any attribute
 let _hmiHost = null;      // {shadow, module|null, binds}
+let _hmiMountSeq = 0;     // the latest mount wins (the preview vs the run's own)
 
-async function mountProjectPendant(spec) {
+// ``preview``: the files' base URL before launch — the orchestrator
+// serves the declared screen's folder (as it does ``setup:``); the screen
+// gets no live values and its invoke() answers that nothing is running.
+async function mountProjectPendant(spec, preview) {
   const el = $("pendantHmi");
   if (!el || !spec || !spec.src) return;
+  const seq = ++_hmiMountSeq;
   el.innerHTML = "";
   // Visibility is NOT set here. _applyPendantTab is the one place that
   // decides which pane shows, from the active tab and the run state;
@@ -1135,7 +1158,7 @@ async function mountProjectPendant(spec) {
   // and then taken away.
   _hmiHost = { shadow, module: null, binds: [], hero: null };
 
-  const base = (_devicesUrl || "").replace(/\/$/, "");
+  const base = (preview || _devicesUrl || "").replace(/\/$/, "");
   const url = p => (base ? base + p : p);
 
   try {
@@ -1147,6 +1170,7 @@ async function mountProjectPendant(spec) {
     }
     if (spec.kind_hint === "js") {
       const mod = await import(/* webpackIgnore: true */ url(spec.src));
+      if (seq !== _hmiMountSeq) return;
       const def = mod.default || mod;
       _hmiHost.module = def;
       _hmiHost.hero = def.hero !== false;
@@ -1167,16 +1191,21 @@ async function mountProjectPendant(spec) {
         onTheme(cb) { (_hmiHost.themeCbs ||= []).push(cb); },
         // The same operator-action path the platform buttons use — a
         // project screen can trigger declared actions, nothing more.
-        invoke(component, method) { return runOperatorAction(component, method); },
+        invoke(component, method) {
+          return preview ? Promise.resolve({ ok: false, msg: "The project is not launched" })
+                         : runOperatorAction(component, method);
+        },
         // A runtime path (an rt.asset's /op/asset/... from rt.op) as a URL
         // the screen can load — the runtime server's, not this page's.
         url(path) { return url(path); },
       };
+      if (seq !== _hmiMountSeq) return;
       if (typeof def.mount === "function") await def.mount(shadow, api);
       if (typeof def.update === "function") def.update({ ..._opValues });
     } else {
       const res = await fetch(url(spec.src));
       const html = await res.text();
+      if (seq !== _hmiMountSeq) return;
       const wrap = document.createElement("div");
       wrap.innerHTML = html;
       shadow.appendChild(wrap);
@@ -1199,6 +1228,23 @@ async function mountProjectPendant(spec) {
   // on the next status tick — and the pane shows only if its tab is the
   // active one.
   updatePendantUI();
+  _applyPendantTab();
+}
+
+// Main before launch: the project's own screen (launch.yaml ``pendant:``,
+// a .js / .html file) from its files, with no live values; the running
+// project mounts it live once launched. No such screen: the pane empties
+// and Main shows its note (_applyPendantTab).
+async function mountMainPreview() {
+  let j;
+  try { j = await _getLaunchConfig(); } catch (_) { return; }
+  if (isLaunched(_lastState)) return;                 // the run came up meanwhile
+  const spec = j && j.pendant_screen;
+  if (spec) { mountProjectPendant(spec, `/orchestrator/api/workspace/${encodeURIComponent(wsName)}/pendant`); return; }
+  ++_hmiMountSeq;
+  const el = $("pendantHmi");
+  if (el) { el.innerHTML = ""; el.classList.remove("project"); if (el.shadowRoot) el.shadowRoot.innerHTML = ""; }
+  _hmiHost = null;
   _applyPendantTab();
 }
 
@@ -2325,6 +2371,21 @@ function renderDevicesPanel() {
   const list = Array.from(_devices.values()).sort((a, b) => a.id.localeCompare(b.id));
   if (badge) badge.textContent = list.length ? `${list.length}` : "";
   if (!list.length) _setDevicesAttention(0, 0);
+  if (!list.length && _simDevs.size) {
+    // Not running (embedded): the scene's devices, to pick sim or real
+    // before the launch. Recover / Connect come with the bus.
+    if (badge) badge.textContent = `${_simDevs.size}`;
+    const html = [..._simDevs.keys()].sort().map(id => _noConn.has(id) ? _noConnRow(id) : `
+      <div class="device-row" data-device-id="${escAttr(id)}">
+        <span class="dot"></span>
+        <span class="device-id">${escHtml(id)}</span>
+        ${_simSwitch(id)}
+      </div>`).join("") + `<div class="step-empty">Launch to connect, recover and control them.</div>`;
+    if (_devicesListLastHtml !== html) { el.innerHTML = html; _devicesListLastHtml = html; }
+    if (!_devicesExpanded) { _devicesExpanded = true; setFold($("devicesFold"), true, $("devicesChevron")); }
+    dvRender();
+    return;
+  }
   if (!list.length) {
     const emptyHtml = _devicesKnown ? `<div class="step-empty">No devices declared</div>`
                                     : _pendingListHtml("devices");
@@ -2343,7 +2404,9 @@ function renderDevicesPanel() {
   }
   const now = Date.now();
   let nDown = 0, nRecovering = 0;
-  const newHtml = list.map(d => {
+  // Real devices with no address never reach the bus: their row says why.
+  const unreached = [..._noConn.keys()].filter(id => !_devices.has(id)).sort();
+  const newHtml = unreached.map(_noConnRow).join("") + list.map(d => {
     const state = d.state || "down";
     const online = d.online !== false;
     const pending = _devicesPending.get(d.id);
@@ -2423,9 +2486,10 @@ function renderDevicesPanel() {
         ${msg ? `<span class="device-msg" title="${escAttr(msg)}">${escHtml(msg)}</span>` : ""}
         ${control}
         ${modePill}
+        ${_simSwitch(d.id)}
       </div>`;
   }).join("");
-  _setDevicesAttention(nDown, nRecovering);
+  _setDevicesAttention(nDown + unreached.length, nRecovering);
   // Skip the DOM write when nothing visible changed. WS events stream
   // often during a run — this catches silent state events (e.g. only
   // ``ts`` or ``last_update`` changed) and avoids the layout + paint.
@@ -2464,7 +2528,12 @@ function _robotAlarmAction(d) {
 function _wireDeviceListClicks(el) {
   if (!el || el.dataset.delegated === "1") return;
   el.dataset.delegated = "1";
+  el.addEventListener("change", (ev) => {
+    const sw = ev.target.closest("[data-sim]");
+    if (sw) setSimulation(sw.dataset.sim, sw.checked);
+  });
   el.addEventListener("click", async (ev) => {
+    if (ev.target.closest(".sim-sw")) { ev.stopPropagation(); return; }
     // The robot's alarm button: the Operator Controls action itself.
     const clearBtn = ev.target.closest('[data-device-act="clear-alarm"]');
     if (clearBtn) {
@@ -2490,6 +2559,95 @@ function _wireDeviceListClicks(el) {
     }
   });
 }
+
+// ── Simulation switches (embedded in Developer mode) ────────────────
+// Each scene device's `simulation`, from Developer mode's project info;
+// a switch writes it to the scene (POST …/simulation). A running project
+// keeps the old setting until a relaunch — the note offers one.
+const _embedded = document.documentElement.classList.contains("embedded");
+const _simDevs = new Map();          // scene device name → simulated?
+const _noConn = new Map();           // real scene device with no ip / port set → what to fill (no bus row: nothing to reach)
+const _missing = new Map();          // scene device with no ip / port set, sim or real → what to fill (no switch to real)
+const _simBusy = new Set();
+const DEV_API = `/dev/api/projects/${encodeURIComponent(wsName)}`;
+
+function _simSwitch(id) {
+  if (!_simDevs.has(id)) return "";
+  const on = _simDevs.get(id);
+  // simulated with no address to reach it: it can't go real until one is set
+  const why = on && _missing.get(id);
+  const tip = why ? `Can't switch to real: ${why}` : "Simulation — saved to the project's scene";
+  return `${why && window.parent?.__dvOpenSettings ? `<button class="btn btn-sm btn-ghost" data-noconn-set="${escAttr(id)}" title="${escAttr(why)}">Set connection</button>` : ""}<label class="switch switch-sm sim-sw${why ? " locked" : ""}" title="${escAttr(tip)}"><span>${on ? "Sim" : "Real"}</span>
+    <input type="checkbox" data-sim="${escAttr(id)}" ${on ? "checked" : ""} ${_simBusy.has(id) || why ? "disabled" : ""} aria-label="Simulate ${escAttr(id)}"/></label>`;
+}
+
+async function loadSimDevices() {
+  if (!_embedded) return;
+  try {
+    const r = await fetch(`${DEV_API}/info`, { cache: "no-store" });
+    if (!r.ok) return;
+    const j = await r.json();
+    _simDevs.clear();
+    _noConn.clear();
+    _missing.clear();
+    for (const c of j.components || []) {
+      if (c.device) _simDevs.set(c.name, !!c.simulation);
+      if (c.no_connection) _noConn.set(c.name, c.no_connection.text);
+      if (c.missing_connection) _missing.set(c.name, c.missing_connection.text);
+    }
+  } catch (_) { return; }
+  _devicesListLastHtml = "";
+  renderDevicesPanel();
+}
+
+async function setSimulation(id, on) {
+  _simBusy.add(id);
+  _simDevs.set(id, on);
+  _devicesListLastHtml = "";
+  renderDevicesPanel();
+  try {
+    const r = await fetch(`${DEV_API}/simulation`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ components: [id], on }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || Object.values(j.errors || {}).join("; ") || r.statusText);
+    if (j.relaunch) {
+      const note = $("simNote");
+      note.innerHTML = `<span>The running project still uses the old setting — relaunch to apply.</span><button class="btn btn-sm" data-relaunch>Relaunch now</button>`;
+      note.hidden = false;
+      note.querySelector("[data-relaunch]").onclick = async () => {
+        note.hidden = true;
+        try { await sendCmd("relaunch"); } catch (e) { toast(String(e.message || e), "bad"); }
+      };
+    }
+  } catch (e) {
+    toast(`Simulation: ${e.message}`, "bad");
+  }
+  _simBusy.delete(id);
+  await loadSimDevices();
+  window.parent?.__dvInfoChanged?.();     // Developer mode's no-connection card
+}
+// Developer mode: a Settings save changed a device's connection
+window.__wfSimReload = loadSimDevices;
+
+// A real device with no connection set: red, the reason, and its
+// Settings (Developer mode's Scene tab) one click away.
+function _noConnRow(id) {
+  const why = _noConn.get(id);
+  return `
+      <div class="device-row is-down" data-device-id="${escAttr(id)}" data-noconn>
+        <span class="dot bad"></span>
+        <span class="device-id">${escHtml(id)}</span>
+        <span class="device-msg" title="${escAttr(why)}">${escHtml(why)}</span>
+        ${window.parent?.__dvOpenSettings ? `<button class="btn btn-sm btn-primary" data-noconn-set="${escAttr(id)}">Settings</button>` : ""}
+        ${_simSwitch(id)}
+      </div>`;
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-noconn-set]");
+  if (b) { ev.stopPropagation(); window.parent.__dvOpenSettings(b.dataset.noconnSet); }
+}, true);
 
 // ── Device detail modal ─────────────────────────────────────────────
 let _openDeviceId = null;
@@ -3433,7 +3591,7 @@ function renderControls(state, launched, running) {
       // the dialog instead of sending another request.
       if (cmd === "replan" && _replan) { openReplanModal(); return false; }
       // Device-fault gate for Start / Resume. Identical contract to
-      // the dashboard card: fetch fresh status, prompt with the list
+      // the project card: fetch fresh status, prompt with the list
       // of blocking device ids if any, abort if operator cancels. See
       // deviceFaultGate in api.js.
       if (cmd === "start") {
@@ -3704,6 +3862,7 @@ async function init() {
   _hydrateAriaLabels();
   _setupModalFocusObserver();
   _wireDevicesPanelDelegation();
+  loadSimDevices();
   try {
     const j   = await apiFetch("/workspaces");
     const arr = Array.isArray(j?.workspaces) ? j.workspaces : [];
@@ -3888,6 +4047,13 @@ $("btnCopySteps").addEventListener("click", (e) => {
 
 // ---- Pendant mode ----
 let _pendantMode = false;
+// The line the messages hang under: the top bar's on screen — or, framed
+// in Developer mode (no top bar of its own), the head row's.
+const _HOSTED = document.documentElement.classList.contains("hosted");
+function _msgLine() {
+  return $(_pendantMode ? (_HOSTED ? "pendantHeadMsg" : "pendantMsg") : (_HOSTED ? "deskHeadMsg" : "deskMsg"));
+}
+notifyHost(_msgLine());
 const pendantOverlay = $("pendantOverlay");
 
 // Pendant main-section tab: "project" (the project's screen) or
@@ -3914,11 +4080,6 @@ function _positionPendant3d() {
 let _versionShown = false;     // the Version section is up (load once per opening)
 function _applyPendantTab() {
   const launched = isLaunched(_lastState);
-  // Parameters is a tab only while launched; before that the setup IS
-  // the Main tab, so a remembered Parameters tab lands on Main.
-  const paramsTab = $("pendantTabParams");
-  if (paramsTab) paramsTab.style.display = launched ? "" : "none";
-  if (_pendantTab === "params" && !launched) _pendantTab = "project";
   const is3d = _pendantTab === "3d";
   const isDevices = _pendantTab === "devices";
   const isParams = _pendantTab === "params";
@@ -3934,15 +4095,17 @@ function _applyPendantTab() {
   const pp  = $("pendantParamsPane");
   const ver = $("pendantVersionPane");
   // Project screens mount into a SHADOW root — check both trees.
-  const hasScreen = !!(hmi && (hmi.childElementCount || hmi.shadowRoot?.childElementCount));
-  // Before the run is up, the Main tab IS the run setup — the operator
-  // sets the parameters and launches from here. After that the
-  // project's own screen owns Main, and the same pane, frozen, is the
-  // Parameters tab.
+  const hasScreen = !!(hmi && (hmi.childElementCount || hmi.shadowRoot?.querySelector(":not(slot)")));
+  // Main is the project's own screen — before launch mounted from its
+  // files with no live values (mountMainPreview), then live. A project
+  // without one shows a note before launch; once up, the frame's ACTIVE
+  // ROUTINE panel below. Parameters is the run setup before launch and,
+  // frozen, what the run was started with after.
   const isMain = !is3d && !isDevices && !isParams && !isVersion;
-  const showParams = launched ? isParams : isMain;
-  if (pp) pp.style.display = showParams ? "" : "none";
-  if (hmi) hmi.style.display = (!isMain || !hasScreen || showParams) ? "none" : "";
+  if (pp) pp.style.display = isParams ? "" : "none";
+  if (hmi) hmi.style.display = (isMain && hasScreen) ? "" : "none";
+  const idle = $("pendantMainIdle");
+  if (idle) idle.style.display = (isMain && !hasScreen && !launched) ? "" : "none";
   if (pane) pane.style.display = is3d ? "" : "none";
   if (dev) dev.style.display = isDevices ? "" : "none";
   // The Devices tab asks for facts only while it is on screen.
@@ -4008,7 +4171,7 @@ function togglePendant(on) {
   document.documentElement.classList.remove("pendant-boot");
   _pendantMode = on !== undefined ? on : !_pendantMode;
   pendantOverlay.style.display = _pendantMode ? "" : "none";
-  notifyHost($(_pendantMode ? "pendantMsg" : "deskMsg"));   // the messages hang under the bar on screen
+  notifyHost(_msgLine());   // the messages hang under the bar on screen
   _applyPendantTab();
   renderLaunchCard();
 
@@ -4069,11 +4232,10 @@ function updatePendantUI() {
   const running = isRunning(state);
   const launched = isLaunched(state);
 
-  // Status-coloured underline on the pendant nav, mirroring the
-  // main ``.ws-header[data-state]`` rule (base.css). Same attribute,
-  // same colours, so both navbars carry an identical state cue.
-  const navEl = document.querySelector(".pendant-nav");
-  if (navEl) navEl.setAttribute("data-state", variant);
+  // Status-coloured underline on the pendant's head row — the desktop
+  // head row's rule (base.css .page-head[data-state]), same cue.
+  document.querySelector(".pendant-head")?.setAttribute("data-state", variant);
+  document.querySelector(".pendant-nav")?.setAttribute("data-state", variant);
 
   // The nav state block — solid fill by variant, state text + the
   // run clock inside. The dot pulses while waiting on the operator.
@@ -4271,7 +4433,7 @@ function updatePendantUI() {
   // and Park are when there is nothing to pause or park; the Main tab
   // is where a run gets launched. Booting (LAUNCHED_NOT_READY) is
   // disabled too — api.js canStart, the same rule as the sidebar and
-  // the dashboard card, so the pendant can never offer Start mid-boot.
+  // the project card, so the pendant can never offer Start mid-boot.
   $("pendantStart").disabled   = !canStart(state);
   $("pendantStart").classList.toggle("start-hint", _startHint);
   $("pendantStart").title      = !launched
@@ -4288,7 +4450,7 @@ function updatePendantUI() {
 
   // Relabel the Start tile to "Resume" once the workspace has begun
   // a run — same cmd, but the slot's meaning shifts from "begin" to
-  // "continue". Same rule everywhere (sidebar, dashboard card,
+  // "continue". Same rule everywhere (sidebar, project card,
   // pendant) so an operator sees one consistent vocabulary.
   const startLabelEl = $("pendantStart")?.querySelector("span");
   if (startLabelEl) {
@@ -4297,7 +4459,7 @@ function updatePendantUI() {
 }
 
 // Wire pendant buttons — api.js wireCommand, as on the sidebar and the
-// dashboard cards: the tap answers at once (sound, vibration, pressed),
+// project cards: the tap answers at once (sound, vibration, pressed),
 // Park and Kill are hold-to-activate (the tile fills and ticks for two
 // seconds under the finger, releasing early cancels).
 // One run command from the pendant — the bar's tiles and the pause

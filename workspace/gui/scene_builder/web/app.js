@@ -47,6 +47,11 @@
 
     // -------- API base path --------
     const SB_API = "/scene-builder/api";
+    // Developer mode embeds the builder (?devmode=1): the catalog is the
+    // account's components (server-filtered), the project is fixed by
+    // the host page, and "Insert" reads as "New component".
+    const SB_DEV = new URLSearchParams(location.search).has("devmode");
+    const SB_DEV_Q = SB_DEV ? "?devmode=1" : "";
 
     // -------- cache-busting --------
     function versioned(url) {
@@ -101,14 +106,14 @@ function makeRenderer(opts, mountEl) {
       const THEME_KEY  = "orch_theme";
       const DARK_BG    = new THREE.Color("#080c12");
       const LIGHT_BG   = new THREE.Color("#f0f4f8");
-      const DARK_GRID  = { minor: 0x182030, major: 0x253548 };
-      const LIGHT_GRID = { minor: 0xbbbbbb, major: 0x888888 };
 
       const scene = new THREE.Scene();
 
       const camera = new THREE.PerspectiveCamera(
         60,
-        viewerEl.clientWidth / viewerEl.clientHeight,
+        // a frame loaded hidden (Developer mode's Calibration tab) is 0×0:
+        // 0/0 would make the camera NaN for good — fitViewer sets the real one
+        viewerEl.clientWidth && viewerEl.clientHeight ? viewerEl.clientWidth / viewerEl.clientHeight : 1,
         0.1,
         100000
       );
@@ -176,81 +181,33 @@ function makeRenderer(opts, mountEl) {
         scene.environmentIntensity = 0.9;
       }
 
-      // --- Helpers (grid/axes) ---
-      function makeRectGrid(width, height, step, major,
-                            colorMinor = 0xaaaaaa,
-                            colorMajor = 0xdddddd) {
-        const geom = new THREE.BufferGeometry();
-        const verts = [];
-        const colors = [];
-        const halfW = width / 2;
-        const halfH = height / 2;
-        const cMinor = new THREE.Color(colorMinor);
-        const cMajor = new THREE.Color(colorMajor);
-
-        for (let x = -halfW; x <= halfW + 1e-6; x += step) {
-          const c = Math.abs(x % major) < 1e-6 ? cMajor : cMinor;
-          verts.push(x, -halfH, 0,  x, halfH, 0);
-          colors.push(c.r, c.g, c.b,  c.r, c.g, c.b);
-        }
-        for (let y = -halfH; y <= halfH + 1e-6; y += step) {
-          const c = Math.abs(y % major) < 1e-6 ? cMajor : cMinor;
-          verts.push(-halfW, y, 0,  halfW, y, 0);
-          colors.push(c.r, c.g, c.b,  c.r, c.g, c.b);
-        }
-
-        geom.setAttribute("position",
-          new THREE.Float32BufferAttribute(verts, 3));
-        geom.setAttribute("color",
-          new THREE.Float32BufferAttribute(colors, 3));
-
-        return new THREE.LineSegments(
-          geom,
-          new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false })
-        );
-      }
-
       // --- Render on demand (declared early so markDirty is available) ---
       let _needsRender = true;
       let _lastRenderMs = 0;
-      const IDLE_RENDER_INTERVAL = 500;
-      function markDirty() { _needsRender = true; }
-
-      // grid: 6000 × 6000, theme-aware
-      let _sbGridMesh = makeRectGrid(6000, 6000, 50, 500, DARK_GRID.minor, DARK_GRID.major);
-      _sbGridMesh.visible = true;   // grid on by default
-      scene.add(_sbGridMesh);
+      // The idle repaint is the safety net for changes that don't call
+      // markDirty: twice a second while anything is happening (input, a
+      // request or a socket message in the last few seconds), and none
+      // after — an untouched bench draws nothing (any pointer over the
+      // view draws again).
+      const IDLE_RENDER_INTERVAL = 500, ACTIVE_MS = 6000;
+      let _activeUntil = performance.now() + 20000;          // the import's first seconds
+      const poke = () => { _activeUntil = performance.now() + ACTIVE_MS; };
+      function markDirty() { _needsRender = true; poke(); }
+      for (const t of ["pointerdown", "pointermove", "keydown", "wheel"]) window.addEventListener(t, poke, { capture: true, passive: true });
+      { const f = window.fetch;     // (the telemetry beacon below is no activity)
+        window.fetch = (...a) => /\/perf$/.test(String(a[0])) ? f(...a) : (poke(), f(...a).finally(poke)); }
+      document.addEventListener("visibilitychange", () => markDirty());
 
       let _sbCurrentTheme = localStorage.getItem(THEME_KEY) || "dark";
       function sbApplyTheme(theme) {
         _sbCurrentTheme = theme;
-        const isLight = theme === "light";
-        scene.background = isLight ? LIGHT_BG : DARK_BG;
-        scene.remove(_sbGridMesh);
-        _sbGridMesh.geometry.dispose();
-        _sbGridMesh.material.dispose();
-        const gc = isLight ? LIGHT_GRID : DARK_GRID;
-        _sbGridMesh = makeRectGrid(6000, 6000, 50, 500, gc.minor, gc.major);
-        _sbGridMesh.visible = _sbShowGrid;   // preserve toggle state across theme rebuild
-        scene.add(_sbGridMesh);
+        scene.background = theme === "light" ? LIGHT_BG : DARK_BG;
         markDirty();
       }
-      let _sbShowGrid = true;   // grid on by default
       sbApplyTheme(_sbCurrentTheme);
       window.addEventListener("storage", (e) => {
         if (e.key === THEME_KEY) sbApplyTheme(e.newValue || "dark");
       });
-
-      // Expose grid toggle for btnGrid (wired in ensureBuilderBar)
-      window.__sbToggleGrid = () => {
-        _sbShowGrid = !_sbShowGrid;
-        _sbGridMesh.visible = _sbShowGrid;
-        const btn = document.getElementById("btnGrid");
-        if (btn) btn.classList.toggle("active", _sbShowGrid);
-      };
-      // Reflect the grid state on the button (on by default)
-      const _initGridBtn = document.getElementById("btnGrid");
-      if (_initGridBtn) _initGridBtn.classList.toggle("active", _sbShowGrid);
 
       // Per-object edge outlines (the black lines around each component).
       // On by default; addEdgeOverlay seeds new objects from this flag.
@@ -992,7 +949,7 @@ function makeRenderer(opts, mountEl) {
                   return null;
                 })();
                 const ui = window.builderState.rectPatternUi;
-                if (!name || !ui) { showToast("Select a valid object."); downInfo=null; return; }
+                if (!name || !ui) { showToast("Select a valid component."); downInfo=null; return; }
 
                 // Cap→tube redirection: if the user clicks a cap, use its parent tube as the seed instead.
                 // This way patterning a cap behaves identically to patterning its tube.
@@ -1071,7 +1028,7 @@ function makeRenderer(opts, mountEl) {
 
                 // reset point box
                 ui.pointBox.dataset.state = "empty";
-                ui.pointBox.textContent = "Select second object…";
+                ui.pointBox.textContent = "Select second component…";
                 ui.pointBox.style.borderColor = "rgba(0,0,0,0.18)";
                 ui.pointBox.style.background = "rgba(0,0,0,0.02)";
                 ui.pointClear.style.display = "none";
@@ -1079,9 +1036,9 @@ function makeRenderer(opts, mountEl) {
                 window.builderState.mode = "IDLE";
                 try { window.hideBanner(); } catch(e) {}
                 if (!hasAttach) {
-                  showToast("First object set (free). Now pick second object.");
+                  showToast("First component set (free). Now pick second component.");
                 } else {
-                  showToast("First object set. Now pick second object.");
+                  showToast("First component set. Now pick second component.");
                 }
                 downInfo=null;
                 return;
@@ -1102,7 +1059,7 @@ function makeRenderer(opts, mountEl) {
               try {
                 const rp = window.builderState.rectPattern;
                 const ui = window.builderState.rectPatternUi;
-                if (!rp || !ui || !rp.seedName) { showToast("Pick the first object first."); downInfo=null; return; }
+                if (!rp || !ui || !rp.seedName) { showToast("Pick the first component first."); downInfo=null; return; }
 
                 const targetName = (function(){
                   let o = hit.object;
@@ -1113,11 +1070,11 @@ function makeRenderer(opts, mountEl) {
                   }
                   return null;
                 })();
-                if (!targetName) { showToast("Select a valid target object."); downInfo=null; return; }
+                if (!targetName) { showToast("Select a valid target component."); downInfo=null; return; }
 
                 rp.secondOwnerName = targetName;
                 window.builderState.mode = "RECTPATTERN_PICK_SECOND_ANCHOR";
-                try { window.showBanner?.("Now click an anchor on the target object."); } catch(e) {}
+                try { window.showBanner?.("Now click an anchor on the target component."); } catch(e) {}
                 try {
                   const root = objectsByName.get(targetName);
                   if (root) buildAnchorsFor(root);
@@ -1150,7 +1107,7 @@ function makeRenderer(opts, mountEl) {
               try {
                 const rp = window.builderState.rectPattern;
                 const ui = window.builderState.rectPatternUi;
-                if (!rp || !ui || !rp.aPos) { showToast("Pick the first object first."); downInfo=null; return; }
+                if (!rp || !ui || !rp.aPos) { showToast("Pick the first component first."); downInfo=null; return; }
 
                 const bPos = hit.point.clone();
                 rp.bPos = bPos;
@@ -1235,7 +1192,7 @@ if (hit.object.userData && hit.object.userData.__isAnchorPick) {
             })();
             let node = resolvedName ? objectsByName.get(resolvedName) : null;
             const compName = resolvedName;
-            if (!node || !compName) { showToast("Select a valid object."); downInfo=null; return; }
+            if (!node || !compName) { showToast("Select a valid component."); downInfo=null; return; }
 if (node) {
               if (window.builderState.mode === "PICK_TARGET_OBJECT" && window.builderState.pending) {
                 // Route through the attach modal: highlights the pick in its
@@ -1461,6 +1418,167 @@ if (node) {
       window.__colBoxHandlesShow = __cbhShow;
       window.__colBoxHandlesHide = __cbhHide;
       window.__colBoxHandlesUpdate = __cbhUpdate;
+
+      // ── A component's own collision boxes, edited from Developer mode ──
+      // The Settings window of a rack or a cap holder passes the boxes
+      // ({solid: [{pose, scale, …}]}, the component's collision_box); they
+      // show on the model (whatever the Collision toggle says) with a
+      // handle on each of the six faces. Dragging one moves that face
+      // only — the opposite face stays — and hands the new boxes to
+      // onChange. __sbColBoxEdit(null) ends it.
+      const __rcb = { name: null, boxes: null, onChange: null, parts: [], handles: [], drag: null, hidden: [] };
+      function __rcbClear() {
+        for (const m of __rcb.parts) { m.parent?.remove(m); m.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); }
+        for (const g of __rcb.hidden) g.visible = showCollisionBoxes;
+        __rcb.parts = []; __rcb.handles = []; __rcb.hidden = [];
+      }
+      function __rcbHolder(root, solid) {
+        return root.children.find(c => c.name === solid && !c.userData?.__isCollisionGroup) || root;
+      }
+      function __rcbBuild() {
+        __rcbClear();
+        const root = __rcb.name && objectsByName.get(__rcb.name);
+        if (!root || !__rcb.boxes) { markDirty(); return; }
+        const hr = 6;
+        for (const [solid, list] of Object.entries(__rcb.boxes)) {
+          const holder = __rcbHolder(root, solid);
+          const own = holder.children.find(c => c.userData?.__isCollisionGroup);
+          if (own && own.visible) { own.visible = false; __rcb.hidden.push(own); }
+          (list || []).forEach((b, i) => {
+            if (!Array.isArray(b?.pose) || !Array.isArray(b?.scale)) return;
+            const box = makeCollisionMeshLocal(b.pose, b.scale, false);
+            box.material.color.set(0x0a84ff); box.material.opacity = 0.22; box.renderOrder = 990;
+            const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry),
+              new THREE.LineBasicMaterial({ color: 0x0a84ff, depthTest: false, transparent: true }));
+            edges.renderOrder = 991;
+            box.add(edges);
+            for (let ax = 0; ax < 3; ax++) for (const sign of [1, -1]) {
+              const h = new THREE.Mesh(new THREE.SphereGeometry(hr, 16, 12),
+                new THREE.MeshBasicMaterial({ color: __CBH_COLORS["xyz"[ax]], depthTest: false, transparent: true, opacity: 0.95 }));
+              h.position.setComponent(ax, sign * b.scale[ax] / 2);
+              h.renderOrder = 995;
+              h.userData.__rcb = { solid, i, ax, sign };
+              box.add(h);
+              __rcb.handles.push(h);
+            }
+            holder.add(box);
+            __rcb.parts.push(box);
+          });
+        }
+        markDirty();
+      }
+      // Saved: the builder's copy and its Collision view take the boxes
+      // (its own Save then writes the same, never the old ones back).
+      window.__sbColBoxCommit = (name, boxes) => {
+        const meta = window.builderState?.components?.[name];
+        if (meta) meta.collision_box = JSON.parse(JSON.stringify(boxes));
+        const root = objectsByName.get(name);
+        if (!root) return;
+        for (const [solid, list] of Object.entries(boxes)) {
+          const own = __rcbHolder(root, solid).children.find(c => c.userData?.__isCollisionGroup);
+          if (own) fillCollisionGroup(own, list, false);
+        }
+        markDirty();
+      };
+      // A box around the model, for a component whose class has none.
+      window.__sbModelBox = (name) => {
+        const root = objectsByName.get(name);
+        if (!root) return null;
+        const holder = root.children.find(c => !c.userData?.__isCollisionGroup && c.isGroup && c.name) || root;
+        holder.updateMatrixWorld(true);
+        const inv = holder.matrixWorld.clone().invert(), bb = new THREE.Box3(), tmp = new THREE.Box3();
+        holder.traverse(o => {
+          if (!o.isMesh || !o.geometry || o.userData?.__isCollisionBox) return;
+          if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+          bb.union(tmp.copy(o.geometry.boundingBox).applyMatrix4(inv.clone().multiply(o.matrixWorld)));
+        });
+        if (bb.isEmpty()) return null;
+        const c = bb.getCenter(new THREE.Vector3()), z = bb.getSize(new THREE.Vector3());
+        const r1 = (v) => Math.round(v * 10) / 10;
+        return { solid: holder === root ? "body" : holder.name,
+                 box: { pose: [r1(c.x), r1(c.y), r1(c.z), 0, 0, 0], scale: [r1(z.x), r1(z.y), r1(z.z)], padding_enabled: true } };
+      };
+      // The camera on the boxes, centered in the view's free part
+      // ({from, to} px across this page — the host's Settings window
+      // covers the rest).
+      function __rcbFrame(free) {
+        const bb = new THREE.Box3();
+        for (const m of __rcb.parts) bb.expandByObject(m);
+        if (bb.isEmpty()) return;
+        const c = bb.getCenter(new THREE.Vector3()), r = bb.getSize(new THREE.Vector3()).length() / 2;
+        const W = renderer.domElement.clientWidth, H = renderer.domElement.clientHeight;
+        const L = renderer.domElement.getBoundingClientRect().left;
+        const a = Math.max(0, Math.min(W - 120, (free?.from ?? L) - L)), b = Math.max(a + 120, Math.min(W, (free?.to ?? L + W) - L));
+        const vis = b - a, tan = Math.tan(camera.fov * Math.PI / 360);
+        const dist = 1.3 * Math.max(r / tan, r / (tan * vis / H));
+        const dir = camera.position.clone().sub(controls.target).normalize();
+        camera.position.copy(c).addScaledVector(dir, dist);
+        camera.lookAt(c);
+        camera.updateMatrixWorld(true);
+        const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+        const shift = (W / 2 - (a + b) / 2) * (2 * dist * tan / H);
+        camera.position.addScaledVector(right, shift);
+        controls.target.copy(c).addScaledVector(right, shift);
+        controls.update();
+        markDirty();
+      }
+      window.__sbColBoxEdit = (name, boxes, onChange, frame) => {
+        __rcb.name = boxes ? name : null;
+        __rcb.boxes = boxes ? JSON.parse(JSON.stringify(boxes)) : null;
+        __rcb.onChange = boxes ? onChange : null;
+        if (!__rcb.drag) __rcbBuild();
+        if (boxes && frame) __rcbFrame(frame);
+      };
+
+      renderer.domElement.addEventListener("pointerdown", (e) => {
+        if (!__rcb.handles.length || e.button !== 0) return;
+        setPointerFromEvent(e);
+        raycaster.setFromCamera(pointer, camera);
+        const hit = raycaster.intersectObjects(__rcb.handles, false)[0];
+        if (!hit) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        controls.enabled = false;
+        const { solid, i, ax, sign } = hit.object.userData.__rcb;
+        const box = hit.object.parent;
+        box.updateMatrixWorld(true);
+        const b = __rcb.boxes[solid][i];
+        __rcb.drag = {
+          solid, i, ax, sign, pose: b.pose.slice(), scale: b.scale.slice(),
+          q: box.quaternion.clone(),
+          origin: box.getWorldPosition(new THREE.Vector3()),
+          dir: new THREE.Vector3().setComponent(ax, 1).transformDirection(box.matrixWorld).normalize(),
+        };
+      }, true);
+      renderer.domElement.addEventListener("pointermove", (e) => {
+        const d = __rcb.drag;
+        if (!d) return;
+        e.stopImmediatePropagation();
+        setPointerFromEvent(e);
+        raycaster.setFromCamera(pointer, camera);
+        // the dragged face goes where the pointer is along the box's axis;
+        // the opposite face (at -sign·size/2 from the old center) stays
+        const t = __cbhAxisT(d.origin, d.dir, raycaster.ray);
+        const keep = -d.sign * d.scale[d.ax] / 2;
+        const size = Math.max(1, d.sign * (t - keep));
+        const face = keep + d.sign * size;
+        const shift = new THREE.Vector3().setComponent(d.ax, (face + keep) / 2).applyQuaternion(d.q);
+        const r1 = (v) => Math.round(v * 10) / 10;
+        const b = __rcb.boxes[d.solid][d.i];
+        b.scale = d.scale.slice(); b.scale[d.ax] = r1(size);
+        b.pose = d.pose.slice();
+        for (let k = 0; k < 3; k++) b.pose[k] = r1(d.pose[k] + shift.getComponent(k));
+        __rcbBuild();
+        try { __rcb.onChange?.(JSON.parse(JSON.stringify(__rcb.boxes))); } catch (err) {}
+      }, true);
+      const __rcbEnd = (e) => {
+        if (!__rcb.drag) return;
+        e.stopImmediatePropagation();
+        __rcb.drag = null;
+        controls.enabled = true;
+      };
+      renderer.domElement.addEventListener("pointerup", __rcbEnd, true);
+      renderer.domElement.addEventListener("pointercancel", __rcbEnd, true);
 
       // ── Ghost preview for anchor attachment ──────────────────────────────
       let __ghostObj = null;
@@ -2070,12 +2188,16 @@ if (node) {
       const socket = io({
         path: "/scene-builder/socket.io/",
         transports: ["websocket"],
+        // this page's project: the server keeps one scene per project, so
+        // a page never gets another project's objects (server.py rooms)
+        query: { project: new URLSearchParams(location.search).get("project") || "" },
         forceNew: true,
         timeout: 10000
       });
 
       // Expose socket for actions outside boot()
       window.socket = socket;
+      socket.onAny(poke);
 
       socket.on("scene_update", (payload) => {
         if (!payload || typeof payload !== "object") return;
@@ -2126,6 +2248,152 @@ if (node) {
       // TCP drag support: viewer internals + a fast world-pose setter
       // (drag solves return WORLD solid poses; holders are core-local).
       window.__three = { scene, camera, renderer, controls, THREE };
+      // The project's picture for its card on the Projects page, taken the AI
+      // builder's way (its app.js __sbSnapshot, copied) so every card matches:
+      // from the bench's top-front-right corner, the bench top filling the
+      // frame, no grid, one light backdrop — whatever the user is looking at.
+      let _snapBg = null;
+      function snapBackdrop() {
+        if (_snapBg) return _snapBg;
+        const c = document.createElement("canvas");
+        c.width = c.height = 512;
+        const g = c.getContext("2d");
+        const rg = g.createRadialGradient(256, 170, 20, 256, 256, 400);
+        rg.addColorStop(0, "#ffffff"); rg.addColorStop(0.55, "#eef1f9"); rg.addColorStop(1, "#d9dfee");
+        g.fillStyle = rg; g.fillRect(0, 0, 512, 512);
+        _snapBg = new THREE.CanvasTexture(c);
+        _snapBg.colorSpace = THREE.SRGBColorSpace;
+        return _snapBg;
+      }
+      // The calibration page's bench map (Developer mode): straight down over
+      // a world box (mm), as the bench is with the robot hidden ("prod"), or
+      // bare — fixture plates and the chassis only, holes showing ("cal").
+      window.__sbTopShot = (x0, y0, x1, y1, mode = "prod", without = []) => {
+        const comps = (window.builderState && window.builderState.components) || {};
+        const hide = [];
+        for (const n of without || []) { const o = objectsByName.get(n); if (o) hide.push(o); }   // e.g. a calibration's take-offs
+        const core = objectsByName.get("core");
+        if (core) for (const o of core.children) if (/^robot_|_robot_side$/.test(o.name)) hide.push(o);
+        for (const [n, cc] of Object.entries(comps)) {
+          const t = String((cc && cc.type) || ""), o = objectsByName.get(n);
+          if (!o || n === "core") continue;
+          if (/robot/.test(t) || (mode === "cal" && t !== "fixture_plate" && !/^table/.test(t))) hide.push(o);
+        }
+        scene.traverse((o) => {
+          if (/^__/.test(o.name || "")) hide.push(o);
+          const m = o.isMesh && (Array.isArray(o.material) ? o.material[0] : o.material);
+          if (m && m.transparent && m.opacity < 0.9) hide.push(o);       // collision boxes, ghosts
+        });
+        const was = hide.map((o) => o.visible);
+        hide.forEach((o) => { o.visible = false; });
+        // at most 2048 px a side (2 px/mm where it fits)
+        const ppm = Math.min(2, 2048 / Math.max(x1 - x0, y1 - y0));
+        const W = Math.round((x1 - x0) * ppm), H = Math.round((y1 - y0) * ppm);
+        const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, 1, 50000);
+        cam.up.set(0, 1, 0);
+        cam.position.set(0, 0, 20000);
+        cam.lookAt(0, 0, -1);
+        cam.updateMatrixWorld();
+        const size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio(), bg = scene.background;
+        scene.background = new THREE.Color(0xf4f5f8);
+        let url = null;
+        try {
+          renderer.setPixelRatio(1);
+          renderer.setSize(W, H, false);
+          renderer.render(scene, cam);
+          url = renderer.domElement.toDataURL("image/webp", 0.85);
+        } finally {
+          scene.background = bg;
+          hide.forEach((o, i) => { o.visible = was[i]; });
+          renderer.setPixelRatio(pr);
+          renderer.setSize(size.x, size.y, false);
+          renderer.render(scene, camera);
+        }
+        return url;
+      };
+      window.__sbMeshCount = () => { let n = 0; scene.traverse((o) => { if (o.isMesh) n++; }); return n; };
+      window.__sbSnapshot = (W = 640, H = 400, info = null) => {
+        const box = new THREE.Box3(), parts = [];                  // the whole setup; each part's own box
+        scene.traverse((n) => {
+          if (!n.isMesh || !n.visible || !n.geometry || /^__/.test(n.name || "")) return;
+          const m = Array.isArray(n.material) ? n.material[0] : n.material;
+          if (m && m.transparent && m.opacity < 0.9) return;        // collision boxes, ghosts
+          if (info) {                                               // what sets the outline (debugging)
+            const b = new THREE.Box3().setFromObject(n), sz = b.getSize(new THREE.Vector3());
+            (info.meshes = info.meshes || []).push({ name: n.name, parent: n.parent && n.parent.name, size: [sz.x, sz.y, sz.z].map(Math.round),
+              min: [b.min.x, b.min.y, b.min.z].map(Math.round) });
+          }
+          box.expandByObject(n);
+          parts.push(new THREE.Box3().setFromObject(n));
+        });
+        if (info) info.box = [box.min, box.max].map((v) => [v.x, v.y, v.z].map(Math.round));
+        if (box.isEmpty()) return null;
+        // aim at the table's centre (the bench), at the setup's mid height
+        const comps = (window.builderState && window.builderState.components) || {};
+        const tName = Object.keys(comps).find((n) => /^table/.test(String((comps[n] && comps[n].type) || "")));
+        const tObj = tName && objectsByName.get(tName);
+        let tBox = tObj ? new THREE.Box3().setFromObject(tObj) : null;
+        // a Workspace chassis is one "core" object (table and all): its bench top is
+        // where the fixture plates sit, so they stand in for the table here
+        let top = tBox ? tBox.max.z : null;
+        if (!tBox) {
+          const plates = new THREE.Box3();
+          for (const [n, cc] of Object.entries(comps)) {
+            if (!cc || cc.type !== "fixture_plate") continue;
+            const o = objectsByName.get(n);
+            if (o) plates.expandByObject(o);
+          }
+          if (!plates.isEmpty()) { tBox = plates; top = plates.min.z; }
+        }
+        const c = (tBox || box).getCenter(new THREE.Vector3());
+        // the bench top and what's on it — the legs and shelf below fall out of frame
+        const floor = top != null ? top - 40 : box.min.z;
+        for (const b of parts) { if (b.max.z < floor) b.makeEmpty(); else b.min.z = Math.max(b.min.z, floor); }
+        box.min.z = Math.max(box.min.z, floor);
+        c.z = (box.min.z + box.max.z) / 2;
+        let R = 0;                                                    // everything in view from there
+        for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z])
+          R = Math.max(R, c.distanceTo(new THREE.Vector3(x, y, z)));
+        // the W:H crop of this canvas: its half-angles, so the setup fits that crop
+        const A = W / H, tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.min(1, camera.aspect / A);
+        const dist = R / Math.sin(Math.atan(Math.min(tv, tv * A))) * 1.02;
+        const saved = { p: camera.position.clone(), q: camera.quaternion.clone() };
+        const src = renderer.domElement;
+        const k = Math.max(W / src.width, H / src.height), w = W / k, h = H / k;     // centre crop to W:H
+        // then centre the setup's outline in the crop and pull in until it fills it
+        // (the sphere is generous, and the outline sits off-centre from up front)
+        const dir = new THREE.Vector3(0.5, -1, 0.7).normalize(), fx = w / src.width, fy = h / src.height;
+        let d = dist;
+        for (let i = 0; i < 6; i++) {
+          camera.position.copy(c).addScaledVector(dir, d);
+          camera.lookAt(c); camera.updateMatrixWorld();
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;   // the parts' own corners: the real outline
+          for (const b of parts) if (!b.isEmpty()) for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
+            const v = new THREE.Vector3(x, y, z).project(camera);
+            x0 = Math.min(x0, v.x / fx); x1 = Math.max(x1, v.x / fx); y0 = Math.min(y0, v.y / fy); y1 = Math.max(y1, v.y / fy);
+          }
+          const m = Math.max((x1 - x0) / 2, (y1 - y0) / 2);
+          if (info) (info.fit = info.fit || []).push({ d: Math.round(d), m: +m.toFixed(3), off: [+((x0 + x1) / 2).toFixed(3), +((y0 + y1) / 2).toFixed(3)] });
+          // aim at the outline's centre (on the plane through the current aim), then fit it
+          const ndcZ = c.clone().project(camera).z;
+          c.copy(new THREE.Vector3((x0 + x1) / 2 * fx, (y0 + y1) / 2 * fy, ndcZ).unproject(camera));
+          d *= Math.max(0.5, Math.min(1.5, m / 0.98));
+        }
+        camera.position.copy(c).addScaledVector(dir, d);
+        camera.lookAt(c);
+        // one calm, light backdrop for every picture, whatever theme took it: the setup
+        // cards look the same in a row (no dark slabs on the light page)
+        const bgWas = scene.background;
+        try { scene.background = snapBackdrop(); } catch (_) {}
+        renderer.render(scene, camera);
+        scene.background = bgWas;
+        const out = document.createElement("canvas");
+        out.width = W; out.height = H;
+        out.getContext("2d").drawImage(src, (src.width - w) / 2, (src.height - h) / 2, w, h, 0, 0, W, H);
+        camera.position.copy(saved.p); camera.quaternion.copy(saved.q);
+        renderer.render(scene, camera);
+        return out.toDataURL("image/png");
+      };
       // Replay player (module scope) drives holder poses directly and
       // must invalidate the on-demand render loop itself — and its
       // loaded meshes join the edge/collision toggles like everything
@@ -2141,7 +2409,7 @@ if (node) {
           _sbJointsChip = document.createElement("div");
           _sbJointsChip.id = "sbJointsChip";
           _sbJointsChip.style.cssText =
-            "position:fixed;right:12px;bottom:12px;z-index:40;padding:4px 8px;" +
+            "position:fixed;right:calc(var(--aiw-on, 0px) + 12px);bottom:12px;z-index:40;padding:4px 8px;" +
             "border-radius:6px;background:rgba(10,14,24,0.72);" +
             "border:1px solid rgba(255,255,255,0.10);color:#9fb3c8;" +
             "font:11px ui-monospace,Menlo,Consolas,monospace;" +
@@ -2169,6 +2437,63 @@ if (node) {
           holder.userData.__poseAnim = (holder.userData.__poseAnim || 0) + 1;
         }
         root.userData.meshesSig = null;
+      };
+      // Hidden in the view, never in the scene: __sbHide(key, [component
+      // names] | null). The calibration page's 3D view takes a run's
+      // take-offs off (a rack's tool, a hotel's rack and tubes); null puts
+      // back what this key hid, as it was.
+      const __hides = new Map();          // key -> Map(name -> visible before)
+      window.__sbHide = (key, names) => {
+        const was = __hides.get(key) || new Map(), want = new Set(names || []);
+        for (const [n, v] of was) if (!want.has(n)) { const o = objectsByName.get(n); if (o) o.visible = v; was.delete(n); }
+        for (const n of want) {
+          const o = objectsByName.get(n);
+          if (!o || was.has(n)) continue;
+          was.set(n, o.visible); o.visible = false;
+        }
+        if (was.size) __hides.set(key, was); else __hides.delete(key);
+        markDirty();
+      };
+      // Overlay parts — models drawn in the view, never in the scene: no
+      // builderState entry, so no save, no list row; "__" names, so the top
+      // shots and snapshots leave them out. The calibration page's 3D view
+      // shows its probe on the changer and its block on the point with it.
+      // __sbOverlay(key, [{type, pose: [x,y,z,a,b,c] world}] | null)
+      const __overlays = new Map();       // key -> {sig, groups}
+      window.__sbOverlay = (key, parts) => {
+        const have = __overlays.get(key);
+        const sig = (parts || []).map(p => p.type).join("|");
+        if (have && (!parts || have.sig !== sig)) {
+          have.groups.forEach(g => scene.remove(g));
+          __overlays.delete(key);
+        }
+        if (!parts || !parts.length) { markDirty(); return; }
+        let o = __overlays.get(key);
+        if (!o) {
+          o = { sig, groups: parts.map((p, i) => {
+            const g = new THREE.Group();
+            g.name = `__overlay_${key}_${i}`;
+            g.matrixAutoUpdate = false;
+            scene.add(g);
+            loadGltfCached(versioned(`/static/CAD/${p.type}.glb`), (gltf) => {
+              gltf.scene.traverse(m => {
+                if (!m.isMesh) return;
+                (Array.isArray(m.material) ? m.material : [m.material]).forEach(mat => { if (mat && "side" in mat) mat.side = THREE.DoubleSide; });
+              });
+              addEdgeOverlay(gltf.scene);
+              g.add(gltf.scene); markDirty();
+            }, undefined, () => {});
+            return g;
+          }) };
+          __overlays.set(key, o);
+        }
+        parts.forEach((p, i) => {
+          const g = o.groups[i], q = p.pose;
+          if (!g || !Array.isArray(q) || q.length < 6) return;
+          g.matrix.compose(new THREE.Vector3(q[0], q[1], q[2]), rodriguesDegToQuaternion(q[3], q[4], q[5]), new THREE.Vector3(1, 1, 1));
+          g.matrixWorldNeedsUpdate = true;
+        });
+        markDirty();
       };
 
 // =========================
@@ -2620,6 +2945,11 @@ function ensureBuilderBar() {
   // Wire up static HTML sidebar controls (defined in index.html)
   const plus = document.getElementById("btnInsert");
   if (plus) plus.addEventListener("click", () => openInsertMenu());
+  if (SB_DEV) {
+    if (plus) plus.title = "New component";
+    const nb = document.getElementById("btnNew");
+    if (nb) nb.style.display = "none";      // the host page owns the project
+  }
 
   const save = document.getElementById("btnSave");
   if (save) save.addEventListener("click", () => saveConfig());
@@ -2689,7 +3019,7 @@ function ensureBuilderBar() {
       const overlay = document.createElement("div");
       // ``modal-overlay`` → covers the navbar (see vendor/nav.css).
       overlay.className = "modal-overlay";
-      overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:50000;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:20px;";
+      overlay.style.cssText = "position:fixed;inset:0 var(--aiw-on, 0px) 0 0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:50000;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:20px;";
       overlay.innerHTML = `
         <div style="width:min(480px,100%);background:var(--surface);border-radius:18px;box-shadow:var(--shadow-lg);overflow:hidden;animation:confirmIn 0.25s cubic-bezier(0.2,0.9,0.3,1) forwards;">
           <div style="padding:16px 20px;border-bottom:1px solid var(--border2);display:flex;align-items:center;">
@@ -2739,13 +3069,6 @@ function ensureBuilderBar() {
       document.addEventListener("keydown", function onKey(e) {
         if (e.key === "Escape") { document.removeEventListener("keydown", onKey); cleanup(null); }
       });
-    });
-  }
-
-  const gridBtn = document.getElementById("btnGrid");
-  if (gridBtn) {
-    gridBtn.addEventListener("click", () => {
-      try { window.__sbToggleGrid?.(); } catch(e) {}
     });
   }
 
@@ -3192,7 +3515,7 @@ if (customName && customName.trim() && !__nameExists(customName.trim())) {
     window.builderState.pending = { name, childSolid: solidName, childAnchor: a0 };
     window.builderState.mode = "PICK_TARGET_OBJECT";
     window.builderState.targetName = null;
-    showToast("Click a target object, then click its anchor.");
+    showToast("Click a target component, then click its anchor.");
   }
   return name;
 }
@@ -3788,7 +4111,7 @@ function openAttachModal(childName, anchorsBySolid, opts = {}) {
     const solidKeys = Object.keys(anchorsBySolid || {});
     let curSolid = solidKeys[0] || null;
 
-    modal.appendChild(mkStepHeader(1, 2, "Anchor on: " + childName, "Pick the mount anchor on the new object"));
+    modal.appendChild(mkStepHeader(1, 2, "Anchor on: " + childName, "Pick the mount anchor on the new component"));
 
     const body = document.createElement("div");
     Object.assign(body.style, { padding: "14px 18px", overflowY: "auto", flex: "1", display: "flex", flexDirection: "column", gap: "10px", background: th.panelBg });
@@ -3854,7 +4177,7 @@ function openAttachModal(childName, anchorsBySolid, opts = {}) {
     Object.assign(body.style, { padding: "14px 18px", overflowY: "auto", flex: "1", display: "flex", flexDirection: "column", gap: "10px", background: th.panelBg });
 
     // ── Object section ──────────────────────────────────────────────────────
-    body.appendChild(mkSectionLabel("Parent object"));
+    body.appendChild(mkSectionLabel("Parent component"));
     let anchorSection = null;
 
     function onObjSelect(name) {
@@ -3870,7 +4193,7 @@ function openAttachModal(childName, anchorsBySolid, opts = {}) {
     let objListWrap = null;
     function rebuildObjList(selName) {
       if (objListWrap) objListWrap.remove();
-      objListWrap = mkSearchList(candidates, onObjSelect, "Search objects…", selName);
+      objListWrap = mkSearchList(candidates, onObjSelect, "Search components…", selName);
       body.insertBefore(objListWrap, anchorSection || null);
     }
     rebuildObjList(null);
@@ -4101,6 +4424,22 @@ function updateObjectList() {
     });
 
     item.appendChild(label);
+    // Developer mode: a part with settings to fill in (pins, ports,
+    // simulation, a rack's collision box…) shows a settings button;
+    // plain parts (fixture plates) have none. The host page sets __sbMenus.
+    if (SB_DEV && window.__sbMenus?.has(name)) {
+      const menuBtn = document.createElement("button");
+      menuBtn.className = "sb-menu-btn";
+      menuBtn.title = "Settings";
+      menuBtn.setAttribute("aria-label", `Settings of ${name}`);
+      menuBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>';
+      menuBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        try { setSelected(name); } catch(e) {}
+        try { window.dispatchEvent(new CustomEvent("sb-menu", { detail: { name } })); } catch(e) {}
+      });
+      item.appendChild(menuBtn);
+    }
     item.appendChild(eyeBtn);
     item.addEventListener("click", () => {
       try { setSelected(name); } catch(e) {}
@@ -4303,6 +4642,8 @@ function setSelected(name) {
 
   const enabled = !!(name && (meta || sceneObj));
   if (window.__builderSetActionsEnabled) window.__builderSetActionsEnabled(enabled);
+  // A host page (Developer mode) opens its Parameters window from this.
+  try { window.dispatchEvent(new CustomEvent("sb-select", { detail: { name: enabled ? name : null, type: typeName || "" } })); } catch (e) {}
 
   try {
     const isPlate = (typeName && typeName.startsWith("plate_"));
@@ -4399,16 +4740,16 @@ function removeSelected() {
   overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
 
   const card = document.createElement("div");
-  card.style.cssText = `width:min(480px,94vw);max-height:min(86vh,640px);overflow:auto;background:${th.panelBg};border-radius:16px;padding:24px;box-shadow:0 18px 46px rgba(0,0,0,0.5);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;color:${th.color};animation:attachModalIn 0.2s cubic-bezier(0.34,1.56,0.64,1) forwards`;
+  card.style.cssText = `width:min(480px,94vw);max-height:min(86vh,640px);overflow:auto;background:${th.panelBg};border-radius:16px;padding:24px;box-shadow:0 18px 46px rgba(0,0,0,0.5);font-family:var(--font);color:${th.color};animation:attachModalIn 0.2s cubic-bezier(0.34,1.56,0.64,1) forwards`;
 
   const title = document.createElement("div");
-  title.textContent = "Delete object?";
+  title.textContent = "Delete component?";
   title.style.fontWeight = "900";
   title.style.fontSize = "18px";
   title.style.marginBottom = "6px";
 
   const msg = document.createElement("div");
-  msg.textContent = `"${name}" has ${children.size} child object(s) anchored to it.`;
+  msg.textContent = `"${name}" has ${children.size} child component(s) anchored to it.`;
   msg.style.cssText = `font-size:13px;color:var(--panel-dim);margin-bottom:16px`;
 
   const row = document.createElement("label");
@@ -4429,13 +4770,13 @@ function removeSelected() {
   const cbText = document.createElement("div");
   const childArr = [...children];
   cbText.innerHTML = `<div style="font-weight:800;">Delete child objects too</div>
-                      <div style="font-size:12px;opacity:.75;">This will delete ${children.size} dependent object(s).</div>`;
+                      <div style="font-size:12px;opacity:.75;">This will delete ${children.size} dependent component(s).</div>`;
 
   row.appendChild(cb);
   row.appendChild(cbText);
 
   const list = document.createElement("div");
-  list.style.cssText = `margin-top:10px;font-size:12px;opacity:0.7;max-height:140px;overflow:auto;border:${th.listBord};border-radius:10px;padding:10px 12px;background:${th.listBg};font-family:ui-monospace,monospace`;
+  list.style.cssText = `margin-top:10px;font-size:12px;opacity:0.7;max-height:140px;overflow:auto;border:${th.listBord};border-radius:10px;padding:10px 12px;background:${th.listBg};font-family:var(--mono)`;
   list.textContent = childArr.join(", ");
 
   const actions = document.createElement("div");
@@ -4979,7 +5320,7 @@ function nudgeSelectedAnchor(axis, sign) {
     return;
   }
   const parentObj = objectsByName.get(meta.attach.parent_name);
-  if (!parentObj) { showToast("Move: parent object not found"); return; }
+  if (!parentObj) { showToast("Move: parent component not found"); return; }
 
   // Parent anchors — prefer the attach's solid, else flat, else first solid.
   const ud = parentObj.userData || {};
@@ -5333,7 +5674,7 @@ function openInsertMenu() {
 
   const header = document.createElement("div");
   header.className = "sb-insert-title";
-  header.textContent = "Insert Component";
+  header.textContent = SB_DEV ? "New component" : "Insert Component";
   box.appendChild(header);
 
   // Search input with icon
@@ -5469,7 +5810,7 @@ function openInsertMenu() {
   (async () => {
     let items = [];
     try {
-      const res = await fetch(SB_API + "/categories", { cache: "no-store" });
+      const res = await fetch(SB_API + "/categories" + SB_DEV_Q, { cache: "no-store" });
       const js = await res.json();
       if (js && js.ok && Array.isArray(js.categories) && js.categories.length) {
         _serverCategories = js.categories;
@@ -5478,12 +5819,12 @@ function openInsertMenu() {
     } catch (e) {}
     if (!items.length) {
       try {
-        const res = await fetch(SB_API + "/catalog", { cache: "no-store" });
+        const res = await fetch(SB_API + "/catalog" + SB_DEV_Q, { cache: "no-store" });
         const js = await res.json();
         if (js && js.ok && Array.isArray(js.items)) items = js.items;
       } catch (e) {}
     }
-    if (!items.length) items = ["fixture_plate", "sbs_adapter"];
+    if (!items.length && !SB_DEV) items = ["fixture_plate", "sbs_adapter"];
 
     items = items.slice().sort((a,b) => {
       if (a === "fixture_plate") return -1;
@@ -5563,7 +5904,7 @@ async function openCreatePanel(typeName) {
 
   const panel = document.createElement("div");
   panel.id = "createPanel";
-  panel.style.cssText = "position:fixed;inset:0;background:rgba(10,10,10,0.65);z-index:10002;display:flex;align-items:center;justify-content:center";
+  panel.style.cssText = "position:fixed;inset:0 var(--aiw-on, 0px) 0 0;background:rgba(10,10,10,0.65);z-index:10002;display:flex;align-items:center;justify-content:center";
   panel.addEventListener("click", (e) => { if (e.target === panel) panel.remove(); });
 
   const card = document.createElement("div");
@@ -6233,7 +6574,7 @@ window.handleAnchorPick = handleAnchorPick;
 function __snapChildToParentAnchor(childName, parentName, parentAnchor, childSolid, childAnchor, offsetArr=null, parentSolid=null) {
   const childObj = objectsByName.get(childName);
   const parentObj = objectsByName.get(parentName);
-  if (!childObj || !parentObj) throw new Error("snap: missing child/parent object");
+  if (!childObj || !parentObj) throw new Error("snap: missing child/parent component");
 
   // Some CADs name anchors inconsistently (e.g. "A4" vs "hole_A4" vs "hole-A4").
   // We accept the canonical name in config ("A4") but resolve to the actual key at snap-time.
@@ -6524,7 +6865,7 @@ function __openCollisionBoxPanel() {
 
   const panel = document.createElement("div");
   panel.id = "colBoxPanel";
-  panel.style.cssText = `position:fixed;right:340px;top:18px;width:360px;max-height:85vh;overflow:hidden;display:flex;flex-direction:column;background:${th.panelBg};border:${th.panelBord};border-radius:16px;box-shadow:0 18px 60px rgba(0,0,0,0.45);padding:14px;z-index:10005;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;color:${th.color};`;
+  panel.style.cssText = `position:fixed;right:calc(var(--aiw-on, 0px) + 340px);top:18px;width:360px;max-height:85vh;overflow:hidden;display:flex;flex-direction:column;background:${th.panelBg};border:${th.panelBord};border-radius:16px;box-shadow:0 18px 60px rgba(0,0,0,0.45);padding:14px;z-index:10005;font-family:var(--font);color:${th.color};`;
 
   // Title
   const title = document.createElement("div");
@@ -6533,7 +6874,7 @@ function __openCollisionBoxPanel() {
   panel.appendChild(title);
 
   const hint = document.createElement("div");
-  hint.textContent = "Select a target object, pick an anchor, set size, then Add.";
+  hint.textContent = "Select a target component, pick an anchor, set size, then Add.";
   hint.style.cssText = "font-size:11px;opacity:0.6;margin-bottom:10px;flex-shrink:0;";
   panel.appendChild(hint);
 
@@ -6541,12 +6882,12 @@ function __openCollisionBoxPanel() {
   const secTarget = document.createElement("div");
   secTarget.style.cssText = "margin-bottom:8px;flex-shrink:0;";
   const targetLabel = document.createElement("div");
-  targetLabel.textContent = "TARGET OBJECT";
+  targetLabel.textContent = "TARGET COMPONENT";
   targetLabel.style.cssText = "font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;opacity:0.5;margin-bottom:4px;";
   secTarget.appendChild(targetLabel);
 
   const targetBox = document.createElement("div");
-  targetBox.textContent = "Click target object...";
+  targetBox.textContent = "Click target component...";
   targetBox.style.cssText = "padding:8px 10px;border-radius:10px;border:2px solid rgba(37,99,235,0.6);background:rgba(37,99,235,0.08);font-size:13px;font-weight:600;color:rgba(37,99,235,0.8);";
   secTarget.appendChild(targetBox);
   panel.appendChild(secTarget);
@@ -6608,7 +6949,7 @@ function __openCollisionBoxPanel() {
 
   // Empty state
   const anchorEmpty = document.createElement("div");
-  anchorEmpty.textContent = "Select a target object to see anchors";
+  anchorEmpty.textContent = "Select a target component to see anchors";
   anchorEmpty.style.padding = "12px 10px";
   anchorEmpty.style.fontSize = "12px";
   anchorEmpty.style.opacity = "0.45";
@@ -6645,7 +6986,7 @@ function __openCollisionBoxPanel() {
   }
 
   const xRow = mkSizeRow("X", "Auto X", (inp) => {
-    if (!selectedTarget) { showToast("Select a target object first."); return; }
+    if (!selectedTarget) { showToast("Select a target component first."); return; }
     const sz = __getParentCollisionSize(selectedTarget);
     if (sz) inp.value = Math.round(sz[0]);
     else showToast("No collision data on " + selectedTarget);
@@ -6653,7 +6994,7 @@ function __openCollisionBoxPanel() {
   secSize.appendChild(xRow.row);
 
   const yRow = mkSizeRow("Y", "Auto Y", (inp) => {
-    if (!selectedTarget) { showToast("Select a target object first."); return; }
+    if (!selectedTarget) { showToast("Select a target component first."); return; }
     const sz = __getParentCollisionSize(selectedTarget);
     if (sz) inp.value = Math.round(sz[1]);
     else showToast("No collision data on " + selectedTarget);
@@ -6702,7 +7043,7 @@ function __openCollisionBoxPanel() {
       inp.value = Math.max(1, Math.round(zH));
       showToast("Auto Z: " + Math.round(zH) + " mm (from " + objName + ")");
     };
-    showToast("Click an object to measure top anchor height.");
+    showToast("Click a component to measure top anchor height.");
   });
   secSize.appendChild(zRow.row);
   panel.appendChild(secSize);
@@ -6843,7 +7184,7 @@ function __openCollisionBoxPanel() {
     anchorSearch.value = "";
     anchorListDiv.innerHTML = "";
     const emptyMsg = document.createElement("div");
-    emptyMsg.textContent = "Select a target object to see anchors";
+    emptyMsg.textContent = "Select a target component to see anchors";
     emptyMsg.style.padding = "12px 10px";
     emptyMsg.style.fontSize = "12px";
     emptyMsg.style.opacity = "0.45";
@@ -6962,7 +7303,7 @@ function __sbTextModal({ title = "", label = "", value = "", placeholder = "", o
     // backdrop covers the whole viewport (including the navbar) — see
     // vendor/nav.css. Without it the navbar peeks through on the left.
     overlay.className = "modal-overlay";
-    overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:50000;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:20px;";
+    overlay.style.cssText = "position:fixed;inset:0 var(--aiw-on, 0px) 0 0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:50000;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:20px;";
     overlay.innerHTML = `
       <div style="width:min(420px,100%);background:var(--surface);border-radius:18px;box-shadow:var(--shadow-lg);overflow:hidden;animation:confirmIn 0.25s cubic-bezier(0.2,0.9,0.3,1) forwards;">
         <div style="padding:16px 20px;border-bottom:1px solid var(--border2);display:flex;align-items:center;">
@@ -7238,6 +7579,10 @@ function saveConfig() {
   showToast("Downloaded " + active);
 }
 
+// For a host page (Developer mode): open the catalog, and read the
+// scene per file the way Download writes it.
+window.__sbOpenInsert = () => openInsertMenu();
+window.__sbConfigByFile = () => { __assignUntaggedToActive(); return buildConfigByFile(); };
 
 ensureBuilderBar();
 
@@ -7714,7 +8059,10 @@ ensureBuilderBar();
   async function __loadProjectBundle() {
     window.__importBusy = true;
     try { return await __loadProjectBundleInner(); }
-    finally { window.__importBusy = false; }
+    finally {
+      window.__importBusy = false;
+      try { updateObjectList(); } catch (_) {}     // every imported part listed
+    }
   }
   async function __loadProjectBundleInner() {
     // The note New Scene left for after its reload (set_project's answer).
@@ -7987,7 +8335,7 @@ ensureBuilderBar();
     box.className = "ik-prm-box";
     box.dataset.recipe = name;
     box.style.cssText = "display:flex;flex-direction:column;gap:3px;" +
-      "font-size:11px;font-family:monospace;padding:4px 0 2px;";
+      "font-size:11px;font-family:var(--mono);padding:4px 0 2px;";
     box.addEventListener("click", e => e.stopPropagation());
 
     const ov = __ikParams[name] || {};
@@ -8371,7 +8719,7 @@ ensureBuilderBar();
       }).then(x => x.json());
       const coreName = __coreName();
       if (res.ok && res.solids) {
-        if (!coreName) throw new Error("no core object in the scene");
+        if (!coreName) throw new Error("no core component in the scene");
         if (!window.__setSolidPosesWorld) throw new Error("viewer not ready (pose setter missing)");
         window.__setSolidPosesWorld(coreName, res.solids);
         if (__ikDrag.ball) __ikDrag.ball.material.color.set(0x4f9cf9);
@@ -8456,7 +8804,7 @@ ensureBuilderBar();
       }
       row.appendChild(head);
       const sub = document.createElement("span");
-      sub.style.cssText = "display:none;font-size:12px;font-family:monospace;" +
+      sub.style.cssText = "display:none;font-size:12px;font-family:var(--mono);" +
         "color:var(--fg,inherit);line-height:1.55;white-space:pre-line;" +
         "word-break:break-all;padding-top:3px;";
       row.appendChild(sub);
@@ -8562,7 +8910,8 @@ ensureBuilderBar();
   // After the socket has had a chance to replay any existing world state
   // (connect -> scene_update), import the project. The empty-world check
   // inside makes a late/duplicate call harmless.
-  setTimeout(__loadProjectBundle, 1500);
+  // ?view=1 (a notebook's view) shows only what the notebook streams.
+  if (!/[?&]view=1(&|$)/.test(location.search)) setTimeout(__loadProjectBundle, 1500);
 
   // ── Files list: rows with a radio (active target) + count + delete ──
   const filesListEl = document.getElementById("sbFilesList");
@@ -9148,12 +9497,12 @@ ensureBuilderBar();
       // --- Animate (keep anchors & badges sticky) ---
       // Render telemetry — what the OPERATOR'S browser actually
       // measures (the server can't see a remote GPU). Sampled around
-      // real renders only, posted every 5s while the tab is visible,
+      // real renders only, posted every 30s while the tab is visible,
       // fire-and-forget. Rows land in /tmp/sb_perf.jsonl on the Pi.
       const _perf = { renders: 0, ms: 0, worst: 0, lastSend: performance.now() };
       function _perfSend() {
         const now = performance.now();
-        if (now - _perf.lastSend < 5000 || !_perf.renders) return;
+        if (now - _perf.lastSend < 30000 || !_perf.renders) return;
         if (document.visibilityState !== "visible") { _perf.lastSend = now; return; }
         const body = {
           renders: _perf.renders,
@@ -9179,7 +9528,10 @@ ensureBuilderBar();
         if (activeAnchors) { updateAnchorsNow(); markDirty(); }
 
         const now = performance.now();
-        if (_needsRender || now - _lastRenderMs > IDLE_RENDER_INTERVAL) {
+        // nothing to draw into while the view is hidden (another tab of
+        // Developer mode, a hidden page): a size change brings it back
+        const shown = !document.hidden && viewerEl.clientWidth > 0;
+        if (shown && (_needsRender || (now < _activeUntil && now - _lastRenderMs > IDLE_RENDER_INTERVAL))) {
           const t0 = performance.now();
           renderer.render(scene, camera);
           vcGroup.quaternion.copy(camera.quaternion).invert();
@@ -9198,9 +9550,18 @@ ensureBuilderBar();
       // The viewer's box changes without a window resize too — the
       // replay player docks under the canvas and takes its height.
       const fitViewer = () => {
+        if (!viewerEl.clientWidth || !viewerEl.clientHeight) return;     // hidden: fit when shown
+        // A camera made NaN while the view had no size never comes back on
+        // its own (snapCamera keeps its NaN distance): home view.
+        const finite = (v) => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+        if (!finite(camera.position) || !finite(controls.target)) {
+          camera.position.copy(HOME_POS); controls.target.copy(HOME_TARGET); camera.up.copy(HOME_UP);
+          controls.update();
+        }
         camera.aspect = viewerEl.clientWidth / viewerEl.clientHeight;
         camera.updateProjectionMatrix();
         renderer.setSize(viewerEl.clientWidth, viewerEl.clientHeight);
+        markDirty();
       };
       window.addEventListener("resize", fitViewer);
       if (window.ResizeObserver) new ResizeObserver(fitViewer).observe(viewerEl);
@@ -9225,7 +9586,7 @@ async function patternFromPlate() {
 
   if (!plateName) { window.showToast("Select a plate first."); return; }
   if (!(plateType && plateType.startsWith("plate_"))) {
-    window.showToast("Select a plate_... object to pattern.");
+    window.showToast("Select a plate_... component to pattern.");
   try { window.hideBanner(); } catch(e) {}
     return;
   }
@@ -9264,7 +9625,7 @@ async function patternFromPlate() {
   }
 
   if (!templateName) {
-    window.showToast(`No object mounted at ${TEMPLATE_ANCHOR}. Place one there first, then Pattern.`);
+    window.showToast(`No component mounted at ${TEMPLATE_ANCHOR}. Place one there first, then Pattern.`);
     return;
   }
 
@@ -9467,7 +9828,7 @@ function openPatternSourceAnchorMenu(sourceName, anchorsBySolid) {
     const names = Object.keys(anchors || {});
     if (!names.length) {
       const none = document.createElement("div");
-      none.textContent = "No anchors on this object.";
+      none.textContent = "No anchors on this component.";
       none.style.opacity = "0.75";
       btnWrap.appendChild(none);
       return;
@@ -9585,7 +9946,7 @@ async function runPatternFill() {
       srcType = so?.userData?.typeName || so?.userData?.type || "";
     } catch(e) {}
   }
-  if (!srcType) { window.showToast("Source object type unknown."); return; }
+  if (!srcType) { window.showToast("Source component type unknown."); return; }
 
   // Use same checkbox options as the source object (only bools are stored now)
   const srcOptions = {};
@@ -9608,7 +9969,7 @@ async function runPatternFill() {
   } catch(e) {}
 
   if (!blueprint) {
-    window.showToast("Failed to instantiate pattern object.");
+    window.showToast("Failed to instantiate pattern component.");
     window.builderState.mode = "IDLE";
     window.builderState.pattern = null;
     return;
@@ -9625,7 +9986,7 @@ async function runPatternFill() {
   const childAnchors = anchorsBySolid[childSolid] || {};
   const srcArr = childAnchors[p.sourceAnchor];
   if (!srcArr) {
-    window.showToast("Selected source anchor not found on instantiated object.");
+    window.showToast("Selected source anchor not found on instantiated component.");
     window.builderState.mode = "IDLE";
     window.builderState.pattern = null;
     return;
@@ -9732,7 +10093,7 @@ function __rpChildAnchorLocalPose(childObj, childAnchorName) {
 function rectPatternHandleSecondAnchor(ownerName, anchorName) {
   const rp = window.builderState?.rectPattern;
   const ui = window.builderState?.rectPatternUi;
-  if (!rp || !ui || !rp.seedName) { showToast("Pick the first object first."); return; }
+  if (!rp || !ui || !rp.seedName) { showToast("Pick the first component first."); return; }
   if (!ownerName || !anchorName) { showToast("Select a valid anchor."); return; }
 
   const w = __rpAnchorWorldPose(ownerName, anchorName);
@@ -9806,7 +10167,7 @@ function startRectPattern() {
   hint.style.fontSize = "12px";
   hint.style.opacity = "0.75";
   hint.style.marginBottom = "10px";
-  hint.textContent = "Pick a first object, then pick a second object + anchor. Enter counts and Fill.";
+  hint.textContent = "Pick a first component, then pick a second component + anchor. Enter counts and Fill.";
   panel.appendChild(hint);
 
   function mkRow(labelText) {
@@ -9865,8 +10226,8 @@ function startRectPattern() {
   }
 
   // First object picker
-  const r1 = mkRow("First object");
-  const seed = mkSelectBox("Select first object…");
+  const r1 = mkRow("First component");
+  const seed = mkSelectBox("Select first component…");
   r1.row.appendChild(seed.wrap);
   panel.appendChild(r1.row);
 
@@ -9875,13 +10236,13 @@ function startRectPattern() {
     // Blue highlight for selection state
     seed.box.style.borderColor = "rgba(60,130,255,0.7)";
     seed.box.style.background = "rgba(60,130,255,0.08)";
-    seed.box.textContent = "Click an object in 3D...";
-    try { window.showBanner?.("Click a valid object (the one you want to pattern)."); } catch(e) {}
+    seed.box.textContent = "Click a component in 3D...";
+    try { window.showBanner?.("Click a valid component (the one you want to pattern)."); } catch(e) {}
   });
   seed.clearBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     seed.box.dataset.state = "empty";
-    seed.box.textContent = "Select first object…";
+    seed.box.textContent = "Select first component…";
     seed.box.style.borderColor = "";
     seed.box.style.border = th.listBord;
     seed.box.style.background = th.listBg;
@@ -9890,7 +10251,7 @@ function startRectPattern() {
     window.builderState.rectPattern = null;
     // reset point
     point.box.dataset.state = "empty";
-    point.box.textContent = "Select second object…";
+    point.box.textContent = "Select second component…";
     point.box.style.borderColor = "rgba(0,0,0,0.18)";
     point.box.style.background = "rgba(0,0,0,0.02)";
     point.clearBtn.style.display = "none";
@@ -9898,8 +10259,8 @@ function startRectPattern() {
   });
 
   // Second object picker
-  const r2 = mkRow("Second object");
-  const point = mkSelectBox("Select second object…");
+  const r2 = mkRow("Second component");
+  const point = mkSelectBox("Select second component…");
   r2.row.appendChild(point.wrap);
   panel.appendChild(r2.row);
 
@@ -9954,7 +10315,7 @@ function startRectPattern() {
 
   // Empty state
   const anchorEmpty = document.createElement("div");
-  anchorEmpty.textContent = "Select a second object to see anchors";
+  anchorEmpty.textContent = "Select a second component to see anchors";
   anchorEmpty.style.padding = "12px 10px";
   anchorEmpty.style.fontSize = "12px";
   anchorEmpty.style.opacity = "0.45";
@@ -10033,7 +10394,7 @@ function startRectPattern() {
     anchorSearchInput.value = "";
     anchorListDiv.innerHTML = "";
     const emptyMsg = document.createElement("div");
-    emptyMsg.textContent = "Select a second object to see anchors";
+    emptyMsg.textContent = "Select a second component to see anchors";
     emptyMsg.style.padding = "12px 10px";
     emptyMsg.style.fontSize = "12px";
     emptyMsg.style.opacity = "0.45";
@@ -10050,20 +10411,20 @@ function startRectPattern() {
 
   point.box.addEventListener("click", () => {
     const rp = window.builderState.rectPattern;
-    if (!rp || !rp.seedName) { showToast("Pick the first object first."); return; }
+    if (!rp || !rp.seedName) { showToast("Pick the first component first."); return; }
     window.builderState.mode = "RECTPATTERN_PICK_SECOND_OBJECT";
     // Blue highlight for selection state
     point.box.style.borderColor = "rgba(60,130,255,0.7)";
     point.box.style.background = "rgba(60,130,255,0.08)";
-    point.box.textContent = "Click a second object in 3D...";
-    try { window.showBanner?.("Click the second object, then pick an anchor."); } catch(e) {}
+    point.box.textContent = "Click a second component in 3D...";
+    try { window.showBanner?.("Click the second component, then pick an anchor."); } catch(e) {}
   });
   point.clearBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     const rp = window.builderState.rectPattern;
     if (rp) { rp.bAnchor = null; rp.delta = null; rp.secondOwnerName = null; }
     point.box.dataset.state = "empty";
-    point.box.textContent = "Select second object…";
+    point.box.textContent = "Select second component…";
     point.box.style.borderColor = "rgba(0,0,0,0.18)";
     point.box.style.background = "rgba(0,0,0,0.02)";
     point.clearBtn.style.display = "none";
@@ -10150,7 +10511,7 @@ function startRectPattern() {
 
   btnFill.addEventListener("click", async () => {
     const rp = window.builderState.rectPattern;
-    if (!rp || !rp.seedName || !rp.aAnchor?.pos) { showToast("Pick the first object."); return; }
+    if (!rp || !rp.seedName || !rp.aAnchor?.pos) { showToast("Pick the first component."); return; }
     if (!rp.bAnchor?.pos || !rp.delta) { showToast("Pick the second anchor."); return; }
 
     // --- Grid fill mode (A1..Z500 style) ---
@@ -10274,7 +10635,7 @@ function startRectPattern() {
 
     // Anchor-based grid fill only (no distance-based XYZ counts)
     if (!seedObj) {
-      showToast("Seed object missing.");
+      showToast("Seed component missing.");
       return;
     }
     if (!rp.bAnchor || !rp.bAnchor.ownerName || !rp.bAnchor.anchorName) {
@@ -10282,7 +10643,7 @@ function startRectPattern() {
       return;
     }
     if (!canGridFill) {
-      showToast("Grid fill requires A1-style anchors on the chosen target object.");
+      showToast("Grid fill requires A1-style anchors on the chosen target component.");
       return;
     }
 
@@ -10309,7 +10670,7 @@ function startRectPattern() {
     if (canGridFill) {
       const parentName = targetParentName;
       const parentObj = objectsByName.get(parentName);
-      if (!parentObj) { showToast("Grid fill failed: parent object missing."); return; }
+      if (!parentObj) { showToast("Grid fill failed: parent component missing."); return; }
 
       // Treat the entire fill as one atomic Undo/Redo action.
       const __patternNames = [];
@@ -10388,7 +10749,7 @@ function startRectPattern() {
       }
 
       if (!targets.length) {
-        showToast("No anchors found in that range on the target object.");
+        showToast("No anchors found in that range on the target component.");
         return;
       }
 
@@ -10448,7 +10809,7 @@ function startRectPattern() {
 
           const name = await spawnComponentSilent(type, null, options);
           const spawnedObj = await __waitForObject(name);
-          if (!spawnedObj) throw new Error(`snap: spawned object not ready (${name})`);
+          if (!spawnedObj) throw new Error(`snap: spawned component not ready (${name})`);
           // Truly anchor using the same UI snap pipeline that manual anchoring uses.
           // This avoids any mismatch between our anchor-resolution code and the live
           // anchor pick/snap path.
@@ -10594,7 +10955,7 @@ function startRectPattern() {
 
     // Safety: ensure seed object was not accidentally removed during fill
     if (rp.seedName && !objectsByName.has(rp.seedName)) {
-      console.warn("Pattern fill: seed object was lost, restoring...");
+      console.warn("Pattern fill: seed component was lost, restoring...");
       const seedSpec = window.builderState.specs?.[rp.seedName];
       if (seedSpec) {
         try { upsertObject(rp.seedName, seedSpec); } catch(e) { console.error(e); }

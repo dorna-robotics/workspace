@@ -1,0 +1,1087 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Calibration</title>
+<script>(function(){ document.documentElement.setAttribute("data-theme", localStorage.getItem("orch_theme")||"light"); })();</script>
+<link rel="stylesheet" href="/vendor/base.css"/>
+<link rel="stylesheet" href="/orchestrator/style.css"/>
+<style>
+/* Calibration — Developer mode › Calibration (from the mockup in
+   docs/internal/calibration_mockups/). The plan is plan.py over the
+   project; the steps run on gui/calibration/run.py — on the real robot or
+   the simulated one, as the robot switch says. */
+body { min-height: 100vh; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); }
+.main { min-height: 100vh; }
+.page { max-width: 1440px; margin: 0 auto; padding: var(--space-6); }
+.page h1 { font-size: var(--text-xl); font-weight: 700; margin: 0; }
+.page-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap; }
+.page-head .sub { color: var(--muted); font-size: var(--text-sm); }
+.panel { position: relative; background: var(--surface); border-radius: var(--radius-lg);
+         box-shadow: var(--shadow-sm); padding: var(--space-5); }
+.panel + .panel { margin-top: var(--space-5); }
+.panel h2 { font-size: var(--text-lg); font-weight: 600; margin: 0 0 var(--space-3); }
+.view[hidden] { display: none !important; }
+.row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.tool-row { margin-top: var(--space-4); }
+.chip { display: inline-flex; align-items: center; gap: var(--space-2); padding: 3px 10px;
+        border-radius: var(--radius-xs); background: var(--surface2); font-size: var(--text-sm);
+        color: var(--text); white-space: nowrap; }
+.chip .k { color: var(--muted); }
+.chip.big { font-size: var(--text-md); padding: 6px 12px; border-radius: var(--radius-sm); }
+.mono { font-family: var(--mono); }
+.grow { flex: 1; min-width: 0; }
+.sc-body.one { grid-template-columns: minmax(0, 1fr); }
+
+/* ── open ── */
+.open-card { max-width: 720px; margin: 8vh auto 0; }
+.open-card label { display: block; font-size: var(--text-sm); color: var(--muted); margin-bottom: var(--space-2); }
+.open-row { display: flex; gap: var(--space-3); }
+.recent { margin-top: var(--space-5); }
+.recent-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4);
+              border-radius: var(--radius-md); cursor: pointer; transition: background var(--motion-fast) var(--ease); }
+.recent-row:hover { background: var(--surface2); }
+.recent-row .p { flex: 1; min-width: 0; }
+.open-err { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--red); }
+
+/* ── setup ── */
+.setup-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.bench svg { width: 100%; height: auto; display: block; }
+.st-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.st-table th { text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted);
+               text-transform: uppercase; letter-spacing: 0.08em; padding: 0 var(--space-3) var(--space-2); }
+.st-table td { padding: var(--space-3); border-top: 1px solid var(--border2); vertical-align: middle; }
+.st-table tr.sel td { background: var(--accent-dim); }
+.st-table.loading tbody tr { opacity: 0.5; cursor: progress; }
+.st-table tr { cursor: pointer; }
+.st-table tr:hover td { background: var(--surface2); }
+.st-table tr.sel:hover td { background: var(--accent-dim); }
+.st-name { font-weight: 600; }
+.st-where { color: var(--muted); }
+.mark { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+        border-radius: 50%; font-size: var(--text-xs); font-weight: 700; flex-shrink: 0; }
+.mark.ok   { background: var(--green); color: var(--surface); }
+.mark.warn { background: var(--amber); color: var(--surface); }
+.mark.bad  { background: var(--red);   color: var(--surface); }
+.mark.off  { border: 2px solid var(--muted2); }
+.filters { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); }
+.seg { display: inline-flex; background: var(--surface2); border-radius: var(--radius-sm); padding: 2px; }
+.seg button { border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-sm);
+              padding: 5px 12px; border-radius: var(--radius-xs); cursor: pointer; }
+.seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); font-weight: 600; }
+.start-bar { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.start-bar .what { flex: 1; min-width: 220px; }
+.cal-warn { color: var(--amber); font-size: var(--text-sm); margin-top: var(--space-3); }
+.rail-warn { display: flex; align-items: center; gap: var(--space-4); border-left: 4px solid var(--amber); font-size: var(--text-sm); }
+.rail-warn[hidden] { display: none; }
+.rail-warn .btn { flex: none; }
+.seg button { min-height: 36px; }
+
+/* ── input 7 ── */
+.in7 { display: flex; align-items: center; gap: var(--space-4); }
+.in7-lamp { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--muted2); flex-shrink: 0;
+            display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: var(--text-lg);
+            color: var(--muted); transition: background var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); cursor: pointer; }
+.in7-lamp.on { background: var(--accent); border-color: var(--accent); color: var(--surface); box-shadow: 0 0 14px var(--accent); }
+.in7 .lbl { font-weight: 600; }
+.in7 .st { font-size: var(--text-sm); color: var(--muted); }
+.in7 .st b { color: var(--text); }
+.trace { width: 100%; height: 28px; display: block; margin-top: var(--space-3); }
+.trace path { fill: none; stroke: var(--accent); stroke-width: 2; }
+.trace .base { stroke: var(--border); stroke-width: 1; }
+.seen { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+
+/* ── run ── */
+.run-grid { display: grid; grid-template-columns: 270px minmax(0, 1fr) 300px; gap: var(--space-5); align-items: start; }
+.steps { display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 190px); overflow: auto; padding-right: var(--space-2); }
+.step-card.cal-step { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); font-size: var(--text-sm); cursor: default; }
+.step-card.cal-step .step-dot { width: 8px; height: 8px; margin-top: 6px; }
+.step-card.cal-step .t { flex: 1; min-width: 0; }
+.step-card.cal-step .n { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
+.step-card.cal-step.active { background: var(--surface2); }
+.steps .grp { font-size: var(--text-xs); font-weight: 600; color: var(--muted); text-transform: uppercase;
+              letter-spacing: 0.08em; margin: var(--space-4) 0 var(--space-1) var(--space-3); }
+.steps .grp:first-child { margin-top: 0; }
+
+.stepcard::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+                    background: var(--surface3); transition: background var(--motion-med) var(--ease); }
+.stepcard[data-state="running"]::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.stepcard[data-state="done"]::before    { background: var(--green); box-shadow: var(--glow-ok); }
+.stepcard[data-state="failed"]::before,
+.stepcard[data-state="halted"]::before  { background: var(--red); box-shadow: var(--glow-bad); }
+.stepcard[data-state="sim"]::before     { background: var(--sim); }
+.sc-kicker { font-size: var(--text-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.sc-title { font-size: var(--text-xl); font-weight: 700; margin: var(--space-1) 0 var(--space-3); }
+.sc-chips { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-4); }
+.sc-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); }
+.do-list { margin: 0; padding: 0; list-style: none; counter-reset: d; display: flex; flex-direction: column; gap: var(--space-3); }
+.do-list li { counter-increment: d; display: flex; gap: var(--space-3); font-size: var(--text-lg); line-height: 1.45; }
+.do-list li::before { content: counter(d); flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%;
+                      background: var(--surface2); color: var(--text); font-size: var(--text-sm); font-weight: 700;
+                      display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.do-list li.check { cursor: pointer; }
+.do-list li.check::before { content: ""; border: 2px solid var(--muted2); background: none; width: 20px; height: 20px; }
+.do-list li.check.ticked::before { content: "✓"; background: var(--green); border-color: var(--green); color: var(--surface); }
+.do-list li.check.ticked { color: var(--muted); }
+.do-list .where { font-weight: 700; }
+.note { margin-top: var(--space-4); font-size: var(--text-sm); color: var(--muted); }
+.fig { background: var(--surface2); border-radius: var(--radius-md); padding: var(--space-3); }
+.fig svg { width: 100%; height: auto; display: block; }
+.fig-cap { font-size: var(--text-sm); color: var(--muted); margin-top: var(--space-2); display: flex; justify-content: space-between; gap: var(--space-3); }
+.statusline { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border2);
+              display: flex; align-items: center; gap: var(--space-3); min-height: 32px; font-size: var(--text-md); }
+.statusline .msg { flex: 1; min-width: 0; }
+.statusline.failed .msg { color: var(--red); }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent-dim); border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite; flex-shrink: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.actions { display: flex; gap: var(--space-3); margin-top: var(--space-4); flex-wrap: wrap; }
+.actions .btn { min-height: 44px; }
+.actions .btn-lg { min-width: 150px; justify-content: center; }
+.spin.on-fill { border-color: var(--accent-dim); border-top-color: var(--surface); }
+.details { margin-top: var(--space-4); }
+.details summary { cursor: pointer; color: var(--muted); font-size: var(--text-sm); }
+.details pre { margin: var(--space-2) 0 0; font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); white-space: pre-wrap; }
+
+.side .panel { padding: var(--space-4); }
+.side .section-label { margin-bottom: var(--space-3); }
+.kill { width: 100%; min-height: 52px; justify-content: center; font-size: var(--text-lg); font-weight: 700; }
+.kill-hint { font-size: var(--text-xs); color: var(--muted); margin-top: var(--space-2); text-align: center; }
+.modeline { display: flex; align-items: center; gap: var(--space-3); justify-content: space-between; }
+.log { font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); max-height: 220px; overflow: auto;
+       display: flex; flex-direction: column-reverse; gap: 2px; }
+.banner { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md);
+          border: 1px solid var(--red); color: var(--red); margin-bottom: var(--space-4); font-weight: 600; }
+.banner[hidden] { display: none; }
+
+/* ── done ── */
+.sum-table td.n { font-variant-numeric: tabular-nums; }
+
+
+@media (max-width: 1180px) {
+  .run-grid { grid-template-columns: minmax(0, 1fr); }
+  .steps { max-height: 260px; }
+  .setup-grid, .sc-body { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+
+<main class="main">
+<div class="page">
+
+  <!-- ═══ 1 · open ═══ -->
+  <section class="view" id="vOpen">
+    <div class="panel open-card">
+      <h2>Calibration</h2>
+      <p class="muted" id="openMsg"><span class="spin" style="display:inline-block;vertical-align:-2px;margin-right:8px"></span>Building this project's calibration plan from its scene and recipes…</p>
+      <div class="open-err" id="openErr" hidden></div>
+      <div class="actions"><button class="btn" id="btnRetry" hidden>Try again</button></div>
+    </div>
+  </section>
+
+  <!-- ═══ 2 · setup ═══ -->
+  <section class="view" id="vSetup" hidden>
+    <div class="page-head">
+      <h1 id="projTitle"></h1>
+      <span class="sub mono" id="projPath"></span>
+      <span class="chip" id="planSource"></span>
+      <div class="spacer"></div>
+      <span class="row" id="simNote" hidden></span>
+      <label class="switch" id="robotSimSw" title="The robot's simulation mode, in the scene (the same switch as the robot's on Workflow). Simulated: the calibration and Home rail run on the simulated robot and nothing is saved. Real robot: they drive the real robot and each measured point is saved."><input type="checkbox" id="robotSim" aria-label="Simulated robot"/><span id="robotSimTxt">Simulated</span></label>
+      <button class="btn btn-ghost btn-sm" id="btnChange" title="Build the plan again from the project files">Rebuild plan</button>
+    </div>
+    <div class="setup-grid">
+      <div>
+        <div class="panel bench">
+          <div class="row"><h2>Your bench</h2><div class="spacer"></div>
+            <span class="row muted"><span class="mark ok">✓</span>calibrated <span class="mark warn">!</span>partly <span class="mark bad">!</span>not yet</span></div>
+          <div id="benchMap"></div>
+          <div class="fig-cap"><span>Seen from above, robot hidden. Boxes mark the stations you picked.</span><span class="mono" id="sceneFiles"></span></div>
+        </div>
+        <div class="panel">
+          <div class="section-label">Probe check: input 7</div>
+          <div class="in7">
+            <div class="in7-lamp" id="chkLamp">7</div>
+            <div class="grow">
+              <div class="lbl" id="chkText">Reading the robot…</div>
+              <div class="st">Mount a probe and tap its tip: the lamp lights while it touches. This is the robot's real input 7, live.</div>
+              <svg class="trace" id="chkTrace" viewBox="0 0 300 28" preserveAspectRatio="none"><line class="base" x1="0" y1="24" x2="300" y2="24"/><path d=""/></svg>
+            </div>
+            <div class="seen" id="seen7"><span class="mark off"></span>Not seen yet</div>
+          </div>
+          <div class="row tool-row">
+            <span class="muted">Tool changer</span><div class="spacer"></div>
+            <button class="btn" id="btnToolRelease" title="Unlock the tool changer: whatever is on it comes free — hold it">Release tool</button>
+            <button class="btn" id="btnToolAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button>
+          </div>
+          <div class="row" id="toolNote" hidden></div>
+        </div>
+        <div class="panel">
+          <div class="row"><div class="section-label">Rail</div><div class="spacer"></div>
+            <button class="btn btn-ghost btn-sm" id="railRefresh" title="Read the robot again">Refresh</button>
+            <button class="btn btn-sm" id="railHome" title="Home the rail now — it crawls into its end stop and backs off">Home rail</button></div>
+          <div class="row" id="railState"></div>
+          <div class="row" id="railNote" hidden></div>
+          <div class="row muted" id="railOffset"></div>
+        </div>
+      </div>
+      <div>
+        <div class="panel rail-warn" id="railWarn" hidden>
+          <div><b>The rail offset isn't set.</b> Every station is measured along the rail from its home, so set the
+            offset first: measure it with the rail calibration (the <span class="mono">rail_calibration</span> example, docs/rail-calibration.md),
+            then enter it as <span class="mono">rail_cfg.offset</span> in the robot's Settings.</div>
+          <button class="btn btn-primary" id="railSet" hidden></button>
+        </div>
+        <div class="panel">
+          <div class="row"><h2>Stations</h2><div class="spacer"></div>
+            <div class="seg" id="filterSeg"><button data-f="need" class="on">Needs calibration</button><button data-f="all">All</button><button data-f="none">None</button></div></div>
+          <table class="st-table" id="stTable"><thead><tr><th></th><th>Station</th><th>Where</th><th>Points</th><th>Probe</th></tr></thead><tbody></tbody></table>
+          <div class="fig-cap"><span>Click a row to add or drop it.</span><span class="mono" id="calFile"></span></div>
+        </div>
+        <div class="panel">
+          <div class="cal-warn" id="recipeErrs" hidden></div>
+          <div class="start-bar">
+            <div class="what"><div class="st-name" id="startWhat"></div><div class="muted" id="startSub"></div></div>
+            <button class="btn btn-primary btn-lg" id="btnStart">Start calibration</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ 3 · run ═══ -->
+  <section class="view" id="vRun" hidden>
+    <div class="page-head">
+      <h1 id="runTitle"></h1>
+      <span class="sub" id="runProgress"></span>
+      <div class="spacer"></div>
+      <span class="pill off" id="modePill"><span class="dot"></span><span>Real robot</span></span>
+      <span class="chip big"><span class="k">On the robot</span> <b id="toolNow">no tool</b></span>
+    </div>
+    <div class="run-grid">
+      <div class="panel"><div class="steps" id="stepList"></div></div>
+
+      <div>
+        <div class="banner" id="haltBanner" hidden>
+          <span class="mark bad">!</span><span class="msg">Stopped. The robot is halted and the program has ended.</span>
+          <div class="spacer"></div>
+          <button class="btn btn-sm" id="btnResume">Restart from this step</button>
+        </div>
+        <div class="panel stepcard" id="stepCard"></div>
+      </div>
+
+      <div class="side">
+        <div class="panel">
+          <button class="btn btn-danger kill" id="btnKill">Kill</button>
+          <div class="kill-hint">Hold 2 s: stops the program and halts the robot.</div>
+        </div>
+        <div class="panel">
+          <div class="section-label" id="in7Label">Probe input</div>
+          <div class="in7">
+            <div class="in7-lamp" data-in7 id="in7Lamp">7</div>
+            <div><div class="lbl" data-in7-text>No probe</div><div class="st" id="in7Count">0 touches this point</div></div>
+          </div>
+          <svg class="trace" data-in7-trace viewBox="0 0 300 28" preserveAspectRatio="none"><line class="base" x1="0" y1="24" x2="300" y2="24"/><path d=""/></svg>
+        </div>
+        <div class="panel">
+          <div class="section-label">Log</div>
+          <div class="log" id="log"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ 4 · done ═══ -->
+  <section class="view" id="vDone" hidden>
+    <div class="page-head"><h1>Calibration finished</h1><span class="sub" id="doneSub"></span></div>
+    <div class="panel">
+      <table class="st-table sum-table" id="sumTable"><thead><tr><th></th><th>Station</th><th>Measured</th><th>Skipped</th><th>Largest correction</th></tr></thead><tbody></tbody></table>
+      <div class="actions"><button class="btn" id="btnRunSkipped">Run the skipped points</button><button class="btn btn-primary" id="btnBack">Back to the bench</button></div>
+    </div>
+  </section>
+
+</div>
+</main>
+
+
+<script src="/vendor/theme.js"></script>
+<script src="/vendor/confirm.js"></script>
+<script>
+"use strict";
+let P = null, ST = {};
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const plateNo = p => p ? p.replace("fixture_plate_", "") : "?";
+const PROBE = { probe_vertical_50: "50 mm vertical probe", probe_vertical_150: "150 mm vertical probe", probe_vertical_offset_50: "offset probe", probe_horizontal: "horizontal probe" };
+
+/* theme */
+
+/* ── views ── */
+let chkLoop = false;
+function show(id) {
+  $$(".view").forEach(v => v.hidden = v.id !== id); window.scrollTo(0, 0);
+  if (id === "vSetup" && !chkLoop) { chkLoop = true; probeCheck().finally(() => { chkLoop = false; }); }   // the probe check, live while setup shows
+}
+const PROJECT = new URLSearchParams(location.search).get("project") || "";
+async function loadPlan(refresh) {
+  show("vOpen");
+  $("#openErr").hidden = true; $("#btnRetry").hidden = true; $("#openMsg").hidden = false;
+  try {
+    const r = await fetch(`/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/plan${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || r.statusText);
+    openProject(j);
+  } catch (e) {
+    $("#openMsg").hidden = true;
+    $("#openErr").textContent = `The calibration plan did not build: ${e.message}`;
+    $("#openErr").hidden = false; $("#btnRetry").hidden = false;
+  }
+}
+// The tool changer by hand: Release (unlock — the tool comes free) and Attach
+// (lock), on the real robot (rail.py attach / release), for mounting a probe.
+async function toolIO(op) {
+  if (op === "release" && !await confirmDialog({ title: "Release the tool?", icon: "warning", confirm: "Release tool",
+      message: "The tool changer unlocks and whatever is on it comes free. Hold the tool before you release it." })) return;
+  const a = $("#btnToolAttach"), r = $("#btnToolRelease"), b = op === "attach" ? a : r, label = b.textContent;
+  a.disabled = r.disabled = true; b.textContent = op === "attach" ? "Attaching…" : "Releasing…";
+  let note;
+  try {
+    const res = await fetch(`/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/tool`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op }) });
+    const j = await res.json().catch(() => ({}));
+    note = res.ok && j.ok ? { text: op === "attach" ? "Tool changer locked." : "Tool changer unlocked: the tool is free." }
+                          : { warn: true, text: j.error || res.statusText };
+  } catch (e) { note = { warn: true, text: e.message }; }
+  a.disabled = r.disabled = false; b.textContent = label;
+  $("#toolNote").hidden = false; $("#toolNote").innerHTML = noteHTML(note);
+}
+$("#btnToolAttach").onclick = () => toolIO("attach");
+$("#btnToolRelease").onclick = () => toolIO("release");
+
+// After a real run: what core/calibrate.json now holds, read in the background —
+// the counts and marks update where the operator is, no loading screen, picks kept.
+async function refreshStored() {
+  try {
+    const j = await fetch(`/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/plan?refresh=1`, { cache: "no-store" }).then(r => r.json());
+    if (!j.ok) return;
+    for (const [h, s] of Object.entries(j.stations || {})) if (ST[h]) ST[h].stored = s.stored;
+    if (!$("#vSetup").hidden) renderSetup();
+  } catch (_) {}
+}
+$("#btnRetry").onclick = () => loadPlan(true);
+$("#btnChange").onclick = () => loadPlan(true);
+
+function status(h) { const s = ST[h], n = s.points.length; return s.stored >= n ? "ok" : s.stored > 0 ? "warn" : "bad"; }
+function where(s) {
+  const pts = s.points.filter(p => p.hole);
+  if (!pts.length) return `Plate ${plateNo(s.plate)}`;
+  const byPlate = {};
+  pts.forEach(p => (byPlate[plateNo(p.plate)] ||= []).push(p.hole));
+  return Object.entries(byPlate).map(([k, v]) => `Plate ${k} · ${v.join(" ")}`).join("; ");
+}
+
+let selected = new Set();
+let picked = false;                    // the stations were chosen once: a re-open keeps them
+// The table can be picked from once the bench is in — its pictures (or none
+// to wait for) and the robot's answer — so a pick made earlier is never reset.
+let shotsDone = false;
+const setupReady = () => shotsDone && !!railInfo && !railInfo.busy;
+function openProject(p) {
+  P = p; ST = p.stations;
+  renderShots();
+  // a rail with no offset in the scene: every station on it would be off
+  $("#railWarn").hidden = !p.rail || (p.rail_offset !== null && p.rail_offset !== undefined && p.rail_offset !== "");
+  $("#railSet").textContent = `Open ${p.robot}'s Settings`;
+  $("#railSet").hidden = !window.parent.__dvOpenSettings;
+  $("#railSet").onclick = () => window.parent.__dvOpenSettings(p.robot);
+  railHomed = !p.rail_axis;            // until the robot answers (readRail)
+  readRail();
+  $("#projTitle").textContent = p.project;
+  $("#runTitle").textContent = `Calibrating ${p.project}`;
+  $("#projPath").textContent = p.main;
+  $("#planSource").innerHTML = p.source === "derived" ? `<span class="k">Plan</span> from the scene and recipes` : `<span class="k">Plan</span> ${esc(p.source)}`;
+  $("#sceneFiles").textContent = p.scene.map(f => f.split("/").pop()).join(" + ");
+  $("#calFile").textContent = p.calibration_file ? p.calibration_file.split("/").slice(-2).join("/") : "core/calibrate.json";
+  const errs = Object.entries(p.recipe_errors || {});
+  $("#recipeErrs").hidden = !errs.length;
+  $("#recipeErrs").textContent = errs.length ? `Left out — these recipes did not build: ${errs.map(([k, v]) => `${k} (${v})`).join("; ")}` : "";
+  if (!p.order.length) {
+    $("#recipeErrs").hidden = false;
+    $("#recipeErrs").textContent = "No station in this project has calibration points (clb_0, clb_1 … anchors).";
+  }
+  if (picked) {                        // opened again: the operator's picks stay
+    selected = new Set([...selected].filter(h => h in ST));
+    renderSetup();
+  } else setFilter("need");
+  picked = true;
+  show("vSetup");
+}
+
+/* ── bench map (top view, y up) ── */
+// Real top-down renders of the project's scene (robot hidden), 2 px/mm over P.shot's world box
+function plates() {
+  // The fixture plates and their hole grid, true to the scene (no render needed).
+  let g = "";
+  for (const [, p] of Object.entries(P.plates)) {
+    const [x, y, sx, sy] = p.box;
+    g += `<rect x="${x}" y="${-(y + sy)}" width="${sx}" height="${sy}" rx="4" fill="var(--surface)" stroke="var(--border)" stroke-width="2"/>`;
+    for (const [hx, hy] of Object.values(p.holes)) g += `<circle cx="${hx}" cy="${-hy}" r="3.2" fill="var(--surface3)"/>`;
+  }
+  for (const s of Object.values(ST)) for (const [fx, fy, sx, sy] of s.footprint)
+    g += `<rect x="${fx}" y="${-(fy + sy)}" width="${sx}" height="${sy}" rx="4" fill="var(--muted2)" fill-opacity="0.25"/>`;
+  return g;
+}
+// In Developer mode the scene builder renders them (dev.js __dvTopShot);
+// until they are in — or on their own — the plates are drawn from the plan.
+let shotGen = 0;
+async function renderShots() {
+  const top = window.parent !== window && window.parent.__dvTopShot;
+  const pl = Object.values(P.plates);
+  if (!top || !pl.length || P.images) { if (!shotsDone) { shotsDone = true; renderSetup(); } return; }
+  const gen = ++shotGen;
+  const xs = pl.flatMap(p => [p.box[0], p.box[0] + p.box[2]]), ys = pl.flatMap(p => [p.box[1], p.box[1] + p.box[3]]);
+  const b = { x0: Math.min(...xs) - 60, x1: Math.max(...xs) + 60, y0: Math.min(...ys) - 60, y1: Math.max(...ys) + 60,
+              clear: [...new Set(Object.values(ST).flatMap(s => s.remove_components || []))] };   // the "clear" shot: as calibrated
+  let imgs = null;
+  try { imgs = await top(b); } catch (_) {}
+  if (gen !== shotGen) return;
+  if (!imgs || !imgs.prod) { setTimeout(() => gen === shotGen && renderShots(), 5000); return; }   // the builder reloaded: again
+  P.shot = b; P.images = imgs;
+  if (!$("#vSetup").hidden) $("#benchMap").innerHTML = benchSVG();
+  if (!shotsDone) { shotsDone = true; if (!$("#vSetup").hidden) renderSetup(); }
+  // models that load after the shot (a big scene on a busy unit): shot again
+  const watch = setInterval(() => {
+    if (gen !== shotGen) return clearInterval(watch);
+    if ((window.parent.__dvMeshCount?.() || 0) > imgs.meshes) { clearInterval(watch); P.images = null; renderShots(); }
+  }, 5000);
+}
+function shot(which) {
+  if (!P.images || !P.shot) return which === "prod" ? plates() : "";
+  const b = P.shot;
+  return `<image href="${P.images[which]}" x="${b.x0}" y="${-b.y1}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}"/>`;
+}
+function plateTag(n, x, y, k) {
+  return `<g transform="translate(${x},${y})"><rect width="${66 * k}" height="${20 * k}" rx="${5 * k}" fill="var(--surface)" fill-opacity="0.9"/>
+    <text x="${8 * k}" y="${14.5 * k}" font-size="${12 * k}" font-weight="700" fill="var(--text)">Plate ${plateNo(n)}</text></g>`;
+}
+function benchSVG(hl) {
+  const pl = Object.entries(P.plates);
+  const xs = pl.flatMap(([, p]) => [p.box[0], p.box[0] + p.box[2]]), ys = pl.flatMap(([, p]) => [p.box[1], p.box[1] + p.box[3]]);
+  const x0 = Math.min(...xs) - 20, x1 = Math.max(...xs) + 40, y0 = Math.min(...ys) - 20, y1 = Math.max(...ys) + 20;
+  let g = `<svg viewBox="${x0} ${-y1} ${x1 - x0} ${y1 - y0}">` + shot("prod");
+  const k = (x1 - x0) / 710;                                     // tags read the same on any bench size
+  for (const [n, p] of pl) g += plateTag(n, p.box[0] + 4 * k, -(p.box[1] + p.box[3]) + 4 * k, k);
+  for (const [h, s] of Object.entries(ST)) {
+    const st = status(h), on = selected.has(h), cur = hl === h;
+    const col = cur ? "var(--accent)" : st === "ok" ? "var(--muted)" : st === "warn" ? "var(--amber)" : "var(--red)";
+    if (on || cur) for (const [fx, fy, sx, sy] of s.footprint)   // see-through: the item stays visible under the box
+      g += `<rect x="${fx}" y="${-(fy + sy)}" width="${sx}" height="${sy}" rx="6" fill="${col}" fill-opacity="${cur ? 0.18 : 0.1}" stroke="${col}" stroke-width="${cur ? 6 : 4}"/>`;
+    const f = s.footprint[0]; if (!f) continue;
+    const cx = f[0] + f[2] - 4, cy = -(f[1] + f[3]) + 4;
+    g += `<g transform="translate(${cx},${cy})"><circle r="15" fill="${st === "ok" ? "var(--green)" : st === "warn" ? "var(--amber)" : "var(--red)"}" stroke="var(--surface)" stroke-width="3"/>
+          <text y="6" text-anchor="middle" font-size="18" font-weight="800" fill="var(--surface)">${st === "ok" ? "✓" : "!"}</text></g>`;
+  }
+  return g + "</svg>";
+}
+
+/* ── station table ── */
+function setFilter(f) {
+  $$("#filterSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === f));
+  selected = new Set(Object.keys(ST).filter(h => f === "all" || (f === "need" && status(h) !== "ok")));
+  renderSetup();
+}
+$$("#filterSeg button").forEach(b => b.onclick = () => setupReady() && setFilter(b.dataset.f));
+function renderSetup() {
+  renderRail();
+  $("#benchMap").innerHTML = benchSVG();
+  const tb = $("#stTable tbody"); tb.innerHTML = "";
+  for (const h of P.order) {
+    const s = ST[h], st = status(h), tr = document.createElement("tr");
+    tr.className = selected.has(h) ? "sel" : "";
+    tr.innerHTML = `<td><input type="checkbox" ${selected.has(h) ? "checked" : ""} tabindex="-1"/></td>
+      <td><div class="st-name">${esc(s.title)}</div></td><td class="st-where">${esc(where(s))}</td>
+      <td><span class="row"><span class="mark ${st}">${st === "ok" ? "✓" : "!"}</span>${s.stored}/${s.points.length}</span></td>
+      <td class="muted">${PROBE[s.probe]}</td>`;
+    tr.onclick = () => { if (!setupReady()) return; selected.has(h) ? selected.delete(h) : selected.add(h); renderSetup(); };
+    tb.appendChild(tr);
+  }
+  const n = selected.size, pts = [...selected].reduce((a, h) => a + ST[h].points.length, 0);
+  const probes = new Set([...selected].map(h => ST[h].probe));
+  $("#startWhat").textContent = n ? `${n} station${n > 1 ? "s" : ""}, ${pts} points` : "Nothing selected";
+  const ready = setupReady();
+  $("#stTable").classList.toggle("loading", !ready);
+  $$("#filterSeg button").forEach(b => b.disabled = !ready);
+  $("#startSub").textContent = !ready ? "Loading the bench and the robot… the stations can be picked in a moment."
+    : n ? `Uses the ${[...probes].map(p => PROBE[p]).join(" and the ")}. About ${Math.round(pts * 1.5 + 5)} min on the robot.` : "Pick stations in the table.";
+  $("#btnStart").disabled = !n || !ready; $("#btnStart").title = !ready ? "Loading…" : n ? "" : "Select at least one station";
+  startLabel();
+}
+// Start runs where the robot switch says: the real robot, or the simulated one.
+function startLabel() {
+  $("#btnStart").textContent = railInfo?.sim === false ? "Start on the robot" : "Start in simulation";
+}
+
+/* ── the probe's input: the real robot's, live from the runner (rail.py's
+   status in real runs: @@S probe_in); a simulated probe has none ── */
+let in7 = false, in7Touches = 0; const trace = [];
+function setIn7(v, st) {
+  const idx = st?.probe_input, sim = st?.sim !== false;
+  $("#in7Label").textContent = idx != null ? `Probe input ${idx}` : "Probe input";
+  $("#in7Lamp").textContent = idx != null ? String(idx) : "–";
+  $$("[data-in7-text]").forEach(t => t.textContent = !st?.tool ? "No probe" : sim ? "Simulated probe" : v ? "Triggered" : "Open");
+  if (v === in7) return; in7 = v;
+  if (v) in7Touches++;
+  $$("[data-in7]").forEach(l => l.classList.toggle("on", v));
+  $("#in7Count").textContent = `${in7Touches} touch${in7Touches === 1 ? "" : "es"} this point`;
+}
+/* ── the probe check (setup): the real robot's input 7, read through the
+   scene builder's worker (/scene-builder/api/robot_live: its connection to
+   the robot), while the setup view is open; "seen" once it has gone high ── */
+const PROBE_IN = 7;
+let chkOn = false, chkSeen = false; const chkTrace = [];
+async function probeCheck() {
+  while (!$("#vSetup").hidden) {
+    let v = null, why = "";
+    try {
+      const r = await fetch("/scene-builder/api/robot_live", { cache: "no-store" }).then(x => x.json());
+      if (r.ok && Array.isArray(r.inputs)) v = r.inputs[PROBE_IN] === 1;
+      else why = r.error === "no project path set" ? "the scene is still loading" : (r.error || "the robot isn't connected");
+    } catch (_) { why = "the Workspace didn't answer"; }
+    chkOn = v === true;
+    if (chkOn && !chkSeen) { chkSeen = true; $("#seen7").innerHTML = `<span class="mark ok">✓</span>Seen triggering`; }
+    $("#chkLamp").classList.toggle("on", chkOn);
+    $("#chkText").textContent = v === null ? `Not reading: ${why}` : chkOn ? "Triggered" : "Open";
+    chkTrace.push(chkOn ? 1 : 0); if (chkTrace.length > 150) chkTrace.shift();
+    $("#chkTrace path").setAttribute("d", chkTrace.map((x, i) => `${i ? "L" : "M"}${i * 2},${x ? 5 : 24}`).join(" "));
+    await sleep(v === null ? 2000 : 300);
+  }
+}
+setInterval(() => {
+  trace.push(in7 ? 1 : 0); if (trace.length > 150) trace.shift();
+  const d = trace.map((v, i) => `${i ? "L" : "M"}${(i * 2).toFixed(0)},${v ? 5 : 24}`).join(" ");
+  $$("[data-in7-trace] path").forEach(p => p.setAttribute("d", d));
+}, 100);
+
+/* ── the run: steps from the plan, in the project's order ── */
+let steps = [], cur = 0, results = {}, runSim = true, toolOn = null, busy = false, halted = false;
+let railHomed = true;                  // the robot's is_homed(rail axis): its homed output, read when the project opens
+let railInfo = null;                   // the last answer: {known, homed, why, busy, robot, sim} (gui/calibration/rail.py)
+let railNote = null;                   // {warn, text}: what the last Home rail did, under the rail's state
+let simNote = null;                    // {warn, text}: what the last flip of the robot switch did, beside it
+let simBusy = false;                   // the robot's simulation switch is being written
+const RAIL_API = () => `/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/rail`;
+const noteHTML = (n) => n.warn ? `<span class="mark warn">!</span><span>${esc(n.text)}</span>` : `<span class="muted">${esc(n.text)}</span>`;
+// The robot's simulation mode for the whole page (the scene's core
+// `simulation`, read with the rail's state: rail.py status).
+function renderSim() {
+  const info = railInfo, sw = $("#robotSim");
+  const known = !!info && typeof info.sim === "boolean";
+  if (known) sw.checked = info.sim;
+  sw.disabled = !known || simBusy || !!info?.busy;
+  $("#robotSimTxt").textContent = simBusy ? "Switching…" : !known ? "Reading the robot…" : sw.checked ? "Simulated" : "Real robot";
+  startLabel();
+  $("#simNote").hidden = !simNote;
+  if (simNote) $("#simNote").innerHTML = noteHTML(simNote);
+  $("#railNote").hidden = !railNote;
+  if (railNote) $("#railNote").innerHTML = noteHTML(railNote);
+}
+async function setRobotSim() {
+  const on = $("#robotSim").checked;
+  simBusy = true; simNote = null; railNote = null; renderSim();
+  try {
+    const r = await fetch(`/dev/api/projects/${encodeURIComponent(PROJECT)}/simulation`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ components: [railInfo.robot], on }) });
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(Object.values(j.errors || {})[0] || j.error || r.statusText);
+    window.parent.__dvSceneWritten?.(j.scene_sig);
+    if (j.relaunch) simNote = { text: "Saved. The launched project keeps its old mode until it's launched again." };
+  } catch (e) {
+    simNote = { warn: true, text: `The robot wasn't switched: ${e.message}` };
+  }
+  simBusy = false;
+  await readRail();
+}
+$("#robotSim").onchange = setRobotSim;
+function renderRail() {
+  renderSim();
+  const st = $("#railState"), info = railInfo;
+  const off = P ? P.rail_offset : null;     // the scene's rail_cfg.offset (null: not set)
+  $("#railOffset").hidden = !P || !P.rail_axis;
+  $("#railOffset").innerHTML = off === null || off === undefined || off === ""
+    ? `Offset: <b>not set</b> <span class="mono">rail_cfg.offset</span> — homing lands on the rail's own zero`
+    : `Offset: <b class="mono">${esc(off)} mm</b> <span class="mono">rail_cfg.offset</span>`;
+  $("#railHome").hidden = $("#railRefresh").hidden = P && !P.rail_axis;
+  if (P && !P.rail_axis) { st.innerHTML = `<span class="muted">This robot has no rail.</span>`; return; }
+  if (!info) { st.innerHTML = `<span class="muted">Reading the robot…</span>`; return; }
+  if (info.busy) { st.innerHTML = `<span class="muted">${info.sim === true ? "Homing the simulated rail…" : "Homing the rail… it crawls into its end stop, then backs off."}</span>`; return; }
+  if (!info.known) {
+    st.innerHTML = `<span class="mark off"></span><span>Not known — ${esc(info.why || info.error || "the robot didn't answer")}</span>`;
+    return;
+  }
+  const real = info.sim ? "The real rail: " : "";
+  st.innerHTML = info.homed
+    ? `<span class="mark ok">✓</span><span>${real}Homed (the robot's homed output is on). Calibration starts without homing.</span>`
+    : `<span class="mark warn">!</span><span>${real}Not homed (the robot's homed output is off). Home it before calibrating.</span>`;
+}
+async function readRail() {
+  railInfo = null; renderRail();
+  try {
+    const r = await fetch(RAIL_API(), { cache: "no-store" });
+    railInfo = await r.json();
+  } catch (e) { railInfo = { known: false, why: "the Workspace didn't answer" }; }
+  if (railInfo.known) railHomed = !!railInfo.homed;
+  if ($("#vSetup").hidden) renderRail(); else renderSetup();   // the table unlocks once the robot has answered
+}
+async function homeRail() {
+  const sim = railInfo?.sim === true;          // unknown → ask: the server may home the real rail
+  if (!sim && !await confirmDialog({ title: "Home the rail?", icon: "warning", confirm: "Home rail",
+      message: "The rail crawls slowly into its end stop, stalls (the robot's alarm is expected), then backs off. Make sure nothing is in the robot's way along the rail." })) return;
+  const btn = $("#railHome"); btn.disabled = true; btn.textContent = "Homing…";
+  const was = railInfo;
+  railInfo = { ...was, busy: true }; railNote = null; renderRail();
+  try {
+    const r = await fetch(RAIL_API(), { method: "POST" });
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || r.statusText);
+    if (j.sim) railNote = { text: "Homed in simulation. The real rail didn't move." };
+  } catch (e) {
+    railInfo = was; railNote = { warn: true, text: `Homing failed: ${e.message}` }; renderRail();
+    btn.disabled = false; btn.textContent = "Home rail";
+    return;
+  }
+  btn.disabled = false; btn.textContent = "Home rail";
+  await readRail();                    // what the robot says now, not what the command said
+}
+$("#railHome").onclick = homeRail;
+$("#railRefresh").onclick = readRail;
+function buildSteps() {
+  const out = [{ kind: "prepare", group: "Get ready" }, ...(railHomed ? [] : [{ kind: "home", group: "Get ready" }])];
+  let tool = null;
+  for (const h of P.order) {
+    if (!selected.has(h)) continue;
+    const s = ST[h];
+    s.points.forEach((pt, i) => {
+      if (tool !== pt.probe) { out.push({ kind: tool ? "swap" : "mount", from: tool, to: pt.probe, group: "Tool" }); tool = pt.probe; }
+      out.push({ kind: "point", h, pt, i, n: s.points.length, group: s.recipe === "ToolRack" ? "Tool racks" : "Stations" });
+    });
+    if (s.lift_after) out.push({ kind: "lift", h, auto: true, group: "Stations" });
+  }
+  if (tool) out.push({ kind: "unmount", from: tool, group: "Finish" });
+  return out;
+}
+
+function stepLabel(s) {
+  switch (s.kind) {
+    case "prepare": return "Clear the bench";
+    case "home": return "Home the rail";
+    case "mount": return `Mount the ${PROBE[s.to]}`;
+    case "swap": return `Swap to the ${PROBE[s.to]}`;
+    case "unmount": return `Take the ${PROBE[s.from]} off`;
+    case "lift": return `Lift clear of the ${ST[s.h].title.toLowerCase()}`;
+    case "point": return ST[s.h].title;
+  }
+}
+
+function renderSteps() {
+  const box = $("#stepList"); box.innerHTML = ""; let grp = null, lastH = null;
+  steps.forEach((s, i) => {
+    if (s.kind === "point" && s.h === lastH) return;          // one row per station
+    lastH = s.kind === "point" ? s.h : null;
+    if (s.group !== grp) { grp = s.group; box.insertAdjacentHTML("beforeend", `<div class="grp">${grp}</div>`); }
+    let state = "", level = "", n = "";
+    if (s.kind === "point") {
+      const idx = steps.map((t, j) => [t, j]).filter(([t]) => t.kind === "point" && t.h === s.h);
+      const doneN = idx.filter(([t, j]) => results[j]?.state === "done").length;
+      const skipN = idx.filter(([t, j]) => results[j]?.state === "skipped").length;
+      const curIn = idx.some(([, j]) => j === cur);
+      state = curIn ? "active" : idx.every(([, j]) => results[j]) ? "done" : "";
+      level = idx.some(([, j]) => results[j]?.state === "failed") ? "error" : skipN ? "warning" : state === "done" ? "success" : curIn && busy ? "" : "";
+      n = `${doneN}/${s.n}`;
+    } else {
+      state = i === cur ? "active" : results[i] ? "done" : "";
+      level = results[i]?.state === "skipped" ? "warning" : results[i] ? "success" : "";
+    }
+    if (halted && state === "active") level = "error";
+    box.insertAdjacentHTML("beforeend", `<div class="step-card cal-step ${state}" ${level ? `data-level="${level}"` : ""}>
+      <span class="step-dot"></span><span class="t">${esc(stepLabel(s))}</span><span class="n">${n}</span></div>`);
+  });
+  const total = steps.filter(s => s.kind === "point").length, done = Object.entries(results).filter(([j, r]) => steps[j].kind === "point" && r.state === "done").length;
+  $("#runProgress").textContent = `${done} of ${total} points measured`;
+  $(".step-card.active")?.scrollIntoView({ block: "nearest" });
+}
+
+/* ── figures: the plate around a point, true to the scene ── */
+function pointFig(h, i) {
+  const s = ST[h], pt = s.points[i];
+  const fx = s.footprint.flatMap(f => [f[0], f[0] + f[2]]), fy = s.footprint.flatMap(f => [f[1], f[1] + f[3]]);
+  const px = s.points.map(p => p.xyz[0]), py = s.points.map(p => p.xyz[1]);
+  let x0 = Math.min(...fx, ...px) - 45, x1 = Math.max(...fx, ...px) + 45, y0 = Math.min(...fy, ...py) - 45, y1 = Math.max(...fy, ...py) + 45;
+  const w = Math.max(x1 - x0, (y1 - y0) * 1.3), hgt = w / 1.3, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  x0 = cx - w / 2; x1 = cx + w / 2; y0 = cy - hgt / 2; y1 = cy + hgt / 2;
+  const k = w / 400;                                        // scale strokes/text to the view
+  let g = `<svg viewBox="${x0} ${-y1} ${w} ${hgt}">`;
+  g += P.images ? shot("cal") : plates();             // the bare plate, holes showing
+  g += `<clipPath id="fpClip">${s.footprint.map(([fx0, fy0, sx, sy]) => `<rect x="${fx0}" y="${-(fy0 + sy)}" width="${sx}" height="${sy}"/>`).join("")}</clipPath>
+        <g clip-path="url(#fpClip)" opacity="0.4">${P.images ? shot(P.images.clear ? "clear" : "prod") : ""}</g>`;    // the station as calibrated (take-offs off), see-through
+  for (const [n, p] of Object.entries(P.plates)) {
+    const [bx, by, sx, sy] = p.box;
+    if (bx > x1 || bx + sx < x0 || by > y1 || by + sy < y0) continue;
+    g += plateTag(n, Math.max(bx + 6, x0 + 6 * k), -Math.min(by + sy - 6, y1 - 6 * k), k);
+  }
+  for (const [fx0, fy0, sx, sy] of s.footprint)                 // see-through highlight over the real item
+    g += `<rect x="${fx0}" y="${-(fy0 + sy)}" width="${sx}" height="${sy}" rx="${3 * k}" fill="var(--accent)" fill-opacity="0.1" stroke="var(--accent)" stroke-width="${2 * k}"/>`;
+  s.points.forEach((p, j) => {
+    if (j === i) return;
+    const r = results[steps.findIndex(t => t.kind === "point" && t.h === h && t.i === j)];
+    g += `<circle cx="${p.xyz[0]}" cy="${-p.xyz[1]}" r="${6 * k}" fill="${r?.state === "done" ? "var(--muted)" : "var(--surface)"}" fill-opacity="${r?.state === "done" ? 1 : 0.6}" stroke="var(--muted)" stroke-width="${1.5 * k}"/>`;
+  });
+  // the calibration block, as it is mounted: on its small middle hole
+  // (precise), or on one big pocket (simple); the probed ones ringed
+  const j = pt.jig;
+  if (j) {
+    g += `<polygon points="${j.outline.map(([x, y]) => `${x},${-y}`).join(" ")}" fill="var(--surface)" fill-opacity="0.92" stroke="var(--text)" stroke-width="${1.5 * k}" stroke-linejoin="round"/>`;
+    if (j.up) {
+      const pk = (name, [x, y], r) => { const on = j.probed.includes(name);
+        return `<circle cx="${x}" cy="${-y}" r="${r}" fill="var(--muted)" fill-opacity="0.5" stroke="${on ? "var(--accent)" : "var(--muted)"}" stroke-width="${(on ? 2.5 : 1) * k}"/>`; };
+      g += pk("pocket0", j.pockets[0], j.pocket_r) + pk("pocket1", j.pockets[1], j.pocket_r) + pk("hole", j.hole, Math.max(j.hole_r, 2.5 * k));
+    }
+  }
+  const [tx, ty] = pt.xyz;
+  g += `<circle cx="${tx}" cy="${-ty}" r="${13 * k}" fill="none" stroke="var(--surface)" stroke-width="${6 * k}"/>
+        <circle cx="${tx}" cy="${-ty}" r="${13 * k}" fill="none" stroke="var(--accent)" stroke-width="${3 * k}"/>
+        <circle cx="${tx}" cy="${-ty}" r="${4 * k}" fill="var(--accent)"/>`;
+  const lab = pt.hole || "here", right = tx < cx;
+  g += `<g transform="translate(${tx + (right ? 20 : -20) * k},${-ty - 14 * k})"><rect x="${right ? 0 : -60 * k}" y="${-16 * k}" width="${60 * k}" height="${24 * k}" rx="${6 * k}" fill="var(--accent)"/>
+        <text x="${right ? 30 * k : -30 * k}" y="${1 * k}" text-anchor="middle" font-size="${14 * k}" font-weight="800" fill="var(--surface)">${esc(lab)}</text></g>`;
+  return g + "</svg>";
+}
+
+function stationNote(s) {
+  const n = [];
+  if (s.recipe === "ToolRack") n.push("The calibration block takes the tool's place, so the rack must be empty.");
+  if (s.shares?.length) n.push(`Also calibrates ${s.shares.map(x => x.replace(/_/g, " ")).join(", ")}: same component and settings.`);
+  if (s.more?.length) n.push(`Its corners and middle are probed; ${s.more.length} more points are there if this station needs them.`);
+  return n.join(" ");
+}
+function pointTodo(s, pt, i) {
+  const items = [];
+  const plate = pt.plate ? `Plate ${plateNo(pt.plate)}` : `Plate ${plateNo(s.plate)}`;
+  if (i === 0 && s.remove.length) items.push(`Take off: <span class="where">${s.remove.map(esc).join(", ")}</span>.`);
+  // precise: the block on its small middle hole; simple: on one big pocket, its screw in the hole
+  const by = pt.mode === "precise" ? "on its small middle hole" : "by one of its big pockets, the pocket's screw";
+  if (pt.probe === "probe_horizontal") {
+    items.push(`Mount the calibration block ${by} on the shelf's front edge (${plate}).`);
+  } else if (s.recipe === "ToolRack") {
+    items.push(`Lift off this rack's <span class="where">cable-routing pole</span>.`);
+    items.push(`Mount the calibration block ${by} in this rack's tool seat (${plate}).`);
+  } else if (pt.hole && pt.height >= 50) {
+    items.push(`Screw a <span class="where">${pt.height} mm standoff</span> into ${plate} hole <span class="where">${pt.hole}</span>.`);
+    items.push(`Mount the calibration block ${by} on top of the standoff.`);
+  } else if (pt.hole) {
+    items.push(`Mount the calibration block ${by} in ${plate} hole <span class="where">${pt.hole}</span>.`);
+  } else {
+    items.push(`Mount the calibration block ${by} on the point marked in the picture (${plate}).`);
+  }
+  items.push(`Step back. The robot touches the calibration block with the ${PROBE[pt.probe]} and measures it.`);
+  return items;
+}
+
+const NOTE = {
+  prepare: () => {
+    const seen = new Set(), list = [];
+    for (const h of selected) for (const r of ST[h].remove) { const k = `${r} (Plate ${plateNo(ST[h].plate)})`; if (!seen.has(k)) { seen.add(k); list.push(k); } }
+    return list;
+  }
+};
+
+function renderCard() {
+  const s = steps[cur], card = $("#stepCard"), r = results[cur];
+  card.dataset.state = halted ? "halted" : r?.state === "failed" ? "failed" : busy ? (runSim ? "sim" : "running") : r?.state === "done" ? "done" : "";
+  let kicker = "", title = stepLabel(s), chips = [], todo = [], fig = "", note = "", primary = "", sec = [], details = "";
+  if (s.kind === "prepare") {
+    kicker = "Before you start";
+    title = "Clear the bench";
+    const rm = NOTE.prepare(), racks = [...selected].filter(h => ST[h].recipe === "ToolRack").length;
+    const probes = [...new Set(steps.filter(t => t.kind === "point").map(t => t.pt.probe))].map(p => PROBE[p]);
+    todo = [...rm.map(x => ({ check: true, html: `Take off the ${esc(x)}` })),
+            ...(racks ? [{ check: true, html: `Lift off the <span class="where">cable-routing poles</span> on the ${racks} tool rack${racks > 1 ? "s" : ""}.` }] : []),
+            { check: true, html: `Keep the ${probes.join(" and the ")} within reach. You mount ${probes.length > 1 ? "them" : "it"} by hand when asked.` }];
+    fig = benchSVG(); note = "Racks and tubes sit over the calibration holes, so everything on the selected stations comes off. Tick each line as you go.";
+    primary = "Next";
+  } else if (s.kind === "home") {
+    kicker = "Robot"; title = "Home the rail";
+    todo = ["Make sure nothing is in the robot's way along the rail.", "Press <b>Home rail</b>. The rail crawls slowly into its end stop, then backs off. That stall is normal."];
+    primary = r ? "Next" : "Home rail";
+  } else if (s.kind === "mount" || s.kind === "swap") {
+    kicker = "Tool change"; title = s.kind === "mount" ? `Mount the ${PROBE[s.to]}` : `Swap to the ${PROBE[s.to]}`;
+    chips = [`<span class="chip big"><span class="k">Use</span> <b>${PROBE[s.to]}</b></span>`];
+    todo = [...(s.from ? [`Take the <span class="where">${PROBE[s.from]}</span> off the robot's tool changer.`] : []),
+            `Lock the <span class="where">${PROBE[s.to]}</span> onto the robot's tool changer by hand.`,
+            `Press <b>I've mounted it</b>. The calibration then knows the ${PROBE[s.to]} is on the robot.`];
+    const uses = steps.filter(t => t.kind === "point" && t.pt.probe === s.to).length;
+    note = `The ${PROBE[s.to]} does the next ${uses} point${uses > 1 ? "s" : ""}.` + (s.to === "probe_vertical_50" || s.to === "probe_vertical_150" ? "" : " It reads the calibration block on its middle hole: both big pockets and the hole.");
+    primary = r ? "Next" : "I've mounted it";
+  } else if (s.kind === "unmount") {
+    kicker = "Finish"; title = `Take the ${PROBE[s.from]} off`;
+    todo = [`Take the <span class="where">${PROBE[s.from]}</span> off the tool changer by hand.`, "Put the tools, poles and racks back for production.", "Press <b>I've taken it off</b>."];
+    primary = r ? "Finish" : "I've taken it off";
+  } else if (s.kind === "lift") {
+    kicker = "Automatic"; title = stepLabel(s);
+    todo = ["The probe ends inside the station, so the robot moves straight up before its next planned move."];
+    primary = r ? "Next" : "Lift clear";
+  } else {
+    const st = ST[s.h], pt = s.pt;
+    kicker = `Point ${s.i + 1} of ${s.n}`;
+    chips = [`<span class="chip big"><span class="k">Probe</span> <b>${PROBE[pt.probe]}</b></span>`,
+             pt.hole ? `<span class="chip big"><span class="k">Hole</span> <b>Plate ${plateNo(pt.plate)} · ${pt.hole}</b></span>` : `<span class="chip big"><span class="k">On</span> <b>Plate ${plateNo(st.plate)}</b></span>`,
+             `<span class="chip big"><span class="k">Block</span> <b>${pt.mode === "precise" ? "on its middle hole" : "on one big pocket"}</b></span>`,
+             ...(pt.mode === "precise" ? [] : [`<span class="chip big"><span class="k">Standoff</span> <b>${pt.height >= 50 ? `${pt.height} mm` : "none"}</b></span>`])];
+    todo = pointTodo(st, pt, s.i);
+    fig = pointFig(s.h, s.i); note = stationNote(st);
+    primary = r?.state === "done" ? "Next" : "Probe this point";
+    details = `handle      ${s.h}\ncomponent   ${st.component}\nanchor      ${pt.clb}  ->  x ${pt.xyz[0]}  y ${pt.xyz[1]}  z ${pt.xyz[2]}\nmode        ${pt.mode}   recipe ${st.recipe}\nstored as   ${st.calibration_name}`;
+  }
+  const list = todo.map(t => typeof t === "string" ? `<li><span>${t}</span></li>` : `<li class="check" data-check><span>${t.html}</span></li>`).join("");
+  let stline = "";
+  if (halted) stline = `<span class="mark bad">!</span><span class="msg">Stopped by Kill. Nothing after the last finished point was saved.</span>`;
+  else if (busy) stline = `<span class="spin"></span><span class="msg" id="busyMsg">${esc(busyMsg)}</span>`;
+  else if (r?.state === "failed") stline = `<span class="mark bad">!</span><span class="msg">${esc(r.why)} Check the calibration block is seated, then retry, or skip this point.</span>`;
+  else if (r?.state === "done") stline = `<span class="mark ok">✓</span><span class="msg">${esc(r.msg || "Done.")}</span>`;
+  else stline = `<span class="mark off"></span><span class="msg muted">Waiting for you.</span>`;
+  const isPoint = s.kind === "point";
+  card.innerHTML = `<div class="sc-kicker">${esc(kicker)}</div><div class="sc-title">${esc(title)}</div>
+    ${chips.length ? `<div class="sc-chips">${chips.join("")}</div>` : ""}
+    <div class="sc-body ${fig ? "" : "one"}">
+      <div><ol class="do-list">${list}</ol>${note ? `<div class="note">${esc(note)}</div>` : ""}</div>
+      ${fig ? `<div><div class="fig">${fig}</div>${isPoint ? `<div class="fig-cap"><span>Seen from above. The item is see-through so you can find the hole under it.</span></div>` : ""}</div>` : ""}
+    </div>
+    <div class="statusline ${r?.state === "failed" ? "failed" : ""}">${stline}</div>
+    <div class="actions">
+      <button class="btn btn-primary btn-lg" id="btnPrimary">${busy ? `<span class="spin on-fill"></span>Working…` : esc(r?.state === "failed" ? "Retry" : primary)}</button>
+      ${isPoint ? `<button class="btn btn-lg" id="btnSkip">Skip point</button><button class="btn btn-ghost btn-lg" id="btnSkipSt" title="Skip every point left on ${esc(ST[s.h].title)}">Skip station</button>`
+                : s.kind === "prepare" || s.kind === "home" || s.kind === "lift" ? `<button class="btn btn-lg" id="btnSkip">Skip</button>` : ""}
+      ${cur > 0 ? `<div class="spacer"></div><button class="btn btn-ghost btn-lg" id="btnBackStep">Back</button>` : ""}
+    </div>
+    ${details ? `<details class="details"><summary>Engineer details</summary><pre>${esc(details)}</pre></details>` : ""}`;
+  /* checklist gating for "Clear the bench" */
+  const checks = $$("[data-check]", card);
+  const gate = () => { const left = checks.filter(c => !c.classList.contains("ticked")).length;
+    $("#btnPrimary").disabled = !!left; $("#btnPrimary").title = left ? `Tick the ${left} remaining line${left > 1 ? "s" : ""} first` : ""; };
+  checks.forEach(c => c.onclick = () => { c.classList.toggle("ticked"); gate(); });
+  if (checks.length) gate();
+  const pb = $("#btnPrimary");
+  if (busy || halted) { $$(".actions .btn", card).forEach(b => { b.disabled = true; b.title = halted ? "Stopped. Restart from this step first." : "Working…"; }); }
+  pb.onclick = onPrimary;
+  $("#btnSkip") && ($("#btnSkip").onclick = () => finish({ state: "skipped" }, true));
+  $("#btnSkipSt") && ($("#btnSkipSt").onclick = skipStation);
+  $("#btnBackStep") && ($("#btnBackStep").onclick = () => { if (busy) return; cur--; render(); });
+  $("#modePill").className = `pill ${runSim ? "sim" : "warn"}`;
+  $("#modePill").innerHTML = `<span class="dot ${runSim ? "sim" : ""}"></span><span>${runSim ? "Simulation · nothing saved" : "Real robot"}</span>`;
+  $("#toolNow").textContent = toolOn ? PROBE[toolOn] : "no tool";
+}
+function render() { renderSteps(); renderCard(); }
+
+let busyMsg = "";
+function log(m) { const t = new Date().toTimeString().slice(0, 8); $("#log").insertAdjacentHTML("afterbegin", `<div>${t}  ${esc(m)}</div>`); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ── the runner (gui/calibration/run.py, through /calibration/run): each
+   step is one request; while it runs, its log, its last line (the step's
+   message) and the robot's live status come from polling ── */
+const RUN_API = () => `/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/run`;
+let runSeq = 0, polling = false;
+async function runPost(q) {
+  const r = await fetch(RUN_API(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q) });
+  let j = {};
+  try { j = await r.json(); } catch (_) {}
+  if (!r.ok && j.ok === undefined) j = { ok: false, error: j.error || r.statusText };
+  return j;
+}
+async function pollRun() {
+  if (polling) return;
+  polling = true;
+  while (busy || (steps.length && !$("#vRun").hidden)) {
+    try {
+      const j = await fetch(`${RUN_API()}?after=${runSeq}`, { cache: "no-store" }).then(x => x.json());
+      for (const [seq, text] of j.lines || []) {
+        runSeq = seq;
+        if (/^[=\-\s]*$/.test(text)) continue;
+        log(text);
+        if (busy) { busyMsg = text.trim().slice(0, 160); const m = $("#busyMsg"); if (m) m.textContent = busyMsg; }
+      }
+      const st = j.status;
+      setIn7(!!st && st.probe_in != null && st.probe_in === st.probe_trigger, st);
+    } catch (_) {}
+    await sleep(busy ? 300 : 1000);
+  }
+  polling = false;
+}
+// One step on the runner: busy (with its message) until it answers.
+async function runStep(q, msg) {
+  busy = true; busyMsg = msg; log(msg); renderCard(); pollRun();
+  const res = await runPost(q);
+  busy = false;
+  if (res.tool !== undefined) toolOn = res.tool;
+  return res;
+}
+// The runner up, the bench as the plan says: the selected stations' contents off the model.
+// What the host's 3D view shows for this step: the selected stations as
+// calibrated (their take-offs hidden), and in a run the probe on the
+// changer and, on a point, the calibration block — on its small middle
+// hole (precise) or one big pocket (simple).
+window.__calNow = () => {
+  // the selected stations' take-offs (a rack's tool, a hotel's rack and tubes): off in setup too
+  const clear = ST ? [...new Set([...selected].flatMap(h => ST[h]?.remove_components || []))] : [];
+  if ($("#vRun").hidden || !steps.length) return { probe: null, jig: null, clear };
+  const s = steps[cur], done = results[cur]?.state === "done";
+  const probe = s.kind === "point" ? s.pt.probe
+    : s.kind === "mount" || s.kind === "swap" ? s.to
+    : s.kind === "unmount" ? (done ? null : s.from)
+    : toolOn;
+  const jig = s.kind === "point" ? { component: ST[s.h].component, clb: s.pt.clb, mode: s.pt.mode } : null;
+  return { probe, jig, clear };
+};
+let runOpen = false;                 // the runner is up for this run (a Kill or a failed start leaves it down)
+async function openRunner() {
+  const clear = [...new Set([...selected].flatMap(h => ST[h].remove_components || []))];
+  const res = await runStep({ op: "open", clear }, "Preparing the robot: building the bench…");
+  runOpen = !!res.ok;
+  if (res.ok) runSim = !!res.sim;      // what the bench really is, not what the page thought
+  return res;
+}
+function finish(r, advance) {
+  results[cur] = r;
+  if (advance) next(); else render();
+}
+function next() {
+  if (cur < steps.length - 1) { cur++; in7Touches = 0; $("#in7Count").textContent = "0 touches this point"; render(); }
+  else showDone();
+}
+function skipStation() {
+  const h = steps[cur].h;
+  steps.forEach((t, j) => { if (t.kind === "point" && t.h === h && !results[j]) results[j] = { state: "skipped" }; });
+  let j = cur; while (j < steps.length - 1 && steps[j].kind === "point" && steps[j].h === h) j++;
+  cur = j; render();
+}
+async function onPrimary() {
+  const s = steps[cur];
+  if (!runOpen) {                      // a failed start: Retry opens it again
+    const o = await openRunner();
+    if (!o.ok) return finish({ state: "failed", why: `The calibration couldn't start: ${o.error}` });
+    delete results[cur];
+  }
+  const r = results[cur];
+  if (r?.state === "done" || (s.kind === "prepare")) { if (s.kind === "prepare") results[cur] = { state: "done" }; return next(); }
+  let res;
+  if (s.kind === "home") {
+    res = await runStep({ op: "home" }, runSim ? "Homing the simulated rail…" : "Homing the rail: it crawls into its end stop, then backs off…");
+    if (halted) return;
+    if (res.ok && res.homed) { railHomed = true; return finish({ state: "done", msg: "Rail homed." }); }
+    return finish({ state: "failed", why: res.error || "The rail didn't report homed." });
+  }
+  if (s.kind === "mount" || s.kind === "swap") {
+    res = await runStep({ op: "mount", probe: s.to }, `The ${PROBE[s.to]} goes on the robot`);
+    if (halted) return;
+    if (res.ok) return finish({ state: "done", msg: `${PROBE[s.to][0].toUpperCase() + PROBE[s.to].slice(1)} is on the robot.` });
+    return finish({ state: "failed", why: res.error });
+  }
+  if (s.kind === "unmount") {
+    if (r) return showDone();
+    res = await runStep({ op: "unmount" }, `The ${PROBE[s.from]} comes off`);
+    if (halted) return;
+    if (res.ok) return finish({ state: "done", msg: "No tool on the robot." });
+    return finish({ state: "failed", why: res.error });
+  }
+  if (s.kind === "lift") {
+    const pts = ST[s.h].points;
+    res = await runStep({ op: "lift", h: s.h, clb: pts[pts.length - 1].clb }, "Lifting clear of the station");
+    if (halted) return;
+    if (res.ok) return finish({ state: "done", msg: "Clear. The next move can plan." });
+    return finish({ state: "failed", why: res.error });
+  }
+  res = await runStep({ op: "point", h: s.h, clb: s.pt.clb, mode: s.pt.mode },
+                      `Probing ${ST[s.h].title} ${s.pt.clb} (${s.pt.mode}) with the ${PROBE[s.pt.probe]}`);
+  if (halted) return;
+  if (!res.ok) return finish({ state: "failed", why: res.error });
+  const d = res.d;
+  log(`${res.saved ? "Saved" : "Measured (simulation, not saved)"} ${s.h}.${s.pt.clb}  dx ${d[0]}  dy ${d[1]}  dz ${d[2]}`);
+  if (res.saved) {                     // the station's count moves now — no page refresh (a kiosk never gets one)
+    const name = ST[s.h].calibration_name;
+    for (const st of Object.values(ST)) if (st.calibration_name === name) st.stored = Math.min(st.points.length, (st.stored || 0) + 1);
+  }
+  finish({ state: "done", d, msg: `Measured. Correction dx ${d[0]} · dy ${d[1]} · dz ${d[2]} mm${res.saved ? ", saved" : " (simulation, not saved)"}.` });
+}
+
+/* Kill: hold 2 s (same grammar as Park/Kill everywhere) */
+(function () {
+  const b = $("#btnKill"); b.classList.add("hold", "hold-kill"); b.style.setProperty("--hold-ms", "2000ms"); b.title = "Hold 2 s to kill";
+  let t = null;
+  const arm = e => { if (t || halted) return; e.preventDefault(); b.classList.add("holding"); t = setTimeout(() => { t = null; b.classList.remove("holding"); doKill(); }, 2000); };
+  const disarm = () => { if (t) { clearTimeout(t); t = null; } b.classList.remove("holding"); };
+  b.addEventListener("pointerdown", arm); ["pointerup", "pointerleave", "pointercancel", "blur"].forEach(x => b.addEventListener(x, disarm));
+  b.addEventListener("keydown", e => (e.key === " " || e.key === "Enter") && !e.repeat && arm(e)); b.addEventListener("keyup", disarm);
+})();
+async function doKill() {
+  halted = true; busy = false; runOpen = false; render();
+  const j = await runPost({ op: "kill" });
+  const msg = !j.ok ? `Stopped, but ${j.error}`
+    : j.halted ? `Stopped. The robot is halted${j.alarm ? ` (alarm ${j.alarm}: clear it before restarting)` : ""} and the runner has ended.`
+    : "Stopped. The simulated run has ended; the real robot wasn't moving.";
+  $("#haltBanner .msg").textContent = msg;
+  log(`KILL: ${msg}`); $("#haltBanner").hidden = false; render();
+}
+// Restart after Kill: a new runner; the probe still on the robot goes back on in it.
+$("#btnResume").onclick = async () => {
+  $("#btnResume").disabled = true;
+  const keep = toolOn;
+  let res = await openRunner();
+  if (res.ok && keep) res = await runStep({ op: "mount", probe: keep }, `The ${PROBE[keep]} is still on the robot`);
+  $("#btnResume").disabled = false;
+  if (!res.ok) { $("#haltBanner .msg").textContent = `Couldn't restart: ${res.error}`; render(); return; }
+  halted = false; $("#haltBanner").hidden = true; delete results[cur]; log("Restarted at this step"); render();
+};
+
+$("#btnStart").onclick = async () => {
+  steps = buildSteps(); cur = 0; results = {}; toolOn = null; halted = false; busy = false; runSeq = 0;
+  runSim = railInfo?.sim !== false;
+  $("#log").innerHTML = ""; log(`Calibration started ${runSim ? "in simulation" : "on the real robot"}: ${selected.size} stations`);
+  show("vRun"); render();
+  const res = await openRunner();
+  if (!res.ok) results[cur] = { state: "failed", why: `The calibration couldn't start: ${res.error}` };
+  render();
+};
+
+function showDone() {
+  const tb = $("#sumTable tbody"); tb.innerHTML = ""; let measured = 0, skipped = 0;
+  for (const h of selected) {
+    const idx = steps.map((t, j) => [t, j]).filter(([t]) => t.kind === "point" && t.h === h);
+    const m = idx.filter(([, j]) => results[j]?.state === "done"), sk = idx.length - m.length;
+    measured += m.length; skipped += sk;
+    const big = Math.max(0, ...m.flatMap(([, j]) => results[j].d.map(Math.abs)));
+    tb.insertAdjacentHTML("beforeend", `<tr><td><span class="mark ${sk ? "warn" : "ok"}">${sk ? "!" : "✓"}</span></td><td class="st-name">${esc(ST[h].title)}</td>
+      <td class="n">${m.length}/${idx.length}</td><td class="n">${sk || "—"}</td><td class="n">${m.length ? big.toFixed(2) + " mm" : "—"}</td></tr>`);
+  }
+  $("#doneSub").textContent = `${measured} points measured, ${skipped} skipped${runSim ? " · simulation, nothing saved" : " · saved to core/calibrate.json"}`;
+  runPost({ op: "close" });
+  if (!runSim) refreshStored();
+  $("#btnRunSkipped").disabled = !skipped; $("#btnRunSkipped").title = skipped ? "" : "Nothing was skipped";
+  show("vDone");
+}
+$("#btnBack").onclick = () => { show("vSetup"); renderSetup(); };   // the run's counts and marks, as they are now
+$("#btnRunSkipped").onclick = async () => {
+  const keep = steps.map((t, j) => [t, j]).filter(([t, j]) => t.kind !== "point" || results[j]?.state !== "done").map(([t]) => t);
+  steps = keep; cur = 0; results = {}; toolOn = null; halted = false; runSeq = 0; show("vRun"); render();
+  const res = await openRunner();
+  if (!res.ok) results[cur] = { state: "failed", why: `The calibration couldn't start: ${res.error}` };
+  render();
+};
+
+if (PROJECT) loadPlan(false);
+else { show("vOpen"); $("#openMsg").textContent = "No project named."; }
+</script>
+</body>
+</html>

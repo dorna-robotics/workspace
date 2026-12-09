@@ -1,0 +1,308 @@
+"""The Calibration page's runner — subprocess tool, like rail.py.
+
+Run BY the GUI server (never imported into it), one process per run:
+
+    python3 run.py <path/to/main.py>
+
+It builds the project's bench as ``main.py`` builds it (``Bench``): the
+robot real or simulated as the scene says (the page's robot switch), and
+takes the page's steps one at a time — the same sequence a project's
+calibration notebook runs, for any project, from its calibration plan
+(gui/calibration/plan.py):
+
+    {"op": "open", "clear": [component, ...]}   bench up; the selected
+                                                stations' contents out of the model
+    {"op": "home"}                              the rail homed (skipped if it is)
+    {"op": "mount", "probe": type}              a probe mounted BY HAND: whatever
+                                                tool the model had on the changer
+                                                comes off, the probe goes on
+    {"op": "unmount"}                           the probe off the robot (model)
+    {"op": "point", "h": handle, "clb": anchor, "mode": "simple"|"precise"}
+                                                ProbeCalibration on that point,
+                                                then lifted clear of the station
+    {"op": "lift", "h": handle, "clb": anchor}  lifted clear again
+
+Each request gets one JSON line on stdout: {"ok": true, ...} or
+{"ok": false, "error"}. Everything the platform prints goes to stderr —
+the page's log — and so does a status line every STATUS_S:
+
+    @@S {"joints": [...], "probe_in": 0|1|null, "tool": name|null, "sim": bool}
+
+A simulated run probes the simulated robot and saves nothing: its
+calibration file is a scratch copy. A real run saves each point into the
+project's core/calibrate.json as it is measured.
+"""
+import importlib
+import json
+import os
+import pkgutil
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import traceback
+
+VIEW_PORT = 5996        # the bench's Display has nowhere to stream here; any free port
+STATUS_S = 0.25
+LIFT_MM = 150.0
+# A tool rack's jig is in its tool seat: up off the jig, then out of the rack's open front.
+RACK_LIFT = [[0, 0, 20], [0.0, 130.0, 40]]
+
+
+class Runner:
+    def __init__(self, project_dir):
+        self.project_dir = project_dir
+        self.bench = None
+        self.scratch = None
+
+    # ── the bench ────────────────────────────────────────────────────
+    def open(self, clear=()):
+        sys.path.insert(0, self.project_dir)
+        comp_dir = os.path.join(self.project_dir, "components")
+        if os.path.isdir(comp_dir):                  # the project's own parts, as main.py
+            for m in pkgutil.walk_packages([comp_dir], prefix="components."):
+                importlib.import_module(m.name)
+        from workspace.bt import Bench
+        self.bench = Bench(self.project_dir, port=VIEW_PORT)
+        core = self.core
+        if self.sim:
+            # Nothing a simulated run measures is kept: its points go to a copy.
+            cal = core.calibration
+            fd, tmp = tempfile.mkstemp(prefix="calibration_sim_", suffix=".json")
+            os.close(fd)
+            if cal.file_path.is_file():
+                shutil.copyfile(cal.file_path, tmp)
+            self.scratch = tmp
+            from pathlib import Path
+            cal.file_path = Path(tmp)
+        else:
+            self.rt.motor(1)
+        gone = []
+        for name in clear:
+            gone += self.remove_tree(name)
+        print(f"calibration bench up — {'SIMULATION' if self.sim else 'THE REAL ROBOT'}; "
+              f"taken off the model: {', '.join(gone) or 'nothing'}")
+        return {"sim": self.sim, "tool": self.tool_name(), "removed": gone}
+
+    @property
+    def core(self):
+        return self.bench.core
+
+    @property
+    def rt(self):
+        return self.bench.rt
+
+    @property
+    def rcp(self):
+        return self.bench.rcp
+
+    @property
+    def ws(self):
+        return self.bench.workspace
+
+    @property
+    def sim(self):
+        return bool(getattr(self.core, "_simulation_mode", True))
+
+    def tool_name(self):
+        t = self.core.current_tool()
+        return getattr(t, "type", None) if t is not None else None
+
+    # ── the model: what stands on what ───────────────────────────────
+    def kids(self, name):
+        """The components standing on ``name`` (one level)."""
+        out = []
+        for solid in (getattr(self.ws.components.get(name), "assembly", None) or {}).values():
+            for ks in (getattr(solid, "children", None) or {}).values():
+                out += [k["child_solid"].component for k in ks if k.get("child_solid") is not None]
+        return [k for k in dict.fromkeys(out) if k != name]
+
+    def remove_tree(self, name):
+        """``name`` and everything on it, out of the model, leaves first."""
+        gone = []
+        for k in self.kids(name):
+            gone += self.remove_tree(k)
+        if name in self.ws.components:
+            self.ws.remove_component(name)
+            gone.append(name)
+        return gone
+
+    # ── steps ────────────────────────────────────────────────────────
+    def home(self):
+        core = self.core
+        if not getattr(core, "has_rail", False):
+            return {"homed": True, "note": "no rail"}
+        homed = bool(core.home_axis_with_stop(core.rail_cfg))
+        core.update_pose()
+        return {"homed": homed}
+
+    def mount(self, probe):
+        """The operator locked ``probe`` onto the tool changer by hand: the
+        model's tool comes off the changer, the probe goes on."""
+        core = self.core
+        if not core.has_tool_changer:
+            raise RuntimeError("this robot has no tool changer to mount a probe on")
+        self.unmount()
+        name = next(f"{probe}_cal{i}" for i in range(1, 100) if f"{probe}_cal{i}" not in self.ws.components)
+        self.ws.add_component(name, {
+            "type": probe, "has_tool_changer": True,
+            "attach": {"parent_name": core.name, "parent_solid": "tool_changer_robot_side",
+                       "parent_anchor": "tool_changer_connection",
+                       "child_solid": "tool_changer_tool_side", "child_anchor": "tool_changer_connection",
+                       "offset": [0, 0, 0, 0, 0, 0]}})
+        core.update_pose()
+        if self.tool_name() != probe:
+            raise RuntimeError(f"{probe} didn't attach to the robot's tool changer")
+        print(f"on the robot: {probe}")
+        return {"tool": probe}
+
+    def unmount(self):
+        """The tool off the changer in the model: detached first — the
+        workspace won't remove a tool still mounted on the robot."""
+        core = self.core
+        t = core.current_tool()
+        if t is None:
+            return {"tool": None, "removed": []}
+        for child in list(core.tool_changer_robot_side.children.get("tool_changer_connection", [])):
+            self.ws._detach_solid(child["child_solid"])
+        gone = self.remove_tree(t.name)
+        core.update_pose()
+        return {"tool": None, "removed": gone}
+
+    def _station(self, h):
+        r = self.rcp[h]
+        sol = r.component.assembly.get(getattr(r, "target_solid_name", "body")) or r.component.assembly["body"]
+        tool = self.core.current_tool()
+        if tool is None:
+            raise RuntimeError("no probe mounted")
+        return r, sol, tool, tool.assembly[next(iter(tool.assembly))]
+
+    def _ik(self, r, sol, clb, tb, tool_anchor, offset):
+        return self.core.IK(target_solid=sol, target_anchor=clb, target_offset=list(offset),
+                            tool_solid=tb, tool_anchor=tool_anchor, tool_offset=[0, 0, 0, 0, 0, 0],
+                            base_distance=r.base_distance, rail_step=r.rail_step, rail_span=r.rail_span,
+                            ref_joints=r.ref_joints, left_approach=r.left_approach)
+
+    def wrist(self, h, clb):
+        """The mounted probe's tcp_<deg> that works ``clb`` at the station's
+        own wrist angle: the one whose j5 there is nearest the station
+        recipe's ref_joints (the branch its gripper works it at)."""
+        r, sol, tool, tb = self._station(h)
+        best = None
+        for a in sorted(k for k in tb.anchors if k.startswith("tcp_")):
+            J, C = self._ik(r, sol, clb, tb, a, [0, 0, 0, 0, 0, 0])
+            if C == 2:
+                d = abs((J[5] - r.ref_joints[5] + 180) % 360 - 180)
+                if best is None or d < best[0]:
+                    best = (d, a)
+        if best is None:
+            raise RuntimeError(f"no tcp_<deg> of {tool.type} reaches {h} {clb}")
+        return best[1]
+
+    def lift(self, h, clb, tool_anchor=None):
+        """Unplanned retreat from ``clb`` so the next planned move can start:
+        LIFT_MM out along its axis, or a tool rack's way out of its seat."""
+        r, sol, tool, tb = self._station(h)
+        tool_anchor = tool_anchor or self.wrist(h, clb)
+        path = RACK_LIFT if type(r).__name__ == "ToolRack" else [[0, 0, LIFT_MM]]
+        for off in path:
+            J, C = self._ik(r, sol, clb, tb, tool_anchor, list(off) + [0, 0, 0])
+            if C != 2:
+                raise RuntimeError(f"no way clear of {h} {clb} (IK {C})")
+            core = self.core
+            if getattr(core, "j5_infinite", False):        # a local move: the wrist's nearest equivalent, never a turn
+                live = float(core._live_joints()[5])
+                J = [float(v) for v in J]
+                J[5] = live + ((J[5] - live + 180.0) % 360.0 - 180.0)
+            self.rt.jmove(joint=J, vel=100, accel=500, jerk=2000)
+            self.core.update_pose()
+        print(f"clear of {h} {clb}")
+        return {}
+
+    def point(self, h, clb, mode):
+        from workspace.components.probe_calibration import ProbeCalibration
+        r = self.rcp[h]
+        a = self.wrist(h, clb)
+        print(f"{h} {clb}: {mode} with {self.tool_name()} at {a}")
+        res = ProbeCalibration(r, tool_anchor=a, mode=mode).calibrate_clb_anchor(clb)
+        d = [round(float(c) - float(w), 3) for c, w in zip(res["corrected"][:3], res["raw"][:3])]
+        self.lift(h, clb, a)
+        return {"d": d, "saved": not self.sim, "stored_as": r.calibration_name}
+
+    # ── the status line ──────────────────────────────────────────────
+    def status(self):
+        core = self.core
+        try:
+            joints = [float(j) for j in core.robot_api.joint()]
+        except Exception:
+            joints = None
+        tool, probe_in = core.current_tool(), None
+        idx = getattr(tool, "probe_input_index", None) if tool is not None else None
+        if idx is not None and not self.sim:
+            try:
+                probe_in = core.dorna.val(f"in{int(idx)}")
+            except Exception:
+                probe_in = None
+        return {"joints": joints, "probe_in": probe_in, "probe_input": idx,
+                "probe_trigger": getattr(tool, "probe_trigger_value", None) if tool is not None else None,
+                "tool": getattr(tool, "type", None), "sim": self.sim}
+
+
+def main(main_py):
+    proto, sys.stdout = sys.stdout, sys.stderr          # stdout is the protocol; prints are the log
+    project_dir = os.path.dirname(os.path.abspath(main_py))
+    os.chdir(project_dir)
+    run = Runner(project_dir)
+    lock = threading.Lock()                             # one writer of stderr's status line at a time
+
+    def beat():
+        while True:
+            time.sleep(STATUS_S)
+            if run.bench is None:
+                continue
+            try:
+                line = "@@S " + json.dumps(run.status())
+            except Exception:
+                continue
+            with lock:
+                print(line, file=sys.stderr, flush=True)
+    threading.Thread(target=beat, daemon=True).start()
+
+    ops = {
+        "open": lambda q: run.open(q.get("clear") or []),
+        "home": lambda q: run.home(),
+        "mount": lambda q: run.mount(q["probe"]),
+        "unmount": lambda q: run.unmount(),
+        "point": lambda q: run.point(q["h"], q["clb"], q.get("mode") or "simple"),
+        "lift": lambda q: run.lift(q["h"], q["clb"]),
+    }
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            q = json.loads(line)
+            if q.get("op") != "open" and run.bench is None:
+                raise RuntimeError("the bench isn't open")
+            out = {"ok": True, **(ops[q["op"]](q) or {})}
+        except Exception as e:                           # noqa: BLE001 — the page shows why
+            traceback.print_exc()
+            out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        if run.bench is not None:
+            out["tool"] = run.tool_name()
+        with lock:
+            print(json.dumps(out), file=proto, flush=True)
+    if run.scratch:
+        try:
+            os.unlink(run.scratch)
+        except OSError:
+            pass
+    os._exit(0)                                          # the bench's threads (Display, bus) don't hold the process
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print(json.dumps({"ok": False, "error": "usage: run.py <main.py>"}))
+        sys.exit(2)
+    main(sys.argv[1])

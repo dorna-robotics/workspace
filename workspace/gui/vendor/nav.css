@@ -201,3 +201,9 @@ html.nav-expanded .app-nav ~ .launch-card {
   .burger-btn { display: flex !important; }
   .app-nav-collapse { display: none; }
 }
+
+/* A page shown inside Developer mode (the scene builder's ?devmode=1, the
+   project page's ?embed=1 / ?hosted=1): the host page has the sidebar. */
+html.sb-dev .app-nav, html.sb-dev .app-nav-overlay,
+html.hosted .app-nav, html.hosted .app-nav-overlay { display: none !important; }
+html.sb-dev .app-nav ~ *, html.hosted .app-nav ~ * { margin-left: 0 !important; }

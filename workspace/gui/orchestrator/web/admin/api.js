@@ -1,14 +1,10 @@
-// Shared API utilities — imported by dashboard.js and workspace.js
+// Shared API utilities — imported by workspace.js, system.js and the pendant
 
 export const ORIGIN = window.location.origin;
 export const API_BASE = "/orchestrator/api";
 
 export function getToken() {
   return (localStorage.getItem("orch_token") || "").trim();
-}
-
-export function setToken(v) {
-  localStorage.setItem("orch_token", String(v || "").trim());
 }
 
 export async function apiFetch(path, opts = {}) {
@@ -42,7 +38,7 @@ export function stateLabel(state) {
   if (s === "IDLE") return "READY";
   if (s === "PARKING") return "PARKING";
   if (s === "LAUNCHED_NOT_READY") return "STARTING…";
-  return s || "—";
+  return s.replace(/_/g, " ") || "—";
 }
 
 export function isParking(state) {
@@ -66,7 +62,7 @@ export function isBooting(state) {
 }
 
 // THE one rule for the Start / Resume button, every surface (sidebar
-// controls, dashboard card, pendant): offered exactly when the
+// controls, project card, pendant): offered exactly when the
 // workspace is launched, past its boot, not working — neither running
 // nor parking — and not killed. IDLE, PAUSED, ERROR → yes; booting,
 // RUNNING, PARKING, KILLED, not launched → no. A killed run is over:
@@ -167,11 +163,11 @@ export function wsViewerUrl(ws) {
 }
 
 // confirmDialog is loaded globally from /vendor/confirm.js
-// Re-export for ES module imports in dashboard.js / workspace.js
+// Re-export for ES module imports
 export const confirmDialog = window.confirmDialog;
 
 // ── Operator feedback: sound + vibration ──────────────────────────────
-// One voice for every surface that sends a run command (dashboard card,
+// One voice for every surface that sends a run command (projects page,
 // workspace page, pendant). A tap answers the INSTANT it lands — before
 // any network round trip — and the outcome answers again: a tone for
 // done, a double buzz for refused. Park / Kill (hold-to-activate) tick
@@ -285,7 +281,7 @@ export function wireCommand(btn, verb, run) {
 // button for HOLD_MS; the button fills while they do (style.css .hold)
 // and the command fires when the fill completes. Releasing, leaving or
 // blurring before that cancels, fill and all. One grammar for every
-// surface that shows those two buttons: dashboard cards, the workspace
+// surface that shows those two buttons: project cards, the workspace
 // page, the pendant. Keyboard: hold Space or Enter the same way.
 export const HOLD_MS = 2000;
 export function holdToActivate(btn, onActivate, { ms = HOLD_MS, verb } = {}) {

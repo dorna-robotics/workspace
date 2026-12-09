@@ -7,35 +7,13 @@
 /* ── Orchestrator-specific overrides ──────────────────────────────────── */
 .topbar > .btn, .ws-header > .btn { position: relative; z-index: 1; }
 .main { padding: 28px 48px; }
-/* The admin pages' frame (dashboard, System): the centred column and the
-   section header in the sidebar's caps — here, before the phone rules
-   below, so those can override them. */
+/* The admin pages' frame (System): the centred column — here, before
+   the phone rules below, so those can override it. */
 .main-inner {
   max-width: 1200px;
   margin: 0 auto;
 }
 
-.section-header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-}
-.section-actions { margin-bottom: 12px; }
-/* Match the sidebar's .section-label rhythm — same caps, same
-   tracking, no second visual identity for a "section title". */
-.section-header h2 { font-size: var(--text-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-.section-header .count {
-  font-size: var(--text-sm); font-weight: 600;
-  color: var(--muted);
-  background: var(--surface2);
-  border: none;
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-family: var(--mono);
-}
 @media (max-width: 768px) {
   .topbar {
     height: 48px; min-height: 48px;
@@ -43,49 +21,14 @@
     gap: 8px;
   }
 
-  /* Stats bar: scroll horizontally */
-  .stats-bar { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .stat-item { padding: 10px 12px; min-width: 70px; }
-  .stat-label { font-size: 9px; letter-spacing: 0.5px; }
-  .stat-value { font-size: 18px; }
-
   .main { padding: 16px 12px; min-width: 0; }
   .main-inner { max-width: 100%; min-width: 0; }
-
-  /* Workspace cards: full width single column */
-  .ws-grid { grid-template-columns: 1fr; min-width: 0; }
-  .ws-card { min-width: 0; }
-
-  /* Card head */
-  .wc-head { padding: 10px 12px 6px 14px; }
-  .wc-info { min-width: 0; }
-  .wc-name { font-size: 12px; }
-  .wc-path { font-size: 10px; }
-
-  /* Card meta */
-  .wc-meta { padding: 4px 14px 8px; gap: 6px 14px; flex-wrap: wrap; }
-  .wc-meta-item { font-size: 11px; }
-  .wc-meta-item strong { font-size: 10px; }
-
-  /* Card footer: bigger tap targets on touch */
-  .wc-footer { padding: 10px 12px; gap: 6px; }
-  .wc-footer .btn { font-size: 12px; padding: 8px 12px; min-height: 36px; min-width: 36px; justify-content: center; }
-  .wc-actions { gap: 5px; }
 }
 
 @media (max-width: 480px) {
   .brand img { height: 20px; }
 
   .main { padding: 16px 10px; }
-  .stats-bar { margin-bottom: 16px; }
-  .stat-item { padding: 8px 10px; min-width: 60px; }
-  .stat-label { font-size: 8px; }
-  .stat-value { font-size: 16px; }
-
-  .section-header { margin-bottom: 12px; padding-bottom: 8px; gap: 6px; }
-  .section-header h2 { font-size: 9px; }
-
-  .wc-avatar { width: 36px; height: 36px; font-size: 15px; border-radius: 12px; }
 }
 .brand img {
   height: 26px;
@@ -106,7 +49,6 @@
   color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px;
 }
 .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
 /* ── Modal ──────────────────────────────────────────────────────────────── */
 .modal-overlay {
@@ -317,84 +259,6 @@
 .kwargs-form .kw-switch-wrap:active .kw-switch-track::after { transform: scale(0.94); }
 .kw-textarea { resize: vertical; font-family: var(--mono); font-size: 12px; }
 
-/* ── Stats bar ──────────────────────────────────────────────────────────── */
-.stats-bar {
-  display: flex;
-  gap: 0;
-  border: none;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  margin-bottom: 24px;
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-[data-theme="light"] .stats-bar { box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
-.stat-item {
-  flex: 1;
-  padding: 16px 20px;
-  border-right: 1px solid var(--border2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  position: relative;
-  cursor: pointer;
-  transition: background var(--motion-med) var(--ease), box-shadow var(--motion-med) var(--ease);
-}
-.stat-item:hover { background: var(--surface2); }
-.stat-item.active { background: var(--surface2); }
-.stat-item:focus-visible { outline: none; box-shadow: inset var(--glow); }
-.stat-item.active::after {
-  content: "";
-  position: absolute;
-  bottom: 0; left: 0; right: 0;
-  height: 3px;
-  background: var(--accent);
-  border-radius: 3px 3px 0 0;
-}
-.stat-item::before {
-  content: "";
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 3px;
-  background: transparent;
-}
-.stat-item:last-child { border-right: none; }
-.stat-label { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
-.stat-value { font-size: 26px; font-weight: 700; line-height: 1; font-family: var(--mono); letter-spacing: -1px; }
-.stat-value.ok   { color: var(--green); }
-.stat-item:has(.stat-value.ok)::before   { background: var(--green); }
-.stat-item:has(.stat-value.ok).active::after { background: var(--green); }
-.stat-value.bad  { color: var(--red); }
-.stat-item:has(.stat-value.bad)::before  { background: var(--red); }
-.stat-item:has(.stat-value.bad).active::after { background: var(--red); }
-.stat-value.warn { color: var(--amber); }
-.stat-item:has(.stat-value.warn)::before { background: var(--amber); }
-.stat-item:has(.stat-value.warn).active::after { background: var(--amber); }
-.stat-value.off  { color: var(--muted); }
-.stat-item:has(.stat-value.off)::before { background: var(--muted2); }
-.stat-item:has(.stat-value.off).active::after { background: var(--muted); }
-
-/* ── Workspace avatar ───────────────────────────────────────────────────── */
-.wc-avatar {
-  width: 42px; height: 42px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px; font-weight: 600;
-  color: rgba(255,255,255,0.95);
-  flex-shrink: 0;
-  letter-spacing: -0.3px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-  user-select: none;
-}
-
-/* ── Progress bar (orchestrator-specific contexts) ────────────────────── */
-/* Card progress */
-.wc-progress { padding: 0 20px 12px; display: flex; align-items: center; gap: 10px; }
-.wc-progress .progress-bar { flex: 1; }
-.wc-progress-label { font-size: 11px; font-weight: 600; font-family: var(--mono); color: var(--muted); flex-shrink: 0; }
-
 /* Sidebar progress */
 .sidebar-progress { margin-top: 4px; display: flex; align-items: center; gap: 10px; }
 .sidebar-progress .progress-bar { flex: 1; }
@@ -438,24 +302,20 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   background: var(--bg);
 }
 
-/* ── Nav ── */
-.pendant-nav {
-  display: flex; align-items: center; gap: 14px;
-  height: 54px; padding: 0 14px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  flex: none;
-}
+/* ── Nav: the top bar (base.css), the same as every page's ── */
+/* The project's head row (base.css .page-head): the name left, the state
+   block flush right, the row's full height. */
+.pendant-head { padding: 0 0 0 14px; gap: 14px; min-height: 56px; }
 .pendant-project {
   font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.3px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
 
 /* The state block: the loudest cue on screen — a solid fill carrying
    state text + the run clock. Colour by state, white text always. */
 .pendant-state-block {
   display: flex; align-items: center; gap: 12px;
-  height: 54px; margin: 0 -14px 0 0; padding: 0 22px;
+  align-self: stretch; padding: 0 22px; flex: none;
   color: #fff;
 }
 .pendant-state-block .dot { width: 10px; height: 10px; background: #fff; opacity: 0.9; }
@@ -587,7 +447,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 .ph-step {
   font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
   color: var(--green); background: var(--green-dim);
-  padding: 3px 10px; border-radius: 6px;
+  padding: 3px 10px; border-radius: var(--radius-xs);
 }
 .ph-row { display: flex; align-items: flex-end; gap: 18px; }
 .ph-title {
@@ -864,7 +724,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 .pendant-btn:disabled { cursor: default; opacity: 0.45; }
 .pendant-btn:hover:not(:disabled) { background: var(--surface2); }
 /* The run controls wear the SAME colours on every surface — the
-   dashboard card, the workspace sidebar (.btn variants) and these
+   project card, the workspace sidebar (.btn variants) and these
    pendant tiles: Start/Resume = accent (.btn-primary), Pause and
    Replan = neutral, Park = solid orange (.btn-warn), Kill = red tint
    (.btn-danger). A disabled tile keeps its colour, ghosted by
@@ -969,44 +829,6 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   .start-hint::after { animation: none; box-shadow: 0 0 0 4px rgba(10,132,255,.35); }
 }
 
-/* ── Hold-to-activate (Park, Kill — api.js holdToActivate) ─────────
-   The button fills from the left while held; the fill IS the timer,
-   so its 2 s linear sweep is a documented exception to the motion
-   tokens (§2.4). Release before the end: the fill snaps back at
-   --motion-fast. Same rule on .btn (cards, workspace page) and on
-   the pendant tile. */
-.hold { position: relative; overflow: hidden; isolation: isolate;
-        user-select: none; -webkit-user-select: none; touch-action: none; }
-/* the sweep: diagonal stripes in the button's own colour, REVEALED
-   from the left edge over --hold-ms — a clip that slides open over a
-   fixed pattern, so stripes are added, never stretched (a scaleX
-   would squash them). The clip animates on the compositor, no
-   relayout per frame; the stripes crawl while held so the button
-   reads as "working". */
-.hold::before {
-  content: ""; position: absolute; inset: 0; z-index: -1;
-  background: repeating-linear-gradient(-45deg,
-              var(--hold-color, currentColor) 0 8px, transparent 8px 16px);
-  background-size: 22.63px 100%;          /* one diagonal period along x */
-  opacity: 0.6;
-  clip-path: inset(0 100% 0 0);
-  transition: clip-path var(--motion-fast) var(--ease);
-  will-change: clip-path;
-}
-.hold.holding::before {
-  clip-path: inset(0 0 0 0);
-  transition: clip-path var(--hold-ms, 2000ms) linear;
-  animation: hold-stripes 0.5s linear infinite;
-}
-@keyframes hold-stripes { to { background-position: 22.63px 0; } }
-/* the command's colour, on any surface: kill red, park orange … */
-.hold-kill { --hold-color: var(--red); }
-.hold-park { --hold-color: #ff7a3f; }
-/* … except on the filled variants (orange warn, green
-   primary), where the command colour would vanish and white stripes
-   would eat the white label: dark stripes, the label stays readable */
-.btn.btn-warn.hold, .btn.btn-primary.hold, .pendant-park.hold { --hold-color: rgba(0, 0, 0, 0.55); }
-.hold.hold-fired { animation: pendant-flash 0.4s ease; }
 
 /* Replan — neutral like Pause (the default tile), as on the sidebar */
 
@@ -1129,16 +951,14 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 .pendant-kill:hover:not(:disabled) { background: rgba(255,69,58,0.22); }
 [data-theme="light"] .pendant-kill { background: rgba(215,0,21,0.08); }
 [data-theme="light"] .pendant-kill:hover:not(:disabled) { background: rgba(215,0,21,0.14); }
-.cmd-pressed { animation: pendant-flash 0.4s ease; }
-@keyframes pendant-flash { 0% { box-shadow: 0 0 0 3px var(--accent-dim); } 100% { box-shadow: none; } }
 
 /* ── Messages at pendant size (base.css .msg-*; .big while the stack
    hangs under the pendant nav) — read across a room, 44 px buttons
    like the other pendant buttons. */
 .pendant-nav .msg-line { margin-left: var(--space-3); }
-.pendant-nav .msg-chip { height: 40px; font-size: var(--text-lg); }
-.pendant-nav .msg-mark { width: 26px; height: 26px; font-size: 15px; }
-.pendant-nav .msg-word, .msg-stack.big .msg-word { font-size: var(--text-sm); }
+:is(.pendant-nav, .pendant-head) .msg-chip { height: 40px; font-size: var(--text-lg); }
+:is(.pendant-nav, .pendant-head) .msg-mark { width: 26px; height: 26px; font-size: 15px; }
+:is(.pendant-nav, .pendant-head) .msg-word, .msg-stack.big .msg-word { font-size: var(--text-sm); }
 .msg-stack.big { width: 560px; }
 .msg-stack.big .msg-mark { width: 30px; height: 30px; font-size: 17px; }
 .msg-stack.big .msg-title { font-size: 24px; }
@@ -1324,7 +1144,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 .fb-md h3, .fb-md h4 { font-size: var(--text-md); margin: var(--space-4) 0 var(--space-2); }
 .fb-md p, .fb-md ul, .fb-md ol { margin: 0 0 var(--space-3); }
 .fb-md li { margin-bottom: var(--space-1); }
-.fb-md code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: var(--text-sm);
+.fb-md code { font-family: var(--mono); font-size: var(--text-sm);
   background: var(--surface2); padding: 1px 5px; border-radius: var(--radius-xs); }
 .fb-md pre { background: var(--surface2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); overflow: auto; }
 .fb-md pre code { background: none; padding: 0; }

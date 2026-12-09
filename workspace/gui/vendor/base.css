@@ -138,6 +138,22 @@ a:hover { color: var(--accent-h); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
 }
 
+/* ── Switch ─────────────────────────────────────────────────────────────
+   One on/off switch everywhere (simulation, settings, collision box):
+   accent when on, like every other "on" control. .switch-sm in dense rows. */
+.switch { display: inline-flex; align-items: center; gap: var(--space-3); min-height: 44px; cursor: pointer; user-select: none; font-size: var(--text-sm); color: var(--muted); }
+.switch input { appearance: none; flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--surface3); position: relative; cursor: pointer; margin: 0; transition: background var(--motion-fast) var(--ease); }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); transition: transform var(--motion-fast) var(--ease); }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::after { transform: translateX(18px); }
+.switch input:focus-visible { outline: none; box-shadow: var(--glow); }
+.switch input:disabled { opacity: 0.5; cursor: not-allowed; }
+.switch.locked, .switch.locked input { cursor: not-allowed; }
+.switch-sm { min-height: 0; gap: var(--space-2); font-size: var(--text-xs); }
+.switch-sm input { width: 34px; height: 20px; border-radius: 10px; }
+.switch-sm input::after { top: 2px; left: 2px; width: 16px; height: 16px; }
+.switch-sm input:checked::after { transform: translateX(14px); }
+
 /* ── Utility ──────────────────────────────────────────────────────────── */
 .mono   { font-family: var(--mono); font-size: 11px; }
 .muted  { color: var(--muted); }
@@ -201,20 +217,11 @@ a:hover { color: var(--accent-h); }
    SVG icon inside stays its normal 15×15 — only the clickable
    chip grows, so the hover/active feedback area also gets bigger.
    Scoped to navbar context so modal close buttons, card actions,
-   and other dense .btn-icon uses keep their compact sizing.
-
-   Sizing only — no ``display`` declaration here, since burger-btn
-   is mobile-only (``display: none`` by default in nav.css, flipped
-   to flex by its media query). Forcing inline-flex here would
-   leak the burger onto desktop. The button's own selector handles
-   alignment via its base styles. */
+   and other dense .btn-icon uses keep their compact sizing. */
 .topbar      .btn-icon,
 .ws-header   .btn-icon,
 .sb-header   .btn-icon,
-.pendant-nav .btn-icon,
-.topbar      .burger-btn,
-.ws-header   .burger-btn,
-.sb-header   .burger-btn {
+.pendant-nav .btn-icon {
   /* 48px tap target so a tablet operator's thumb lands cleanly on
      navbar icons. Apple's HIG and Material both recommend 44pt+;
      48px adds comfortable margin without stealing layout space. */
@@ -447,7 +454,7 @@ a:hover { color: var(--accent-h); }
 }
 /* THE mark — the one round mark of the platform, in a message and
    wherever else a line of plain text says "this is a problem" (a
-   form field's error, the dashboard card, the replan refusal, the
+   form field's error, the project card, the replan refusal, the
    System page): <span class="msg-mark sm" data-level="bad">!</span> */
 .msg-mark.sm { width: 15px; height: 15px; font-size: 10px; }
 .msg-word {
@@ -545,24 +552,49 @@ a:hover { color: var(--accent-h); }
   background: rgba(255,255,255,0.85);
 }
 
-/* Status-coloured underline. Either nav (main workspace or pendant)
-   tints its bottom border to match ``data-state`` (ok / warn / bad).
-   Off / unset keeps the default grey border. Transition is slow on
-   purpose — state changes should feel like the nav is "settling"
-   into a new colour, not snapping.
-   Plus: when the navbar's state pill is pulsing (IDLE/READY → "your
-   move"), the border turns blue to match the body wash + pill. */
-.ws-header, .pendant-nav { transition: border-bottom-color var(--motion-slow) var(--ease); }
-.ws-header[data-state="ok"],
-.pendant-nav[data-state="ok"]   { border-bottom-color: var(--green); }
-.ws-header[data-state="warn"],
-.pendant-nav[data-state="warn"] { border-bottom-color: var(--amber); }
-.ws-header[data-state="bad"],
-.pendant-nav[data-state="bad"]  { border-bottom-color: var(--red); }
-.ws-header[data-state="ok"]:has(.pill.ok .dot.pulse),
-.pendant-nav[data-state="ok"]:has(.pill.ok .dot.pulse) {
-  border-bottom-color: var(--accent);
+/* ── The page's own head row ─────────────────────────────────────────
+   The top bar is the same on every page (back, brand, fullscreen, theme,
+   account, the assistant) and carries nothing that changes with the page.
+   A page's name, its state and its actions sit in this row under it, next
+   to what they act on. */
+.page-head {
+  display: flex; align-items: center; gap: var(--space-3);
+  min-height: 56px; padding: var(--space-1) var(--space-5);
+  border-bottom: 1px solid var(--border2); background: var(--surface);
+  flex-shrink: 0; min-width: 0; box-sizing: border-box;
+  transition: border-bottom-color var(--motion-slow) var(--ease);
 }
+.page-head-title { min-width: 0; flex: 0 1 auto; display: flex; flex-direction: column; line-height: 1.2; }
+.page-head-name { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-head-sub { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-head-kicker { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; white-space: nowrap; }
+.page-head .pill { flex: none; white-space: nowrap; }
+.page-head-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.page-head .btn-icon { min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+/* a framed page (Developer mode's tabs) has no top bar of its own: its
+   messages show in its head row instead */
+.page-head > .msg-line { flex: 0 1 auto; }
+html:not(.hosted) .page-head > .msg-line { display: none !important; }
+@media (max-width: 768px) { .page-head { padding: var(--space-1) var(--space-3); gap: var(--space-2); } }
+
+/* Status-coloured underline on the project's head row (desktop and
+   pendant) by ``data-state`` (ok / warn / bad); off / unset keeps the
+   grey border. Slow on purpose — the row "settles" into a new colour.
+   While the state pill pulses (IDLE/READY → "your move") it is blue. */
+.page-head[data-state="ok"]   { border-bottom-color: var(--green); }
+.page-head[data-state="warn"] { border-bottom-color: var(--amber); }
+.page-head[data-state="bad"]  { border-bottom-color: var(--red); }
+.page-head[data-state="ok"]:has(.pill.ok .dot.pulse) { border-bottom-color: var(--accent); }
+/* outside Developer mode the head row folds into the top bar (main's
+   one-row header), so the bar carries the same underline */
+.ws-header, .pendant-nav { transition: border-bottom-color var(--motion-slow) var(--ease); }
+.ws-header[data-state="ok"],   .pendant-nav[data-state="ok"]   { border-bottom-color: var(--green); }
+.ws-header[data-state="warn"], .pendant-nav[data-state="warn"] { border-bottom-color: var(--amber); }
+.ws-header[data-state="bad"],  .pendant-nav[data-state="bad"]  { border-bottom-color: var(--red); }
+.ws-header[data-state="ok"]:has(.pill.ok .dot.pulse),
+.pendant-nav[data-state="ok"]:has(.pill.ok .dot.pulse) { border-bottom-color: var(--accent); }
+/* a page's title in its body (System, Orchestrator) */
+.page-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.2px; margin: 0 0 var(--space-5); }
 .topbar-actions { display: flex; align-items: center; gap: 4px; }
 /* the brand: Dorna's mark, the DORNA wordmark and the app's name (the
    assistant's panel head) */
@@ -653,7 +685,7 @@ html.ai-open :is(.confirm-overlay, .modal-overlay, .launch-card.lc-page) { right
 
 /* Optional bullet list for structured warnings (e.g. listing devices
    that would block a Start). Mono font so device ids align. */
-.confirm-list { list-style: none; padding: 8px 12px; margin: 4px 0 0 0; max-width: 280px; width: 100%; max-height: 140px; overflow-y: auto; background: var(--surface2); border-radius: var(--radius-sm); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-sm); color: var(--text); text-align: left; }
+.confirm-list { list-style: none; padding: 8px 12px; margin: 4px 0 0 0; max-width: 280px; width: 100%; max-height: 140px; overflow-y: auto; background: var(--surface2); border-radius: var(--radius-sm); font-family: var(--mono); font-size: var(--text-sm); color: var(--text); text-align: left; }
 .confirm-list li { padding: 3px 6px; line-height: 1.4; word-break: break-all; }
 .confirm-list li + li { border-top: 1px solid rgba(255,255,255,0.04); }
 [data-theme="light"] .confirm-list { background: rgba(0,0,0,0.04); }
@@ -774,6 +806,47 @@ html.theme-switching *::before,
 html.theme-switching *::after {
   transition: none !important;
 }
+
+/* ── Hold-to-activate (Park, Kill — api.js holdToActivate) ─────────
+   The button fills from the left while held; the fill IS the timer,
+   so its 2 s linear sweep is a documented exception to the motion
+   tokens (§2.4). Release before the end: the fill snaps back at
+   --motion-fast. Same rule on .btn (cards, workspace page, Developer mode's top bar) and on
+   the pendant tile. */
+.hold { position: relative; overflow: hidden; isolation: isolate;
+        user-select: none; -webkit-user-select: none; touch-action: none; }
+/* the sweep: diagonal stripes in the button's own colour, REVEALED
+   from the left edge over --hold-ms — a clip that slides open over a
+   fixed pattern, so stripes are added, never stretched (a scaleX
+   would squash them). The clip animates on the compositor, no
+   relayout per frame; the stripes crawl while held so the button
+   reads as "working". */
+.hold::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: repeating-linear-gradient(-45deg,
+              var(--hold-color, currentColor) 0 8px, transparent 8px 16px);
+  background-size: 22.63px 100%;          /* one diagonal period along x */
+  opacity: 0.6;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path var(--motion-fast) var(--ease);
+  will-change: clip-path;
+}
+.hold.holding::before {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path var(--hold-ms, 2000ms) linear;
+  animation: hold-stripes 0.5s linear infinite;
+}
+@keyframes hold-stripes { to { background-position: 22.63px 0; } }
+/* the command's colour, on any surface: kill red, park orange … */
+.hold-kill { --hold-color: var(--red); }
+.hold-park { --hold-color: #ff7a3f; }
+/* … except on the filled variants (orange warn, green
+   primary), where the command colour would vanish and white stripes
+   would eat the white label: dark stripes, the label stays readable */
+.btn.btn-warn.hold, .btn.btn-primary.hold, .pendant-park.hold { --hold-color: rgba(0, 0, 0, 0.55); }
+.hold.hold-fired { animation: pendant-flash 0.4s ease; }
+.cmd-pressed { animation: pendant-flash 0.4s ease; }
+@keyframes pendant-flash { 0% { box-shadow: 0 0 0 3px var(--accent-dim); } 100% { box-shadow: none; } }
 
 /* "Ask AI" on an error / warning card (messages.js): only while the
    assistant is on the page and can take it (ai_chat.js sets .ai-ready) */

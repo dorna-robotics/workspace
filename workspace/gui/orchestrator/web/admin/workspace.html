@@ -4,7 +4,7 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <title>Dorna Workspace</title>
-  <script>(function(){ document.documentElement.setAttribute("data-theme", localStorage.getItem("orch_theme")||"light"); if(localStorage.getItem("nav_expanded")==="1")document.documentElement.classList.add("nav-expanded"); if(/[?&]pendant=(1|true)(&|$)/i.test(location.search))document.documentElement.classList.add("pendant-boot"); })();</script>
+  <script>(function(){ document.documentElement.setAttribute("data-theme", localStorage.getItem("orch_theme")||"light"); if(/[?&]pendant=(1|true)(&|$)/i.test(location.search))document.documentElement.classList.add("pendant-boot"); if(/[?&]embed=1(&|$)/.test(location.search))document.documentElement.classList.add("embedded","hosted"); if(/[?&]hosted=1(&|$)/.test(location.search))document.documentElement.classList.add("hosted"); })();</script>
   <link rel="icon" type="image/png" href="favicon.png"/>
   <link rel="stylesheet" href="/vendor/base.css"/>
   <link rel="stylesheet" href="/vendor/nav.css"/>
@@ -17,10 +17,30 @@
     /* Header — chrome + status-coloured underline live in
        /vendor/base.css (shared with the pendant nav). Only page-
        local layout tweaks stay here. */
+
+    /* Hosted in Developer mode (?embed=1 — its Workflow tab; ?hosted=1
+       — its HMI tab's live pendant): the host page owns the top bar
+       (navigation, account, theme, fullscreen) and, embedded, the
+       project's name and state. Embedded: no Schedule there; the HMI
+       tab is the pendant only (no Desktop view). */
+    html.hosted .ws-header, html.hosted .pendant-nav,
+    html.hosted .acct, html.hosted .acct-fixed, html.hosted .ai-toggle, html.hosted .ai-panel,
+    html.hosted:not(.embedded) #pendantDesktop,
+    html.embedded .viewer-tab[data-vtab="sched"],
+    html.embedded #deskHead > .page-head-title, html.embedded #statePill { display: none !important; }
+    /* each scene device's simulation switch (embedded only): saved to
+       the project's scene — mode, not state (device-guide §16) */
+    .sim-sw { flex: none; }
+    .sim-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; margin-bottom: 6px; border-radius: var(--radius-sm); background: var(--accent-dim); font-size: var(--text-xs); }
+    .sim-note[hidden] { display: none; }
+
+    /* The top bar outside Developer mode is main's: the project's name,
+       state and actions sit in it (moved there from #deskHead on load). */
     .vdivider { width: 1px; height: 20px; background: var(--border2); flex-shrink: 0; position: relative; z-index: 1; }
     .ws-title-block { min-width: 0; flex: 1 1 auto; overflow: hidden; position: relative; z-index: 1; }
     .ws-title    { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.3px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ws-subtitle { font-size: var(--text-sm); color: var(--muted); }
+    #deskHead[hidden], .pendant-head[hidden] { display: none !important; }
 
     /* ---- Body ---- */
     .ws-body { display: flex; flex: 1; overflow: hidden; min-height: 0; }
@@ -406,13 +426,13 @@
       position: absolute; top: 12px; left: 16px; z-index: 5;
       display: flex; gap: 3px;
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: 9px; padding: 3px;
+      border-radius: var(--radius-sm); padding: 3px;
       box-shadow: var(--shadow-sm);
     }
     .viewer-tab {
       font: inherit; font-size: 12.5px; font-weight: 600;
       color: var(--muted); background: none; border: none;
-      border-radius: 6px; padding: 6px 14px; cursor: pointer;
+      border-radius: var(--radius-xs); padding: 6px 14px; cursor: pointer;
     }
     .viewer-tab:hover { color: var(--text); }
     .viewer-tab.active { background: var(--accent-dim); color: var(--accent); }
@@ -464,13 +484,19 @@
     .viewer-placeholder h3 { font-size: var(--text-md); color: var(--muted); font-weight: 500; }
     .viewer-placeholder p  { font-size: var(--text-sm); }
 
+    /* ---- A narrow page (a landscape tablet beside the AI panel, a
+       portrait tablet): the sidebar gives the 3D view room — its run
+       controls wrap onto a second row ---- */
+    .ws-body { container-type: inline-size; }
+    @container (max-width: 860px) {
+      .sidebar { width: 320px; min-width: 320px; }
+    }
+
     /* ---- Mobile ---- */
     @media (max-width: 768px) {
       html, body { height: auto; overflow: auto; }
       .ws-header { gap: 8px; padding: 0 12px; height: 48px; min-height: 48px; }
-      .vdivider { display: none; }
-      .ws-title { font-size: 12px; }
-      .ws-subtitle { font-size: 10px; }
+      .page-head-name { font-size: var(--text-lg); }
 
       .ws-body { flex-direction: column; flex: none; overflow: visible; }
       .sidebar { width: 100%; min-width: 0; border-right: none; border-bottom: 1px solid var(--border2); flex: none; overflow: visible; }
@@ -481,6 +507,17 @@
       #controls .btn { font-size: 13px; padding: 10px 6px; min-height: 44px; }
 
       #logPre { height: 200px; font-size: 10px; overflow-y: auto; }
+    }
+
+    /* …but a frame is never a phone: Developer mode's Workflow tab (a
+       landscape tablet beside the AI panel, a portrait tablet) keeps the
+       sidebar beside the 3D view, as on a desktop */
+    @media (max-width: 768px) {
+      html.embedded, html.embedded body { height: 100%; overflow: hidden; }
+      html.embedded .ws-body { flex-direction: row; flex: 1; overflow: hidden; }
+      html.embedded .sidebar { width: 320px; min-width: 320px; flex: none; border-bottom: none; border-right: 1px solid var(--border2); overflow: hidden; }
+      html.embedded .sidebar-scroll { overflow-y: auto; }
+      html.embedded .viewer-area { flex: 1; height: auto; }
     }
 
     @media (max-width: 480px) {
@@ -508,10 +545,6 @@
     <a href="/" class="app-nav-link" title="Home">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
       <span>Home</span>
-    </a>
-    <a href="/orchestrator/" class="app-nav-link active" title="Orchestrator" data-orch-link>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-      <span>Orchestrator</span>
       <span class="app-nav-badge" id="navOrchCount" hidden></span>
     </a>
   </div>
@@ -520,25 +553,54 @@
 
 <header class="ws-header">
   <button class="burger-btn" id="btnBurger" title="Menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
-  <a class="btn btn-ghost btn-sm btn-icon" href="/orchestrator/" title="Back to orchestrator"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></a>
-  <div class="ws-title-block">
-    <div class="ws-title" id="wsName">—</div>
-    <div class="ws-subtitle" id="wsLabel"></div>
-  </div>
-  <span class="pill off" id="statePill"><span class="dot"></span>—</span>
+  <a class="btn btn-ghost btn-sm btn-icon" href="/" title="Back to projects" aria-label="Back to projects"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></a>
   <div class="msg-line" id="deskMsg" hidden></div>
   <div class="spacer"></div>
-  <!-- Top-bar action icons. Ordered by frequency / semantic weight:
-       content view first, then mode switches, then display tweak,
-       then the set-once-and-forget theme toggle anchoring the right. -->
   <div class="topbar-actions">
-    <button class="btn btn-ghost btn-sm btn-icon" id="btnVersion" title="Version — this project on GitHub"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
-    <button class="btn btn-ghost btn-sm btn-icon" id="btnFiles" title="Files — data, results, recordings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
-    <button class="btn btn-ghost btn-sm btn-icon" id="btnPendant" title="Pendant mode"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><line x1="12" y1="3" x2="12" y2="7"/></svg></button>
     <button class="btn btn-ghost btn-sm btn-icon js-fullscreen-toggle" id="btnFullscreen" title="Fullscreen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
     <button class="btn btn-ghost btn-sm btn-icon js-theme-toggle" id="btnTheme" title="Toggle theme"></button>
   </div>
 </header>
+
+<!-- The project's head row: its name, its state and its actions — the top
+     bar above is the same on every page and carries none of them. -->
+<div class="page-head" id="deskHead" data-state="off">
+  <div class="page-head-title">
+    <div class="page-head-name" id="wsName">—</div>
+    <div class="page-head-sub" id="wsLabel"></div>
+  </div>
+  <span class="pill off" id="statePill"><span class="dot"></span>—</span>
+  <div class="msg-line" id="deskHeadMsg" hidden></div>
+  <div class="spacer"></div>
+  <div class="page-head-actions">
+    <button class="btn btn-ghost btn-sm btn-icon" id="btnVersion" title="Version — this project on GitHub"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
+    <button class="btn btn-ghost btn-sm btn-icon" id="btnFiles" title="Files — data, results, recordings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
+    <button class="btn btn-ghost btn-sm btn-icon" id="btnPendant" title="Pendant mode"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><line x1="12" y1="3" x2="12" y2="7"/></svg></button>
+  </div>
+</div>
+
+<script>
+// Outside Developer mode the project's name, state and actions live in the
+// top bar, as on main (#deskHead is Developer mode's row under its own bar).
+(function () {
+  if (document.documentElement.classList.contains("hosted")) return;
+  var bar = document.querySelector(".ws-header"), head = document.getElementById("deskHead");
+  if (!bar || !head) return;
+  var title = head.querySelector(".page-head-title"), pill = document.getElementById("statePill");
+  var acts = head.querySelector(".page-head-actions"), msg = document.getElementById("deskMsg");
+  if (title) {
+    title.className = "ws-title-block";
+    var n = document.getElementById("wsName"), l = document.getElementById("wsLabel");
+    if (n) n.className = "ws-title";
+    if (l) l.className = "ws-subtitle";
+    bar.insertBefore(title, msg);
+  }
+  if (pill) bar.insertBefore(pill, msg);
+  var tb = bar.querySelector(".topbar-actions");
+  if (acts && tb) while (acts.lastElementChild) tb.insertBefore(acts.lastElementChild, tb.firstChild);
+  head.hidden = true;
+})();
+</script>
 
 <div class="ws-body">
 
@@ -600,7 +662,7 @@
           <div class="spacer"></div>
           <span class="step-count-badge" id="devicesCountBadge"></span>
         </div>
-        <div class="fold shut" id="devicesFold"><div class="fold-in"><div id="devicesList" class="devices-list"><div class="step-empty">Not running</div></div></div></div>
+        <div class="fold shut" id="devicesFold"><div class="fold-in"><div class="sim-note" id="simNote" hidden></div><div id="devicesList" class="devices-list"><div class="step-empty">Not running</div></div></div></div>
       </div>
 
       <div id="progressSection" style="display:none">
@@ -677,14 +739,29 @@
      .msg-line and its cards (api.js notify). -->
 <div class="launch-card" id="launchCard" style="display:none"></div>
 <div class="pendant-overlay" id="pendantOverlay" style="display:none">
-  <!-- Top nav: BACK to the orchestrator + project identity left, the
-       state block (state + run timer + time left) as the loudest cue
-       right, then files, the desktop view, fullscreen and theme. -->
-  <header class="pendant-nav ws-header-like" data-state="off">
-    <a class="btn btn-ghost btn-sm btn-icon" id="pendantExit" href="/orchestrator/" title="Back to orchestrator" aria-label="Back to orchestrator"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
-    <span class="pendant-project" id="pendantProject">—</span>
+  <!-- Top bar: the same as every page's — back to the projects, the
+       brand, fullscreen, theme, the account and the assistant. -->
+  <header class="pendant-nav">
+    <a class="btn btn-ghost btn-sm btn-icon" id="pendantExit" href="/" title="Back to projects" aria-label="Back to projects"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
     <div class="msg-line" id="pendantMsg" hidden></div>
     <div class="spacer"></div>
+    <div class="topbar-actions">
+      <button class="btn btn-ghost btn-sm btn-icon js-fullscreen-toggle" title="Fullscreen"></button>
+      <button class="btn btn-ghost btn-sm btn-icon js-theme-toggle" title="Toggle theme"></button>
+    </div>
+  </header>
+
+  <!-- The project's head row: its name, files and the desktop view left
+       of the state block (state + run timer + time left) — the loudest
+       cue on screen, flush right. -->
+  <div class="page-head pendant-head" data-state="off">
+    <span class="pendant-project" id="pendantProject">—</span>
+    <div class="msg-line" id="pendantHeadMsg" hidden></div>
+    <div class="spacer"></div>
+    <div class="page-head-actions">
+      <button class="btn btn-ghost btn-sm btn-icon" id="pendantFiles" title="Files — data, results, recordings" aria-label="Files"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
+      <button class="btn btn-ghost btn-sm btn-icon" id="pendantDesktop" title="Desktop view" aria-label="Desktop view"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></button>
+    </div>
     <div class="pendant-state-block off" id="pendantStateBlock">
       <span class="dot" id="pendantStateDot"></span>
       <span class="pendant-state-text" id="pendantStateText">—</span>
@@ -693,13 +770,26 @@
         <span class="pendant-timer-eta" id="pendantEta"></span>
       </span>
     </div>
-    <div class="topbar-actions">
-      <button class="btn btn-ghost btn-sm btn-icon" id="pendantFiles" title="Files — data, results, recordings" aria-label="Files"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
-      <button class="btn btn-ghost btn-sm btn-icon" id="pendantDesktop" title="Desktop view" aria-label="Desktop view"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></button>
-      <button class="btn btn-ghost btn-sm btn-icon js-fullscreen-toggle" title="Fullscreen"></button>
-      <button class="btn btn-ghost btn-sm btn-icon js-theme-toggle" title="Toggle theme"></button>
-    </div>
-  </header>
+  </div>
+
+  <script>
+  // Outside Developer mode the pendant is one row, as on main: name, state
+  // block and actions sit in the top bar (.pendant-head is the HMI tab's).
+  (function () {
+    if (document.documentElement.classList.contains("hosted")) return;
+    var bar = document.querySelector("#pendantOverlay .pendant-nav"),
+        head = document.querySelector("#pendantOverlay .pendant-head");
+    if (!bar || !head) return;
+    var msg = document.getElementById("pendantMsg"), sp = bar.querySelector(".spacer"),
+        tb = bar.querySelector(".topbar-actions"), acts = head.querySelector(".page-head-actions");
+    var name = document.getElementById("pendantProject"), st = document.getElementById("pendantStateBlock");
+    if (name) bar.insertBefore(name, msg);
+    if (st && tb) bar.insertBefore(st, tb);
+    if (acts && tb) while (acts.lastElementChild) tb.insertBefore(acts.lastElementChild, tb.firstChild);
+    bar.classList.add("ws-header-like");
+    head.hidden = true;
+  })();
+  </script>
 
   <div class="pendant-region">
     <!-- Section rail: the pendant's sections, left — the counterpart of
@@ -714,9 +804,9 @@
         <button class="pendant-tab active" role="tab" aria-selected="true" data-ptab="project" id="pendantTabProject" title="Main" aria-label="Main"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="pr-label">Main</span></button>
         <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="3d" title="View" aria-label="View"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span class="pr-label">View</span></button>
         <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="devices" title="Devices" aria-label="Devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg><span class="pr-label">Devices</span><span class="pr-badge" id="pendantDevBadge" hidden></span></button>
-        <!-- What the run was started with, read-only. Only while launched:
-             before that, Main IS the run setup. -->
-        <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="params" id="pendantTabParams" title="Parameters" aria-label="Parameters" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg><span class="pr-label">Parameters</span></button>
+        <!-- The run's parameters: set them and launch before the run;
+             what it was started with, read-only, while it is up. -->
+        <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="params" id="pendantTabParams" title="Parameters" aria-label="Parameters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg><span class="pr-label">Parameters</span></button>
         <!-- This project's code vs GitHub — the desktop's Version dialog
              as a page. Any time: it is about the code, not the run. -->
         <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="version" title="Version" aria-label="Version"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span class="pr-label">Version</span></button>
@@ -750,13 +840,11 @@
         </div>
       </div>
       <div class="pendant-panes">
-        <!-- Run parameters, IN the pendant. A kiosk tablet is often the
-             only screen at the bench: before launch this is where the
-             operator sets up the run and starts it (the Main tab), so it
-             is never a dead end waiting on a desktop. Once the run is up
-             the project's own screen takes Main, and this pane moves to
-             the Parameters tab — read-only, what the run was started
-             with. -->
+        <!-- Run parameters, IN the pendant (the Parameters tab). A kiosk
+             tablet is often the only screen at the bench: before launch
+             this is where the operator sets up the run and starts it, so
+             it is never a dead end waiting on a desktop. Once the run is
+             up it is read-only — what the run was started with. -->
         <div class="pendant-page" id="pendantParamsPane" style="display:none">
           <div class="pp-head">
             <span>Parameters</span>
@@ -776,6 +864,16 @@
           <div class="pp-foot pv-foot" id="pvFoot"></div>
         </div>
         <div class="pendant-hmi" id="pendantHmi" style="display:none"></div>
+        <!-- Main before launch, for a project without a screen of its own
+             (the platform's default Main is drawn by the running project). -->
+        <div class="pendant-page" id="pendantMainIdle" style="display:none">
+          <div class="pp-head"><span>Main</span></div>
+          <div class="pp-scroll"><div class="rp-none">
+            <b>Not launched</b>
+            <span>The run's screen shows here once the project is launched. Set its parameters and launch it from Parameters.</span>
+            <button class="btn btn-primary" id="pmToParams">Parameters</button>
+          </div></div>
+        </div>
         <div class="pendant-3d-pane" id="pendant3dPane" style="display:none"></div>
         <!-- Devices tab: ONE page — every component an operator works with
              on the left (status, a short name, its address; problems
@@ -976,6 +1074,8 @@
 <script src="/vendor/ai_chat.js"></script>
 <script type="module" src="workspace.js"></script>
 <script src="/vendor/nav.js"></script>
+<script src="/vendor/account.js"></script>
+<script src="/vendor/ai_chat.js"></script>
 <script>
   document.querySelectorAll(".copyable").forEach(function(el) {
     el.addEventListener("click", function() {
