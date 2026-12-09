@@ -359,16 +359,21 @@
       links.length ? "Each linked account gets all your projects on github.com."
         : "Link GitHub accounts to open and edit your projects on github.com.",
       `<button type="button" class="btn set-gh-link"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${GH_ICON}<span>${ghBusy ? "Opening GitHub…" : links.length ? "Link another" : "Link GitHub"}</span></button>`);
-    return rows + wait + add;
+    // the last link attempt's failure stays here, not only in a passing toast: the
+    // person is usually still in GitHub's window when it comes back
+    const err = ghErr && !ghFlow ? `<div class="set-row set-gh-err" role="alert"><div class="set-row-main">
+        <div class="set-row-t">Not linked</div><div class="set-row-d">${esc(ghErr)}</div></div></div>` : "";
+    return rows + wait + err + add;
   }
 
-  let ghBusy = false, ghFlow = null;          // ghFlow: {code, url, link, win, timer} while GitHub waits for the code
+  let ghBusy = false, ghFlow = null, ghErr = "";          // ghFlow: {code, url, link, win, timer} while GitHub waits for the code
   function stopGitHub() {
     if (ghFlow) { clearTimeout(ghFlow.timer); try { ghFlow.win && ghFlow.win.close(); } catch (_) {} }
     ghFlow = null; ghBusy = false;
   }
   async function linkGitHub() {
     if (ghBusy || ghFlow) return;
+    ghErr = "";
     const w = openPopup(null, "Opening GitHub…");     // now, while the click still counts
     ghBusy = true; paintSettings();
     const r = await post("/github", { cmd: "start" }).catch(() => ({ ok: false, error: "Couldn't reach this system's server." }));
@@ -392,6 +397,9 @@
       if (p.status === "pending" || p.ok === false && !p.status) { ghFlow.timer = setTimeout(poll, every); return; }
       const done = p.status === "ok";
       stopGitHub();
+      if (!done) ghErr = p.error ? (/linked to another Dorna account/.test(p.error)
+          ? p.error + " Sign in to that Dorna account and remove it under Settings → Account → GitHub, then link it here."
+          : p.error) : p.status === "denied" ? "GitHub linking was cancelled." : "The code expired — try again.";
       if (done && status && p.github_links) { status.github_links = p.github_links; status.github = p.github || status.github; }
       toast(done ? `${p.login} linked — accept GitHub's invitations to see your projects there`
         : p.error || (p.status === "denied" ? "GitHub linking was cancelled" : "The code expired — try again"), done ? "ok" : "bad");
