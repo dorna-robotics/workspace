@@ -606,8 +606,8 @@ function renderRail() {
   const off = P ? P.rail_offset : null;     // the scene's rail_cfg.offset (null: not set)
   $("#railOffset").hidden = !P || !P.rail_axis;
   $("#railOffset").innerHTML = off === null || off === undefined || off === ""
-    ? `Offset: <b>not set</b> <span class="mono">rail_cfg.offset</span> — homing lands on the rail's own zero`
-    : `Offset: <b class="mono">${esc(off)} mm</b> <span class="mono">rail_cfg.offset</span>`;
+    ? `Rail offset: <b>not set yet</b>`
+    : `Rail offset: <b>${esc(off)} mm</b>`;
   $("#railHome").hidden = $("#railRefresh").hidden = P && !P.rail_axis;
   if (P && !P.rail_axis) { st.innerHTML = `<span class="muted">This robot has no rail.</span>`; return; }
   if (!info) { st.innerHTML = `<span class="muted">Reading the robot…</span>`; return; }
