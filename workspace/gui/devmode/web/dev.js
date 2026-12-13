@@ -55,16 +55,8 @@ function showTab(t) {
   history.replaceState(null, "", `?project=${encodeURIComponent(PROJECT)}#${t}`);
   setAiContext();
   ({ scene: openScene, workflow: openWorkflow, hmi: openHmi, calibration: openCalibration })[t]();
-  syncFrame(); placeView(); placeHead();
-  renderRun(); showWfMsg();
-}
-// the project (name, state, run controls) leads the open tab's bar: the top bar
-// is the same on every page, so it has no row of its own
-function placeHead() {
-  const bar = document.querySelector(`#dvMain .dv-pane[data-pane="${tab}"] .dv-toolbar`)
-    || document.getElementById(tab === "workflow" ? "wfBar" : "sbBar");
-  const head = document.getElementById("dvHead");
-  if (bar && head.parentElement !== bar) bar.prepend(head);
+  syncFrame(); placeView();
+  showWfMsg();
 }
 $$("#dvRail button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -292,8 +284,7 @@ function pushMenus() {
 function onSelect({ name, type }) {
   sbSel = name ? { name, type } : null;
   const menu = !!name && hasMenu(name);
-  $("#sbSel").textContent = !name ? "Components with settings show a settings button in the list."
-    : `${name} · ${type || "component"}` + (menu ? "" : " — no settings");
+  $("#sbSel").textContent = !name ? "" : `${name} · ${type || "component"}` + (menu ? "" : " · no settings");
   $("#sbParams").hidden = !menu;
   $("#sbEditPart").hidden = !info?.own_types.includes(type);
   if (menu) openParams(name);
@@ -496,7 +487,7 @@ function wireColbox(el, name, f, win) {
   list.innerHTML = Object.entries(el._boxes).map(([sol, bs]) => bs.map((_, i) =>
     (multi ? `<div class="section-label">${esc(sol)} · box ${i + 1}</div>` : "")
     + row("Size (mm)", "scale", sol, i) + row("Center (mm)", "pose", sol, i)).join("")).join("")
-    + `<button class="btn btn-ghost btn-sm" data-colbox-reset>Use the ${f.default && Object.keys(f.default).length ? "library's" : "model's"} box</button>`;
+    + `<button class="btn" data-colbox-reset>Use the ${f.default && Object.keys(f.default).length ? "library's" : "model's"} box</button>`;
   const fill = () => {
     for (const inp of list.querySelectorAll("input[data-cb]")) {
       if (inp === document.activeElement) continue;
@@ -625,7 +616,7 @@ function fieldHtml(f, portList = []) {
     const rows = Array.isArray(v) && v.length ? v : [[null, 1, 0.25]];
     input = `<div class="dv-io" id="${id}" data-key="${esc(f.key)}">
       <div class="dv-io-head muted dv-small"><span>Pin</span><span>Value</span><span>Wait</span></div>
-      ${rows.map(ioRow).join("")}<button class="btn btn-ghost btn-sm" data-io-add>+ Add a step</button></div>`;
+      ${rows.map(ioRow).join("")}<button class="btn" data-io-add>+ Add a step</button></div>`;
   } else if (f.kind === "bool") {
     input = `<label class="switch"><input type="checkbox" id="${id}" data-key="${esc(f.key)}" ${f.value ? "checked" : ""}/>
       <span>${f.key === "simulation" ? (f.value ? "Simulated" : "Real device") : (f.value ? "On" : "Off")}</span></label>`;
@@ -678,11 +669,14 @@ async function setView(v) {
   side = v === "recipes" || v === "replay" ? v : null;
   if (v) { $("#dvMain").dataset.wv = v; openScene(); } else delete $("#dvMain").dataset.wv;
   $$("#wfSeg button").forEach(b => b.classList.toggle("on", b.dataset.wv === v));
+  $("#wfSel").value = v;
   syncFrame(); placeView();
-  renderRun(); showWfMsg();
+  showWfMsg();
   if (v === "flow") openChart();
 }
 $$("#wfSeg button").forEach(b => b.onclick = () => setView(b.dataset.wv));
+// a portrait tablet: the same four views as a dropdown (the switch doesn't fit)
+$("#wfSel").onchange = async (e) => { await setView(e.target.value); e.target.value = wv; };
 
 async function openChart() {
   try { wf = await api("/workflow"); } catch (e) { banner(`Flowchart: ${esc(e.message)}`, true); }
@@ -711,6 +705,21 @@ function openHmi() {
 }
 $("#hmiOpen").href = `${pageUrl()}&pendant=1`;
 $("#hmiReload").onclick = () => { $("#hmiFrame").src = `${pageUrl()}&pendant=1&hosted=1`; };
+// The project's two screens, Main and Parameters: the bar's switch presses the
+// pendant's own tab (its rail is hidden here) and follows it when the page
+// changes it itself (Parameters before launch, Main once launched).
+const hmiDoc = () => $("#hmiFrame").contentDocument;
+function hmiSync() {
+  const on = hmiDoc()?.querySelector(".pendant-tab.active")?.dataset.ptab;
+  if (on && on !== "project" && on !== "params") hmiDoc().querySelector('.pendant-tab[data-ptab="project"]')?.click();
+  $$("#hmiSeg button").forEach(b => b.classList.toggle("on", b.dataset.ptab === (on === "params" ? "params" : "project")));
+}
+$$("#hmiSeg button").forEach(b => b.onclick = () => { hmiDoc()?.querySelector(`.pendant-tab[data-ptab="${b.dataset.ptab}"]`)?.click(); hmiSync(); });
+$("#hmiFrame").addEventListener("load", () => {
+  const rail = hmiDoc()?.getElementById("pendantRail");
+  if (rail) new MutationObserver(hmiSync).observe(rail, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  hmiSync();
+});
 
 // ── 4 · Calibration ─────────────────────────────────────────────────
 function openCalibration() {
@@ -858,7 +867,8 @@ function relayBuilder(w) {
   const ls = w.document.getElementById("sbLoadStatus");       // "Importing scene n/N"
   if (ls) new MutationObserver(() => {
     const t = ls.style.display === "none" ? "" : ls.textContent.trim();
-    if (t) notify({ id: "sbload", level: "info", label: "Scene", text: t }); else unnotify("sbload");
+    if (t) notify({ id: "sbload", level: "info", label: "Scene", text: t });
+    else { unnotify("sbload"); syncFrame(); }       // a finished load puts the builder back on Scene: Recipes / Replay stay
   }).observe(ls, { attributes: true, childList: true, subtree: true, characterData: true });
 }
 
@@ -869,9 +879,6 @@ function relayWorkflow() {
   // hidden here (two bars at most): they show in this page's top bar instead
   watchLine(d?.getElementById("deskHeadMsg") || d?.getElementById("deskMsg"), (m) => { wfMsg = m; showWfMsg(); });
   wfActions(d);
-  const ctl = d?.getElementById("controls");
-  if (ctl) new MutationObserver(renderRun).observe(ctl, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
-  renderRun();
 }
 const onProjectPage = () => tab === "workflow" && !wv;
 // To the project page; false when it couldn't go (an unsaved flowchart kept open).
@@ -880,8 +887,9 @@ async function goProjectPage() {
   await setView("");
   return onProjectPage();
 }
-// The project page's Info and Files buttons, on the Workflow bar (its own head
-// row is hidden here): a tap presses the page's own button.
+// The project page's Info and Files buttons, at the right of the bar on every
+// tab (its own head row is hidden here): a tap opens the project page and
+// presses the page's own button, so its window opens where it belongs.
 function wfActions(d) {
   const box = $("#wfActs");
   box.innerHTML = "";
@@ -889,10 +897,10 @@ function wfActions(d) {
     const src = d?.getElementById(id);
     if (!src) continue;
     const b = document.createElement("button");
-    b.className = "btn btn-ghost btn-icon";
+    b.className = "btn btn-icon";
     b.title = src.title; b.setAttribute("aria-label", src.title.split(" —")[0]);
     b.innerHTML = src.innerHTML;
-    b.onclick = () => d.getElementById(id)?.click();
+    b.onclick = async () => { if (await goProjectPage()) $("#wfFrame").contentDocument?.getElementById(id)?.click(); };
     box.appendChild(b);
   }
 }
@@ -906,49 +914,6 @@ function showWfMsg() {
   if (!k) return unnotify("wf");
   notify({ id: "wf", level: m.level, label: "Workflow", text: m.text,
            actions: here ? [] : [{ label: "Open Workflow", primary: true, wire: (b) => { b.onclick = () => { unnotify("wf"); goProjectPage(); }; } }] });
-}
-
-// The strip mirrors the sidebar's buttons. A tap presses the sidebar's
-// own (its gates, run parameters and sounds); Park and Kill are held here
-// (a hold can't be passed on) and send the command. Start with a device
-// down, and Replan, open their dialogs — on the project page.
-function renderRun() {
-  const box = $("#dvRun");
-  const ctl = $("#wfFrame").contentDocument?.getElementById("controls");
-  box.hidden = !ctl || !ctl.children.length || onProjectPage();
-  if (box.hidden) return;
-  const src = [...ctl.children].filter(el => el.matches("button, .ctrl-starting") && el.textContent.trim() !== "Parameters");
-  const key = src.map(el => `${el.textContent}|${el.disabled}`).join(";");
-  if (box.dataset.key === key) return;
-  box.dataset.key = key;
-  box.innerHTML = "";
-  for (const el of src) {
-    const label = el.textContent.trim();
-    if (!el.matches("button")) { box.insertAdjacentHTML("beforeend", `<span class="muted dv-small">${esc(label)}</span>`); continue; }
-    const verb = label.toLowerCase();
-    const b = document.createElement("button");
-    b.className = el.className.split(/\s+/).filter(c => /^btn/.test(c)).join(" ");
-    b.textContent = label;
-    b.disabled = el.disabled;
-    if (el.title && !/^Hold /.test(el.title)) b.title = el.title;
-    if (verb === "park" || verb === "kill") {
-      wireCommand(b, verb, async () => {
-        await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/cmd`, { method: "POST", body: JSON.stringify({ cmd: verb }) });
-        pollStatus();
-      });
-    } else {
-      b.onclick = async () => {
-        let there = verb === "replan";
-        if (verb === "start" || verb === "resume") {
-          const st = await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/status`).catch(() => ({}));
-          there = !!st.devices_summary?.blocking;
-        }
-        if (there && !(await goProjectPage())) return;    // its dialog opens where it shows
-        el.click();
-      };
-    }
-    box.appendChild(b);
-  }
 }
 
 // Tools: the bench's other programs, as the old start page linked them —

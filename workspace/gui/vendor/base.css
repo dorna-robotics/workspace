@@ -251,6 +251,36 @@ a:hover { color: var(--accent-h); }
 [data-theme="light"] .btn-ghost   { background: transparent; color: var(--muted); }
 [data-theme="light"] .btn-ghost:hover:not(:disabled) { background: rgba(0,0,0,0.04); color: var(--text); }
 [data-theme="light"] .btn.active  { background: var(--accent-dim); color: var(--accent); }
+[data-theme="light"] .btn-warn    { background: #d8651e; color: #fff; }
+[data-theme="light"] .btn-warn:hover:not(:disabled) { background: #c4541a; }
+
+/* One size for every button in a window (dialogs, Settings) and in a
+   page's tool bar: 44 px (a tablet finger), the same text as everywhere.
+   One close button too: 44 px, the same ×. */
+.modal .btn, .set-modal .btn, .dv-toolbar .btn, .confirm-actions .btn, .dv-win .btn { min-height: 44px; padding-block: 0; justify-content: center; }
+.modal .btn-icon, .dv-toolbar .btn-icon { min-width: 44px; padding-inline: 0; }
+.modal-head [data-close], .set-x { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none; }
+.modal-head [data-close] svg, .set-x svg { width: 16px; height: 16px; }
+.modal-foot:empty { display: none; }
+
+/* ── Switch between views — ONE look everywhere (Project / Flowchart /
+   Recipes / Replay, Main / Parameters, GitHub link / Zip / Folder, 3D /
+   Schedule): a sunken track, the chosen one raised. 44 px tall. */
+.seg { display: inline-flex; gap: var(--space-1); padding: var(--space-1); background: var(--surface2); border-radius: var(--radius-sm); flex: none; }
+.seg > button { min-height: 36px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-xs); background: transparent;
+  color: var(--muted); font: 600 var(--text-md) var(--font); cursor: pointer; white-space: nowrap;
+  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.seg > button:hover { color: var(--text); }
+.seg > button:focus-visible { outline: none; box-shadow: var(--glow); }
+.seg > button.on, .seg > button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.seg.seg-fill { display: flex; }
+.seg.seg-fill > button { flex: 1; }
+
+/* ── Choosing a file — ONE look for every upload: an Upload button (the
+   up-arrow icon), the chosen file's name beside it. */
+.file-pick { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.file-pick .btn { flex: none; min-height: 44px; }
+.file-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-md); }
 
 /* ── Status Pills ─────────────────────────────────────────────────────── */
 .pill {
@@ -559,13 +589,14 @@ a:hover { color: var(--accent-h); }
    to what they act on. */
 .page-head {
   display: flex; align-items: center; gap: var(--space-3);
-  min-height: 56px; padding: var(--space-1) var(--space-5);
+  /* 64 px: the same height as Developer mode's bar (dev.css .dv-bar) */
+  height: 64px; padding: 0 var(--space-4);
   border-bottom: 1px solid var(--border2); background: var(--surface);
   flex-shrink: 0; min-width: 0; box-sizing: border-box;
   transition: border-bottom-color var(--motion-slow) var(--ease);
 }
 .page-head-title { min-width: 0; flex: 0 1 auto; display: flex; flex-direction: column; line-height: 1.2; }
-.page-head-name { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-head-name { font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-head-sub { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-head-kicker { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; white-space: nowrap; }
 .page-head .pill { flex: none; white-space: nowrap; }
@@ -585,14 +616,6 @@ html:not(.hosted) .page-head > .msg-line { display: none !important; }
 .page-head[data-state="warn"] { border-bottom-color: var(--amber); }
 .page-head[data-state="bad"]  { border-bottom-color: var(--red); }
 .page-head[data-state="ok"]:has(.pill.ok .dot.pulse) { border-bottom-color: var(--accent); }
-/* outside Developer mode the head row folds into the top bar (main's
-   one-row header), so the bar carries the same underline */
-.ws-header, .pendant-nav { transition: border-bottom-color var(--motion-slow) var(--ease); }
-.ws-header[data-state="ok"],   .pendant-nav[data-state="ok"]   { border-bottom-color: var(--green); }
-.ws-header[data-state="warn"], .pendant-nav[data-state="warn"] { border-bottom-color: var(--amber); }
-.ws-header[data-state="bad"],  .pendant-nav[data-state="bad"]  { border-bottom-color: var(--red); }
-.ws-header[data-state="ok"]:has(.pill.ok .dot.pulse),
-.pendant-nav[data-state="ok"]:has(.pill.ok .dot.pulse) { border-bottom-color: var(--accent); }
 /* a page's title in its body (System, Orchestrator) */
 .page-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.2px; margin: 0 0 var(--space-5); }
 .topbar-actions { display: flex; align-items: center; gap: 4px; }
@@ -653,10 +676,10 @@ html.ai-open :is(.confirm-overlay, .modal-overlay, .launch-card.lc-page) { right
 .confirm-overlay.hiding { opacity: 0; }
 
 .confirm-dialog {
-  width: min(340px, calc(100% - 40px));
+  width: min(520px, calc(100% - 40px));
   background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   display: flex; flex-direction: column; align-items: center;
-  padding: 28px 24px 20px; gap: 6px;
+  padding: 32px 28px 24px; gap: 8px;
   animation: confirmIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
 }
 .confirm-dialog.confirm-out { animation: confirmOut 0.16s ease-in forwards; }

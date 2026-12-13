@@ -57,8 +57,8 @@ export function openComponentBuilder({ api, type: editType = null, onSaved = nul
             <button class="on" id="cbTagsBtn" type="button" title="Anchor names" aria-label="Anchor names" aria-pressed="true">${ICON.tags}</button></div></div>
         <div class="cb-panel">
           <div class="dv-kw"><span>Model (.glb, .obj + .mtl, .step, .stl; mm, origin at the base center)</span>
-            <div class="cb-row"><label class="btn btn-primary" id="cbFileBtn">Choose a model…<input type="file" accept=".glb,.obj,.mtl,.step,.stp,.stl,.ply,.3mf,.off,.dae,.gltf,.bin,.png,.jpg,.jpeg,.bmp,.tga" multiple id="cbFile" hidden></label>
-              <span class="muted dv-small" id="cbDims"></span></div></div>
+            <div class="cb-row file-pick"><label class="btn" id="cbFileBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload model<input type="file" accept=".glb,.obj,.mtl,.step,.stp,.stl,.ply,.3mf,.off,.dae,.gltf,.bin,.png,.jpg,.jpeg,.bmp,.tga" multiple id="cbFile" hidden></label>
+              <span class="file-pick-name" id="cbDims"></span></div></div>
           <div class="cb-row">
             <label class="dv-kw"><span>Units in the file</span><select class="input" id="cbUnits">
               <option value="1">millimetres</option><option value="10">centimetres</option><option value="1000">metres</option><option value="25.4">inches</option></select></label>
@@ -490,7 +490,7 @@ function onModel(obj, fname, refit) {
   fitView();
   applyTheme(R);
   $(".cb-drop").hidden = true;
-  $("#cbFileBtn").childNodes[0].textContent = "Replace the model…";
+  $("#cbFileBtn").childNodes[1].textContent = "Replace";
   say("Describe what the part needs, or check the anchors and collision boxes, then save.");
   const soup = meshSoup(wrap);
   st.soup = soup;

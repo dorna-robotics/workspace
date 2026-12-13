@@ -89,9 +89,7 @@ function chooseStart() {
   view.innerHTML = `<div class="dv-flow-empty"><h3>No flowchart yet</h3>
     <p>A project has one workflow, for one sample — the scheduler runs the batch. Describe it to the AI, or start a blank chart here.</p>
     <div class="dv-flow-row dv-flow-center">
-      <button class="btn btn-primary" id="afBlank" type="button">Blank chart</button>
-      <button class="btn btn-ghost" id="afClose" type="button">Close</button></div></div>`;
-  view.querySelector("#afClose").onclick = closeFlowchart;
+      <button class="btn btn-primary" id="afBlank" type="button">Blank chart</button></div></div>`;
   view.querySelector("#afBlank").onclick = () => {
     name = (project || "workflow").replace(/[^A-Za-z0-9_-]+/g, "_");
     doc = { id: name, title: (project || "Workflow").replace(/_/g, " "), item: { name: "sample", label: "Samples" },
@@ -112,22 +110,21 @@ async function load(n) {
 
 // ── drawing ──────────────────────────────────────────────────────────
 function frame() {
-  // two rows: the title, its state and Close; then Add ▾ | Arrange, Delete … Save
+  // one row: Add ▾, Arrange, Delete | the chart's title and state … Save
+  // (the bar above switches views, so there is no Close here)
   view.innerHTML = `<div class="dv-flow-bar">
-      <div class="dv-flow-row"><b id="afTitle" class="dv-flow-title"></b><span class="dv-flow-pill" id="afState"></span><span class="spacer"></span>
-        <button class="btn btn-ghost btn-icon dv-flow-x" id="afClose" type="button" title="Close" aria-label="Close">${ico('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>')}</button></div>
       <div class="dv-flow-row dv-flow-tools">
         <div class="dv-flow-add"><button class="btn" id="afAdd" type="button" aria-haspopup="menu" aria-expanded="false">${ico('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>', 14)}Add${ico('<polyline points="6 9 12 15 18 9"/>', 12)}</button>
           <div class="dv-flow-menu" id="afAddMenu" role="menu" hidden>${["step", "measure", "decision", "hmi", "manual"].map((k) => `<button role="menuitem" type="button" data-add="${k}"><i class="dv-flow-sw" style="--sw:${KINDS[k].stroke}"></i>${KINDS[k].label}</button>`).join("")}</div></div>
+        <button class="btn" id="afArrange" type="button" title="Lay the chart out again">Arrange</button>
+        <button class="btn btn-danger" id="afDelete" type="button" title="Delete the selection (Delete key)">Delete</button>
         <span class="dv-flow-sep" aria-hidden="true"></span>
-        <button class="btn btn-ghost" id="afArrange" type="button" title="Lay the chart out again">Arrange</button>
-        <button class="btn btn-ghost" id="afDelete" type="button" title="Delete the selection (Delete key)">Delete</button>
+        <b id="afTitle" class="dv-flow-title"></b><span class="dv-flow-pill" id="afState"></span>
         <span class="spacer"></span>
-        <button class="btn btn-ghost dv-flow-sidebtn" id="afSideBtn" type="button" aria-pressed="false" title="Show the details panel">${ico('<rect x="3" y="4" width="18" height="16" rx="3"/><line x1="15" y1="4" x2="15" y2="20"/>')}<span>Details</span></button>
+        <button class="btn dv-flow-sidebtn" id="afSideBtn" type="button" aria-pressed="false" title="Show the details panel">${ico('<rect x="3" y="4" width="18" height="16" rx="3"/><line x1="15" y1="4" x2="15" y2="20"/>')}<span>Details</span></button>
         <button class="btn btn-primary" id="afSave" type="button" title="Check the chart and save it to the project's flow/ folder">Save</button></div></div>
     <div class="dv-flow-body"><div class="dv-flow-paper" id="afPaper"></div><aside class="dv-flow-side" id="afSide"></aside></div>
     <div class="dv-flow-msgs" id="afMsgs"></div>`;
-  view.querySelector("#afClose").onclick = closeFlowchart;
   const addBtn = view.querySelector("#afAdd"), menu = view.querySelector("#afAddMenu");
   const menuOpen = (on) => {
     menu.hidden = !on; addBtn.setAttribute("aria-expanded", String(on));

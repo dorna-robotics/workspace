@@ -84,7 +84,7 @@ _PAGES_DOC = ("projects: the list of all projects; operator: a project's operato
               "system: Settings → Updates (what's installed, installing the latest)")
 
 TOOLS = [
-    _tool("list_projects", "List the projects on this robot with their state (offline / idle / running …)."),
+    _tool("list_projects", "List the projects on this system with their state (offline / idle / running …)."),
     _tool("list_project_files", "List a project's files (or one folder of it).",
           {"project": _P, "dir": {"type": "string", "description": "A folder inside the project, e.g. 'scene' or 'hmi'."}}),
     _tool("read_project_file", "Read a text file of a project (scene/*.j2, launch.yaml, recipes.j2, actions*.py, hmi/…). "
@@ -140,8 +140,8 @@ TOOLS = [
     _tool("read_hmi_spec", "The project's HMI: which files make the Main page (launch.yaml pendant:) and the Parameters "
           "page (setup:), the run-parameter schema file (default:), and what is in hmi/. Edit them with the file tools.",
           {"project": _P}),
-    _tool("create_project", "Make a new project on this robot: the starter project copied into the projects folder "
-          "(~/Downloads/projects/<name>), on the chosen chassis, added to this robot's projects, and (logged in) "
+    _tool("create_project", "Make a new project on this system: the starter project copied into the projects folder "
+          "(~/Downloads/projects/<name>), on the chosen chassis, added to this system's projects, and (logged in) "
           "given its private GitHub repository. Never make a "
           "project by hand with the file tools.",
           {"name": {"type": "string", "description": "letters, digits, - and _ (e.g. vial_capping)"},
@@ -164,12 +164,12 @@ TOOLS = [
           "repository — only when the user asks. You are named as co-author. When GitHub has changes from "
           "elsewhere the version stays saved here: then reconcile (project_conflicts, pull_project).",
           {"project": _P, "message": {"type": "string", "description": "what changed, one line"}}, ["message"]),
-    _tool("project_conflicts", "Before combining this robot's changes with newer ones on GitHub: what a pull would "
+    _tool("project_conflicts", "Before combining this system's changes with newer ones on GitHub: what a pull would "
           "meet, nothing changed — how many versions each side has, unsaved edits here, and each file both sides "
-          "changed in the same lines, as git's merge leaves it (<<<<<<< this robot / ======= / >>>>>>> GitHub).",
+          "changed in the same lines, as git's merge leaves it (<<<<<<< this system / ======= / >>>>>>> GitHub).",
           {"project": _P}),
-    _tool("pull_project", "Bring in changes made on GitHub (another robot, or a person on github.com), merge them "
-          "with this robot's, and push the result — only when the user asks: pulling is never automatic, and it "
+    _tool("pull_project", "Bring in changes made on GitHub (another system, or a person on github.com), merge them "
+          "with this system's, and push the result — only when the user asks: pulling is never automatic, and it "
           "waits for the user's approval. Refused during a run. Without `resolved`, nothing changes and the files "
           "are named when both sides changed the same lines. To reconcile: save_project_version first if there are "
           "unsaved edits, then project_conflicts, then write each conflicted file's combined content — keep both "
@@ -178,7 +178,7 @@ TOOLS = [
           {"project": _P, "resolved": {"type": "object", "description": "conflicted path → its whole combined "
                                        "content (a string), or null to delete the file; every conflicted file",
                                        "additionalProperties": {"type": ["string", "null"]}}}),
-    _tool("keep_local", "Keep files on this robot only: gitignore patterns (e.g. flow/ or data/*.csv) added to the "
+    _tool("keep_local", "Keep files on this system only: gitignore patterns (e.g. flow/ or data/*.csv) added to the "
           "project's .gitignore, those files taken out of the versions (they stay on disk), saved and pushed. "
           "Earlier versions on GitHub still hold what was saved before. To share them again, remove the lines "
           "from .gitignore with edit_project_file.",
@@ -289,7 +289,7 @@ def _name(session, args):
     if not name:
         raise ToolError("no project: name one (list_projects shows them) — the user has none open")
     if ORCH is not None and name not in ORCH.workspaces:
-        raise ToolError(f"no project named {name!r} — list_projects shows the projects on this robot")
+        raise ToolError(f"no project named {name!r} — list_projects shows the projects on this system")
     return name
 
 
@@ -435,7 +435,7 @@ def t_list_projects(session, a):
         st = statuses.get(name) or {}
         out.append(f"{name}{' (' + ws.label + ')' if ws.label else ''}: {st.get('state', '?')}"
                    f"{' — ' + str(st.get('last_error'))[:160] if st.get('last_error') else ''}")
-    return "\n".join(out) or "no projects on this robot yet", []
+    return "\n".join(out) or "no projects on this system yet", []
 
 
 def t_list_project_files(session, a):
@@ -956,7 +956,7 @@ def t_read_upload(session, a):
         last = int(a.get("last_page") or first + 19)
         txt = uploads.pdf_text(path, first, last)
         if txt is None:
-            raise ToolError("the PDF's text could not be read on this robot (it was shown to you as a document "
+            raise ToolError("the PDF's text could not be read on this system (it was shown to you as a document "
                             "when attached)")
         return f"{head}\n{txt}", []
     if ext == ".zip":
@@ -1079,7 +1079,7 @@ def _model_json(session, rec):
         try:
             import trimesh
         except ImportError:
-            raise ToolError(f"{ext} files can't be converted on this robot — export the model as .glb")
+            raise ToolError(f"{ext} files can't be converted on this system — export the model as .glb")
         tmp = src.with_name(src.stem + ".conv.glb")
         try:
             trimesh.load(str(src), force="mesh").export(str(tmp))
@@ -1269,7 +1269,7 @@ def t_create_project(session, a):
     session.project = added.get("name") or a["name"]
     _github().kick(ORCH)
     return (f"made {session.project} at {Path(added.get('path_to_file', '')).parent} on {a['chassis']} "
-            "(added to this robot's projects; its first version goes to GitHub by itself in about a minute — "
+            "(added to this system's projects; its first version goes to GitHub by itself in about a minute — "
             "later changes when the user saves them there)"), []
 
 
@@ -1355,7 +1355,7 @@ def t_save_project_version(session, a):
             p = gh.push(d, name)
             return f"saved {r['short']} and pushed it to {p.get('url')}", []
         except (gh.GitError, ValueError) as e:
-            return f"saved {r['short']} on this robot; not pushed: {e}", []
+            return f"saved {r['short']} on this system; not pushed: {e}", []
     except (gh.GitError, ValueError, OSError) as e:
         raise ToolError(str(e))
 
@@ -1367,7 +1367,7 @@ def t_project_conflicts(session, a):
         r = gh.conflicts(str(project_dir(name)), name)
     except (gh.GitError, ValueError, OSError) as e:
         raise ToolError(str(e))
-    out = [f"GitHub has {r['behind']} version(s) this robot hasn't; this robot has {r['ahead']} GitHub hasn't."]
+    out = [f"GitHub has {r['behind']} version(s) this system hasn't; this system has {r['ahead']} GitHub hasn't."]
     if r["unsaved"]:
         out.append("unsaved edits here (save_project_version before pulling): " + ", ".join(r["unsaved"][:40]))
     if not r["conflicts"]:
@@ -1402,7 +1402,7 @@ def t_pull_project(session, a):
     else:
         said = f"pulled {r['pulled']} version(s)" + (" and merged them" if r.get("merged") else "")
     if r.get("bench"):
-        said += "; made this robot's scene/bench.j2 (simulation on) — its addresses still to fill in"
+        said += "; made this system's scene/bench.j2 (simulation on) — its addresses still to fill in"
     try:
         p = gh.push(d, name)
         said += f"; pushed {p.get('short') or ''}".rstrip()
@@ -1418,7 +1418,7 @@ def t_keep_local(session, a):
         r = gh.ignore(str(project_dir(name)), name, a["patterns"], _email(), by_ai=True)
     except (gh.GitError, ValueError, OSError) as e:
         raise ToolError(str(e))
-    return (f"kept on this robot only: {', '.join(r['ignored'])}; taken out of the versions: "
+    return (f"kept on this system only: {', '.join(r['ignored'])}; taken out of the versions: "
             f"{len(r['untracked'])} file(s); saved {r['saved']}" + (f", pushed {r['pushed']}" if r.get("pushed") else "")), []
 
 
@@ -1483,13 +1483,13 @@ LABELS = {
     "create_project": lambda a: f"Making the project {a.get('name', '')}",
     "project_versions": lambda a: "Checking the project's versions",
     "save_project_version": lambda a: "Saving a version to GitHub",
-    "project_conflicts": lambda a: "Comparing this robot's changes with GitHub's",
+    "project_conflicts": lambda a: "Comparing this system's changes with GitHub's",
     "pull_project": lambda a: "Combining the changes from GitHub" if a.get("resolved") else "Pulling changes from GitHub",
     "open_page": lambda a: "Opening " + {"projects": "the projects", "system": "Updates",
                                          "scene_builder": f"the Scene Builder{' with ' + a['project'] if a.get('project') else ''}",
                                          "operator": f"{a.get('project') or 'the project'} (run)"}.get(
                                              a.get("page"), a.get("project") or "the project"),
-    "keep_local": lambda a: "Keeping " + ", ".join(a.get("patterns") or []) + " on this robot only",
+    "keep_local": lambda a: "Keeping " + ", ".join(a.get("patterns") or []) + " on this system only",
     "read_docs": lambda a: f"Reading {a.get('path', '')}",
     "search_docs": lambda a: f"Searching for “{a.get('pattern', '')}”",
     "list_uploads": lambda a: "Listing the attached files",
@@ -1541,7 +1541,7 @@ def approval(session, name, args):
         res = args.get("resolved") or {}
         return (f"Pull the changes on GitHub into {proj}"
                 + (f", with the overlapping edits in {', '.join(sorted(res))} combined" if res else "")
-                + ", and push the result — its files on this robot change to include them (never during a run; "
+                + ", and push the result — its files on this system change to include them (never during a run; "
                 "unsaved edits here are never overwritten).")
     if name == "device_command":
         verb = "Recover" if args.get("action") == "recover" else "Release"
@@ -1591,7 +1591,7 @@ def approval_outcome(name, args):
     if name in ("fs_write", "fs_edit"):
         return "A file on the robot changes"
     if name == "pull_project":
-        return "The project on this robot takes in the changes from GitHub"
+        return "The project on this system takes in the changes from GitHub"
     if name == "run_command":
         # the assistant's own reason says what the command is for
         return (a.get("reason") or "").strip() or "The assistant runs a command on the robot"

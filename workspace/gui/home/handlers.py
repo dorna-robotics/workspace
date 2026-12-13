@@ -188,6 +188,43 @@ class NewProjectHandler(_Base):
         await self.run(P.new_project, args)
 
 
+# Folder on this system ▸ Browse: the folders a project can be imported from —
+# the home folder and USB drives, each folder marked when it is a project.
+_BROWSE_ROOTS = ("/home", "/media", "/mnt")
+
+
+def _browse(path: str) -> dict:
+    user = P._invoker()[0]
+    home = os.path.realpath(os.path.expanduser(f"~{user}" if user else "~"))
+    path = os.path.realpath(os.path.expanduser(path.strip())) if path and path.strip() else P.projects_dir()
+    if os.path.isfile(path):
+        path = os.path.dirname(path)
+    if not any(path == r or path.startswith(r + "/") for r in _BROWSE_ROOTS) or not os.path.isdir(path):
+        path = home if os.path.isdir(home) else "/home"
+    dirs = []
+    try:
+        for e in sorted(os.scandir(path), key=lambda e: e.name.lower()):
+            if e.name.startswith(".") or e.name in P.COPY_SKIP or not e.is_dir(follow_symlinks=False):
+                continue
+            proj = os.path.isfile(os.path.join(e.path, "main.py")) and os.path.isfile(os.path.join(e.path, "launch.yaml"))
+            dirs.append({"name": e.name, "path": e.path, "project": proj})
+    except OSError:
+        pass
+    parent = os.path.dirname(path)
+    up = parent if parent != path and any(parent == r or parent.startswith(r + "/") for r in _BROWSE_ROOTS) else None
+    here = os.path.isfile(os.path.join(path, "main.py")) and os.path.isfile(os.path.join(path, "launch.yaml"))
+    return {"path": path, "parent": up, "project": here, "dirs": dirs}
+
+
+class BrowseHandler(_Base):
+    async def get(self):
+        if not self.gate():
+            return
+        self.set_header("Cache-Control", "no-store")
+        out = await asyncio.get_running_loop().run_in_executor(None, _browse, self.get_argument("path", ""))
+        self.write(out)
+
+
 class ImportHandler(_Base):
     async def post(self, kind):
         if kind == "zip":
@@ -218,5 +255,6 @@ def home_routes(orch, version: str = ""):
         (r"/home/api/projects/([^/]+)/(rename|copy|delete)", ProjectActionHandler, o),
         (r"/home/api/new", NewProjectHandler, o),
         (r"/home/api/import/(git|zip|path)", ImportHandler, o),
+        (r"/home/api/browse", BrowseHandler, o),
         (r"/home/(.*)", NoCacheStaticFileHandler, {"path": WEB_DIR}),
     ]

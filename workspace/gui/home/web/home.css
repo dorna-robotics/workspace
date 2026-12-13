@@ -10,19 +10,8 @@
 .home-count { color: var(--muted); font-size: var(--text-sm); }
 
 /* Import / New — small square buttons */
-.sq-btn {
-  width: 56px; height: 56px; flex-shrink: 0;
-  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  border: 1px solid var(--border2); border-radius: var(--radius-md);
-  background: var(--surface); color: var(--text);
-  font: 600 var(--text-xs) var(--font); cursor: pointer;
-  transition: border-color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
-}
-.sq-btn:hover { border-color: var(--accent); }
-.sq-btn:focus-visible { outline: none; box-shadow: var(--glow); }
-.sq-btn:active { background: var(--surface2); }
-.sq-btn[hidden] { display: none; }
-.sq-btn svg { color: var(--accent); }
+.home-head .btn { min-height: 44px; }
+.home-head .btn[hidden] { display: none; }
 
 /* ── Card grid ─────────────────────────────────────────────────────── */
 .proj-grid {
@@ -138,12 +127,6 @@
 .menu hr { border: 0; border-top: 1px solid var(--border2); margin: var(--space-1) 2px; }
 
 /* ── Modals ─────────────────────────────────────────────────────────── */
-.seg { display: flex; gap: var(--space-1); padding: var(--space-1); background: var(--surface2); border-radius: var(--radius-sm); }
-.seg-btn {
-  flex: 1; min-height: 44px; border: none; border-radius: var(--radius-xs);
-  background: transparent; color: var(--muted); font: 600 var(--text-md) var(--font); cursor: pointer;
-}
-.seg-btn.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 [data-pane][hidden] { display: none; }
 
 .chassis-pick { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
@@ -183,7 +166,22 @@
   .proj-grid { grid-template-columns: 1fr; gap: var(--space-4); }
   .chassis-pick { grid-template-columns: 1fr; }
   .seg { flex-direction: column; }
-  .sq-btn { width: 52px; height: 52px; }
 }
 #ghUser { flex: 1; min-width: 0; min-height: 44px; }
 #ghPerm { min-height: 44px; flex-shrink: 0; }
+
+/* ── Import ▸ Folder on this system ▸ Browse (home.js browse) ──────── */
+.file-pick .input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; }
+.fold { border: 1px solid var(--border2); border-radius: var(--radius-md); overflow: hidden; }
+.fold[hidden] { display: none; }
+.fold-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border2); background: var(--surface2); }
+.fold-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--muted); direction: rtl; text-align: left; }
+.fold-list { max-height: 300px; overflow-y: auto; }
+.fold-row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-4);
+  border-top: 1px solid var(--border2); font: 500 var(--text-md) var(--font); color: var(--text); cursor: pointer; }
+.fold-row:first-child { border-top: 0; }
+.fold-row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-row:hover { background: var(--surface2); }
+.fold-row:focus-visible { outline: none; box-shadow: inset var(--glow); }
+.fold-go { color: var(--muted); font-size: 18px; }
+.fold-empty { padding: var(--space-4); color: var(--muted); font-size: var(--text-md); }

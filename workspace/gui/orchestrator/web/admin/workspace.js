@@ -249,7 +249,7 @@ function _verState(h, v) {
                ["Get latest…", "btn-primary", () => _verConfirm(h, _ver.get(h))]]);
 }
 
-// Push changes (Dorna's GitHub only): this robot's changes saved as one
+// Push changes (Dorna's GitHub only): this system's changes saved as one
 // version — the message drafted from what changed, editable — and pushed.
 const _ghApi = () => `/workspace/${encodeURIComponent(wsName)}/github`;
 async function _verPush(h, v) {
@@ -262,14 +262,14 @@ async function _verPush(h, v) {
   }
   h.title.textContent = "Push changes to GitHub";
   let html = "";
-  if (n) html += `<div class="ver-label">${n} change${n === 1 ? "" : "s"} on this robot</div>`
+  if (n) html += `<div class="ver-label">${n} change${n === 1 ? "" : "s"} on this system</div>`
     + `<div class="ver-sub">${esc(v.changes.slice(0, 8).join(", "))}${n > 8 ? ` … +${n - 8}` : ""}</div>`
     + `<div class="ver-label">Version message</div>`
     + `<textarea class="input kw-textarea" id="verPushMsg" rows="6" style="width:100%">${esc(msg)}</textarea>`;
   if (v.ahead) html += `<div class="ver-sub">${v.ahead} saved version${v.ahead === 1 ? "" : "s"} not on GitHub yet go too.</div>`;
   if (v.behind) html += _verWarn(`GitHub has ${v.behind} newer change${v.behind === 1 ? "" : "s"} — the push will be refused until they're brought in (Get latest). The version is still saved here.`, true);
   if (v.run_active) html += _verWarn("A run is active — pushing only records the files; the run isn't touched.");
-  html += `<div class="ver-sub">Git-ignored data stays on this robot: records, uploads, calibration, scene/bench.j2.</div>`;
+  html += `<div class="ver-sub">Git-ignored data stays on this system: records, uploads, calibration, scene/bench.j2.</div>`;
   h.body.innerHTML = html;
   _verFoot(h, [["Cancel", "", () => _verState(h, _ver.get(h))], ["Push", "btn-primary", async () => {
     const message = n ? (h.body.querySelector("#verPushMsg")?.value || "").trim() : "";
@@ -800,7 +800,6 @@ function updateStatusUI(st) {
 
   // Accent the project's head row with the state colour
   $("deskHead")?.setAttribute("data-state", variant);
-  document.querySelector(".ws-header")?.setAttribute("data-state", variant);
 
   // Steps panel is purely a live view — when the workspace dies, the
   // panel resets cleanly to "No steps yet". History lives in the
@@ -3137,7 +3136,7 @@ function renderReplanSteps(nChosen) {
     `${x.open ? "" : " disabled"}${x.key === _rpStep ? ' aria-current="step"' : ""}>${x.ok ? TICK : ""}${escHtml(x.title)}</button>`
   ).join("");
   const back = i > 0
-    ? `<button class="btn btn-ghost" data-rpstep="${steps[i - 1].key}">${icon('<polyline points="15 18 9 12 15 6"/>')} Back</button>` : "";
+    ? `<button class="btn" data-rpstep="${steps[i - 1].key}">${icon('<polyline points="15 18 9 12 15 6"/>')} Back</button>` : "";
   const next = i < steps.length - 1
     ? `<button class="btn btn-primary" data-rpstep="${steps[i + 1].key}"${steps[i + 1].open ? "" : " disabled"}>Next ${icon('<polyline points="9 18 15 12 9 6"/>')}</button>` : "";
   $("rpNav").innerHTML = back + next;
@@ -4235,7 +4234,6 @@ function updatePendantUI() {
   // Status-coloured underline on the pendant's head row — the desktop
   // head row's rule (base.css .page-head[data-state]), same cue.
   document.querySelector(".pendant-head")?.setAttribute("data-state", variant);
-  document.querySelector(".pendant-nav")?.setAttribute("data-state", variant);
 
   // The nav state block — solid fill by variant, state text + the
   // run clock inside. The dot pulses while waiting on the operator.

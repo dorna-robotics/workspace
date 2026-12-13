@@ -1,7 +1,7 @@
 """The on-device assistant's routes — all 401 while this unit is offline.
 
     POST /ai/api/chat     {session?, text, context?: {page, project?, tab?}, attachments?: [upload id]} → NDJSON events
-                          (another robot's chat carries on as a copy: the first event names its id)
+                          (another system's chat carries on as a copy: the first event names its id)
     POST /ai/api/upload   ?session=&name=&project=   raw file body (application/octet-stream, ≤ 100 MB)
                           → {ok, session, upload: {id, name, kind, size, project_path?}}
     GET  /ai/api/uploads  ?session=  → {uploads: [...]}
@@ -12,14 +12,14 @@
     GET  /ai/api/shot     ?session=&id=   a picture a tool showed in the chat (images.py's shot store)
     GET  /ai/api/session  ?id=         → {id, project, transcript, busy, live_seq, robot} (downloaded from
                                          the account server when not here; a new one if unknown; robot:
-                                         the robot another robot's chat came from)
+                                         the robot another system's chat came from)
     GET  /ai/api/sessions              → {sessions: [{id, title, project, saved, robot}]} — this person's
-                                         last 30, from every robot on the account (gui/account/sync.py)
+                                         last 30, from every system on the account (gui/account/sync.py)
     POST /ai/api/session               → a fresh conversation
-    GET  /ai/api/settings              → {approvals: all|careful|motion|none} — this person's, on this robot
+    GET  /ai/api/settings              → {approvals: all|careful|motion|none} — this person's, on this system
     POST /ai/api/settings {approvals}  changes it (ai/settings.py)
-    POST /ai/api/session/edit {id, title} renames one (this robot's own); {id, delete: true} deletes it,
-                                         on every robot (409 while it replies)
+    POST /ai/api/session/edit {id, title} renames one (this system's own); {id, delete: true} deletes it,
+                                         on every system (409 while it replies)
 """
 import json
 import os
@@ -102,7 +102,7 @@ class ChatHandler(_Json):
             return
         loop, owner = tornado.ioloop.IOLoop.current(), _owner()
         s = await loop.run_in_executor(None, agent.open_session, data.get("session") or data.get("id"), owner)
-        if agent.is_foreign(s):            # another robot's chat, carried on here: as this robot's own copy
+        if agent.is_foreign(s):            # another system's chat, carried on here: as this system's own copy
             s = await loop.run_in_executor(None, agent.fork, s, owner)
         if s.lock.locked():
             self.set_status(409)

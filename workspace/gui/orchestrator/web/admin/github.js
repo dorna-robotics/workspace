@@ -90,18 +90,18 @@ function render() {
   if (g.github_error) line = `GitHub can't be reached: ${g.github_error}`;
   else if (!g.git) line = "Not on GitHub yet — its first version goes there by itself in a minute or so.";
   else if (g.behind) {
-    line = `GitHub has ${plural(g.behind, "newer change")}, made outside this robot. Nothing changes here until you pull.`;
+    line = `GitHub has ${plural(g.behind, "newer change")}, made outside this system. Nothing changes here until you pull.`;
     act = g.run_active
       ? `<button class="btn btn-primary" disabled title="A run is in progress — pull after it finishes">Pull</button>`
       : `<button class="btn btn-primary" data-gh="pull">${busy === "pull" ? "Pulling…" : "Pull"}</button>`;
-    if (g.ahead || n) line += " This robot has changes too — Dorna AI can combine both and push.";
+    if (g.ahead || n) line += " This system has changes too — Dorna AI can combine both and push.";
   } else if (g.ahead || (!g.on_github && g.head)) {
     line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
     act = `<button class="btn btn-primary" data-gh="push">${busy === "push" ? "Pushing…" : "Push"}</button>`;
   } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
   const files = (fs) => fs.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
   body.innerHTML = `
-    <div class="gh-row"><span>${link}</span><button class="btn btn-ghost" data-gh="check" title="Look on GitHub for changes made outside this robot">${busy === "check" ? "Checking…" : "Check"}</button></div>
+    <div class="gh-row"><span>${link}</span><button class="btn btn-ghost" data-gh="check" title="Look on GitHub for changes made outside this system">${busy === "check" ? "Checking…" : "Check"}</button></div>
     <div class="gh-row"><span>${n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet."}</span>
       <button class="btn${act ? "" : " btn-primary"}" data-gh="save"${n || !g.git ? "" : " disabled"}>Save to GitHub</button></div>
     <div class="gh-row"><span>${esc(line)}</span>${act}</div>
@@ -135,10 +135,10 @@ async function restore(v) {
 function ask() {
   const g = gh;
   const what = conflicts ? `the same lines were changed on both sides in ${conflicts.files.join(", ")}`
-    : `GitHub has ${plural(g.behind, "newer change")} and this robot has ${g.ahead ? plural(g.ahead, "saved version") + " not on GitHub" : ""}${g.ahead && (g.changes || []).length ? " and " : ""}${(g.changes || []).length ? plural(g.changes.length, "change") + " not saved to GitHub" : ""}`;
+    : `GitHub has ${plural(g.behind, "newer change")} and this system has ${g.ahead ? plural(g.ahead, "saved version") + " not on GitHub" : ""}${g.ahead && (g.changes || []).length ? " and " : ""}${(g.changes || []).length ? plural(g.changes.length, "change") + " not saved to GitHub" : ""}`;
   window.dispatchEvent(new CustomEvent("ask-ai", { detail: { level: "warn", label: "GitHub",
     title: `${name} was changed on different systems`,
-    text: `${what}. Bring GitHub's changes in, combine them with this robot's (ask me where they truly disagree), then save and push.` } }));
+    text: `${what}. Bring GitHub's changes in, combine them with this system's (ask me where they truly disagree), then save and push.` } }));
 }
 
 async function pull() {
@@ -146,7 +146,7 @@ async function pull() {
   conflicts = (r.conflicts || []).length ? { files: r.conflicts, unsaved: !!r.unsaved } : null;
   if (conflicts) { toast(r.unsaved ? "Not pulled: save your changes first" : "Not pulled: GitHub and this project changed the same lines", "bad"); return; }
   toast(r.pulled ? (r.merged ? "Pulled and merged — push the result" : "Pulled the changes from GitHub") : "Already up to date", "ok");
-  if (r.bench?.length) toast("This robot's own settings file was made (scene/bench.j2, simulation on) — put this robot's addresses in it", "warn");
+  if (r.bench?.length) toast("This system's own settings file was made (scene/bench.j2, simulation on) — put this system's addresses in it", "warn");
 }
 async function load(fetchIt) {
   if (fetchIt) waiting("Checking with GitHub…");

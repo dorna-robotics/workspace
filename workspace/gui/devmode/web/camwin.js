@@ -190,7 +190,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
         </div>
         <div class="dv-row">
           <button class="btn btn-primary" data-roisave>Save ROI</button>
-          <button class="btn btn-ghost" data-roiclear title="No region: the whole frame">Whole frame</button>
+          <button class="btn" data-roiclear title="No region: the whole frame">Whole frame</button>
           <span class="dv-msg" data-roimsg></span>
         </div>`
       : `<div class="dv-note">No detection configs in vision/ yet — the ROI is set per detection (vision/&lt;detection&gt;.yaml).</div>`}
@@ -210,7 +210,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
         <button class="btn" data-adj-wb="auto">Auto</button>
         <button class="btn" data-adj-wb="hold" title="Freeze the balance the camera has now">Hold</button>
         <span class="spacer"></span>
-        <button class="btn btn-ghost" data-adj-read>Read settings</button>
+        <button class="btn" data-adj-read>Read settings</button>
       </div>
       <pre class="dv-result mono" data-adjout hidden></pre>
     </div>`;

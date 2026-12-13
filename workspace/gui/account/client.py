@@ -206,7 +206,7 @@ class Account:
         return {"status": "pending", "error": j.get("error") or f"server answered {code}"}
 
     def _adopt(self, j):
-        """The server's new token for this robot → stored (an older one is revoked)."""
+        """The server's new token for this system → stored (an older one is revoked)."""
         prev = self._load()
         if prev and prev.get("token") and prev["token"] != j["token"]:
             try:            # never leave a replaced token valid on the server

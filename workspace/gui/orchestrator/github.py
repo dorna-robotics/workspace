@@ -1,8 +1,8 @@
 """A project's versions on GitHub: one private repository per project in
-Dorna's organization, ``<account>_<project>`` — shared by every robot on the
+Dorna's organization, ``<account>_<project>`` — shared by every system on the
 account that has a project of that name.
 
-The account server holds the GitHub App; for each push or fetch this robot
+The account server holds the GitHub App; for each push or fetch this system
 asks it (``POST /s/device/api/github/token``, the account's bearer token) for
 a short-lived token that reaches that one repository only. The token goes to
 git as an ``http.extraHeader`` through the process environment
@@ -31,7 +31,7 @@ GitHub holds the versions people chose to keep.
                                  files named (conflicts() + pull(resolved=…): the
                                  assistant combines them)
     ignore(dir, name, patterns)  patterns added to .gitignore and those files taken
-                                 out of the versions — they stay on this robot only
+                                 out of the versions — they stay on this system only
     mark_ai(dir)                 the assistant changed files here: the next version
                                  names Dorna AI as co-author
     access(name) / grant(name, user, can_edit) / revoke(name, user)
@@ -106,10 +106,10 @@ def _repo(name: str) -> dict:
         code, j = _http("POST", "/s/device/api/github/token", {"project": name}, token=tok,
                         timeout=TOKEN_TIMEOUT_S)
     except OSError:
-        raise GitError("The Dorna account server can't be reached — check this robot's network.")
+        raise GitError("The Dorna account server can't be reached — check this system's network.")
     if code == 401:
         account.invalidate()
-        raise GitError("This robot isn't logged in any more — log in again.")
+        raise GitError("This system isn't logged in any more — log in again.")
     if code != 200 or not isinstance(j, dict) or not j.get("token"):
         raise GitError((j or {}).get("error") if isinstance(j, dict) else f"the account server answered {code}")
     _URLS[name] = j.get("url") or ""
@@ -320,7 +320,7 @@ def _start(d: str, name: str) -> None:
     old builder website made, this one continues them: main points at GitHub's
     main and the index holds its files, so the first save is the robot's copy
     as the next version on top (a fast-forward; the working files untouched).
-    A repository another robot made is left alone — the save stays here, and
+    A repository another system made is left alone — the save stays here, and
     the push says GitHub has other changes (Ask Dorna AI: pull + combine)."""
     _git(d, "init", "-q", "-b", "main")
     if not name:
@@ -426,7 +426,7 @@ def push(d: str, name: str) -> dict:
         if rc:
             text = auth.scrub(err or out)
             if "rejected" in text or "non-fast-forward" in text or "fetch first" in text:
-                raise GitError("GitHub has changes this robot doesn't have (saved from another robot or by a "
+                raise GitError("GitHub has changes this system doesn't have (saved from another system or by a "
                                "person) — the version is saved here; Ask Dorna AI to combine both, or Pull, "
                                "then save to GitHub again.")
             raise GitError(f"push failed: {text.strip()[-300:]}")
@@ -439,7 +439,7 @@ def push(d: str, name: str) -> dict:
 def first_version(d: str, name: str, email: str = "") -> str:
     """A project GitHub has nothing for gets its first version there: saved (a
     project with no history) and pushed. A repository that already has versions is
-    joined (_continue_website): the old website's alone get this robot's copy on
+    joined (_continue_website): the old website's alone get this system's copy on
     top; anyone else's leave the differences for a person's Save or Pull. A project with versions of its own only has them pushed."""
     with _lock(d):
         own = _own(d)
@@ -480,7 +480,7 @@ def _continue_website(d: str, name: str, email: str) -> str:
     index its files; the robot's own files are untouched. When the history is
     only the old builder website's, the robot's copy goes on top as the next
     version and is pushed (a fast-forward, history kept). When a person or
-    another robot pushed there, where the robot's files differ is left as
+    another system pushed there, where the robot's files differ is left as
     changes not saved, for a person's Save to GitHub or Pull."""
     with _lock(d):
         if _own(d):
@@ -614,7 +614,7 @@ def panel_version(d: str, name: str, fetch: bool = True) -> dict:
     return info
 
 
-DORNA_PLAN = ["Pull the changes from GitHub (this robot's unsaved edits are kept; "
+DORNA_PLAN = ["Pull the changes from GitHub (this system's unsaved edits are kept; "
               "nothing changes if both sides edited the same lines)"]
 
 
@@ -623,7 +623,7 @@ def panel_update(d: str, name: str, email: str) -> dict:
     before = project_git.version(d, fetch=False, ref="dorna/main" if _rev(d, REF) else None)
     r = pull(d, name, email)
     if r.get("conflicts"):
-        why = ("this robot has unsaved edits to" if r.get("unsaved") else "both sides changed the same lines in")
+        why = ("this system has unsaved edits to" if r.get("unsaved") else "both sides changed the same lines in")
         raise GitError(f"Nothing changed: {why} {', '.join(r['conflicts'])}. "
                        "Use the GitHub button on the project's card (Ask Dorna AI) to combine them.")
     after = panel_version(d, name, fetch=False)
@@ -646,7 +646,7 @@ CONFLICT_TEXT_MAX = 40_000
 def conflicts(d: str, name: str) -> dict:
     """What a Pull would meet, nothing changed: {behind, ahead, unsaved: [paths],
     conflicts: [{path, text}]} — each conflicted file as git's merge leaves it,
-    both sides between <<<<<<< (this robot) / ======= / >>>>>>> (GitHub) markers.
+    both sides between <<<<<<< (this system) / ======= / >>>>>>> (GitHub) markers.
     The assistant reads this, writes the combined file, and pulls with
     ``resolved`` (pull)."""
     with _lock(d):
@@ -658,7 +658,7 @@ def conflicts(d: str, name: str) -> dict:
         out = {"behind": behind, "ahead": ahead, "unsaved": _changes(d), "conflicts": []}
         if not behind or _git(d, "merge-base", "--is-ancestor", head, remote, check=False)[0] == 0:
             return out
-        tree, paths = _merge_tree(d, "HEAD", REF)   # the markers name the sides: HEAD (this robot), GitHub's main
+        tree, paths = _merge_tree(d, "HEAD", REF)   # the markers name the sides: HEAD (this system), GitHub's main
         for path in paths:
             rc, text, _ = _git(d, "show", f"{tree}:{path}", check=False)
             if rc:
@@ -759,11 +759,11 @@ def pull(d: str, name: str, email: str = "", resolved: Optional[Dict[str, Option
         return {"pulled": behind, "merged": not ff, "conflicts": [], "bench": _bench(d)}
 
 
-# ── Ignore: files that stay on this robot only ──────────────────────────
+# ── Ignore: files that stay on this system only ──────────────────────────
 def ignore(d: str, name: str, patterns: List[str], email: str = "", by_ai: bool = False) -> dict:
     """``patterns`` (gitignore lines, e.g. "flow/" or "data/*.csv") added to the
     project's .gitignore, the files they match taken out of the versions (they
-    stay on disk, on this robot only), saved as a version and pushed. A path
+    stay on disk, on this system only), saved as a version and pushed. A path
     already in the history stays in that history — only later versions leave
     it out."""
     pats = [str(p).strip() for p in patterns or [] if str(p).strip()]
@@ -778,12 +778,12 @@ def ignore(d: str, name: str, patterns: List[str], email: str = "", by_ai: bool 
         if new:
             with open(gi, "a") as f:
                 f.write(("" if not have or have.endswith("\n") else "\n")
-                        + "# kept on this robot only\n" + "\n".join(new) + "\n")
+                        + "# kept on this system only\n" + "\n".join(new) + "\n")
         _, tracked, _ = _git(d, "ls-files", "-ci", "--exclude-standard", "-z")
         gone = [p for p in tracked.split("\0") if p]
         for i in range(0, len(gone), 200):
             _git(d, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *gone[i:i + 200])
-    r = save(d, "Keep on this robot only: " + ", ".join(pats), email, by_ai=by_ai, name=name)
+    r = save(d, "Keep on this system only: " + ", ".join(pats), email, by_ai=by_ai, name=name)
     out = {"ignored": pats, "untracked": gone, "saved": r["short"]}
     if _rev(d, REF):
         out["pushed"] = push(d, name)["short"]
@@ -808,7 +808,7 @@ class GitHubHandler(AuthedHandler):
         if ws is None:
             raise ValueError(f"No project {name}.")
         if ws.is_remote():
-            raise ValueError("This project is on another robot — open its page there.")
+            raise ValueError("This project is on another system — open its page there.")
         return P.project_dir(ws)
 
     def _gate(self):

@@ -17,7 +17,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .main { min-height: 100vh; }
 .page { max-width: 1440px; margin: 0 auto; padding: var(--space-6); }
 .page h1 { font-size: var(--text-xl); font-weight: 700; margin: 0; }
-.page-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap; }
+.page-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap;
+             height: auto; padding: 0; border: 0; background: none; }   /* a heading row in the page, not base.css's bar */
+/* every button 44 px, as in the bar above (one size everywhere) */
+.page .btn { min-height: 44px; }
 .page-head .sub { color: var(--muted); font-size: var(--text-sm); }
 /* the setup's controls (simulated, rebuild): a plain row, not a bar — the page above names the project */
 #vSetup > .page-head { background: none; border: 0; padding: 0; min-height: 0; margin-bottom: var(--space-3); }
@@ -69,17 +72,12 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .mark.bad  { background: var(--red);   color: var(--surface); }
 .mark.off  { border: 2px solid var(--muted2); }
 .filters { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); }
-.seg { display: inline-flex; background: var(--surface2); border-radius: var(--radius-sm); padding: 2px; }
-.seg button { border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-sm);
-              padding: 5px 12px; border-radius: var(--radius-xs); cursor: pointer; }
-.seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); font-weight: 600; }
 .start-bar { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
 .start-bar .what { flex: 1; min-width: 220px; }
 .cal-warn { color: var(--amber); font-size: var(--text-sm); margin-top: var(--space-3); }
 .rail-warn { display: flex; align-items: center; gap: var(--space-4); border-left: 4px solid var(--amber); font-size: var(--text-sm); }
 .rail-warn[hidden] { display: none; }
 .rail-warn .btn { flex: none; }
-.seg button { min-height: 36px; }
 
 /* ── input 7 ── */
 .in7 { display: flex; align-items: center; gap: var(--space-4); }
@@ -190,7 +188,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
       <div class="spacer"></div>
       <span class="row" id="simNote" hidden></span>
       <label class="switch" id="robotSimSw" title="The robot's simulation mode, in the scene (the same switch as the robot's on Workflow). Simulated: the calibration and Home rail run on the simulated robot and nothing is saved. Real robot: they drive the real robot and each measured point is saved."><input type="checkbox" id="robotSim" aria-label="Simulated robot"/><span id="robotSimTxt">Simulated</span></label>
-      <button class="btn btn-ghost btn-sm" id="btnChange" title="Build the plan again from the project files">Rebuild plan</button>
+      <button class="btn" id="btnChange" title="Build the plan again from the project files">Rebuild plan</button>
     </div>
     <div class="setup-grid">
       <div>
@@ -220,8 +218,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
         </div>
         <div class="panel">
           <div class="row"><div class="section-label">Rail</div><div class="spacer"></div>
-            <button class="btn btn-ghost btn-sm" id="railRefresh" title="Read the robot again">Refresh</button>
-            <button class="btn btn-sm" id="railHome" title="Home the rail now — it crawls into its end stop and backs off">Home rail</button></div>
+            <button class="btn" id="railRefresh" title="Read the robot again">Refresh</button>
+            <button class="btn" id="railHome" title="Home the rail now — it crawls into its end stop and backs off">Home rail</button></div>
           <div class="row" id="railState"></div>
           <div class="row" id="railNote" hidden></div>
           <div class="row muted" id="railOffset"></div>
@@ -265,7 +263,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
         <div class="banner" id="haltBanner" hidden>
           <span class="mark bad">!</span><span class="msg">Stopped. The robot is halted and the program has ended.</span>
           <div class="spacer"></div>
-          <button class="btn btn-sm" id="btnResume">Restart from this step</button>
+          <button class="btn" id="btnResume">Restart from this step</button>
         </div>
         <div class="panel stepcard" id="stepCard"></div>
       </div>
@@ -856,9 +854,9 @@ function renderCard() {
     <div class="statusline ${r?.state === "failed" ? "failed" : ""}">${stline}</div>
     <div class="actions">
       <button class="btn btn-primary btn-lg" id="btnPrimary">${busy ? `<span class="spin on-fill"></span>Working…` : esc(r?.state === "failed" ? "Retry" : primary)}</button>
-      ${isPoint ? `<button class="btn btn-lg" id="btnSkip">Skip point</button><button class="btn btn-ghost btn-lg" id="btnSkipSt" title="Skip every point left on ${esc(ST[s.h].title)}">Skip station</button>`
+      ${isPoint ? `<button class="btn btn-lg" id="btnSkip">Skip point</button><button class="btn btn-lg" id="btnSkipSt" title="Skip every point left on ${esc(ST[s.h].title)}">Skip station</button>`
                 : s.kind === "prepare" || s.kind === "home" || s.kind === "lift" ? `<button class="btn btn-lg" id="btnSkip">Skip</button>` : ""}
-      ${cur > 0 ? `<div class="spacer"></div><button class="btn btn-ghost btn-lg" id="btnBackStep">Back</button>` : ""}
+      ${cur > 0 ? `<div class="spacer"></div><button class="btn btn-lg" id="btnBackStep">Back</button>` : ""}
     </div>
     ${details ? `<details class="details"><summary>Engineer details</summary><pre>${esc(details)}</pre></details>` : ""}`;
   /* checklist gating for "Clear the bench" */

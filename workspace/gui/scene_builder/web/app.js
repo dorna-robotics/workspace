@@ -4800,7 +4800,7 @@ function removeSelected() {
   actions.style.marginTop = "14px";
 
   const cancel = document.createElement("button");
-  cancel.className = "btn btn-ghost";
+  cancel.className = "btn";
   cancel.textContent = "Cancel";
   cancel.onclick = () => overlay.remove();
 
@@ -6227,7 +6227,7 @@ async function openCreatePanel(typeName) {
   row.style.justifyContent = "flex-end";
 
   const cancel = document.createElement("button");
-  cancel.className = "btn btn-ghost";
+  cancel.className = "btn";
   cancel.textContent = "Cancel";
   cancel.onclick = () => panel.remove();
 
@@ -7071,7 +7071,7 @@ function __openCollisionBoxPanel() {
   btnRow.style.cssText = "display:flex;gap:8px;justify-content:flex-end;flex-shrink:0;";
 
   const cancelBtn = document.createElement("button");
-  cancelBtn.className = "btn btn-ghost";
+  cancelBtn.className = "btn";
   cancelBtn.textContent = "Cancel";
   cancelBtn.addEventListener("click", () => {
     __closeCollisionBoxPanel();

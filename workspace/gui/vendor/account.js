@@ -348,13 +348,13 @@
       `<div class="set-gh-btns"><select class="set-gh-perm" data-login="${esc(g.login)}" aria-label="${esc(g.login)}'s access"${off}>
           <option value="edit"${g.can_edit ? " selected" : ""}>Can edit</option>
           <option value="view"${g.can_edit ? "" : " selected"}>Can view</option></select>
-        <button type="button" class="btn btn-ghost set-gh-unlink" data-login="${esc(g.login)}"${off}>Remove</button></div>`)).join("");
+        <button type="button" class="btn btn-danger set-gh-unlink" data-login="${esc(g.login)}"${off}>Remove</button></div>`)).join("");
     const wait = ghFlow ? `<div class="set-row set-gh-wait"><div class="set-row-main"><div class="set-row-t">Enter this code on GitHub</div>
         <div class="set-gh-code">${esc(ghFlow.code)}</div>
         <div class="set-row-d">GitHub's page opened in a new window. Sign in there as the account to link, type the code and click <b>Authorize</b>.</div></div>
         <div class="set-gh-btns"><button type="button" class="btn set-gh-copy">Copy code</button>
         <button type="button" class="btn set-gh-open">Open GitHub</button>
-        <button type="button" class="btn btn-ghost set-gh-cancel">Cancel</button></div></div>` : "";
+        <button type="button" class="btn set-gh-cancel">Cancel</button></div></div>` : "";
     const add = ghFlow ? "" : row(links.length ? "Link another GitHub account" : "Not linked",
       links.length ? "Each linked account gets all your projects on github.com."
         : "Link GitHub accounts to open and edit your projects on github.com.",
@@ -418,7 +418,7 @@
     rowEl.innerHTML = `<form class="set-prof-form">
         <label>Your name<input name="name" autocomplete="name" maxlength="100" value="${esc(status.name || "")}" required></label>
         <label>Organization<input name="org" autocomplete="organization" maxlength="100" value="${esc(status.org || "")}" required></label>
-        <div class="set-prof-foot">${status.avatar ? `<button type="button" class="btn btn-ghost set-pic-x">Remove picture</button>` : ""}
+        <div class="set-prof-foot">${status.avatar ? `<button type="button" class="btn btn-danger set-pic-x">Remove picture</button>` : ""}
           <span class="set-row-d set-prof-msg" role="alert"></span><span class="spacer"></span>
           <button type="button" class="btn set-prof-cancel">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div></form>`;
     const f = rowEl.querySelector("form"), msg = rowEl.querySelector(".set-prof-msg");

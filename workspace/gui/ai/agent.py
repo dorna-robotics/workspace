@@ -50,10 +50,10 @@ class NotLoggedIn(Exception):
 
 
 class AIUnavailable(Exception):
-    """This robot's Python has no ``anthropic`` package (pyproject lists it)."""
+    """This system's Python has no ``anthropic`` package (pyproject lists it)."""
 
 
-NO_SDK = ("The assistant needs the anthropic Python package on this robot: "
+NO_SDK = ("The assistant needs the anthropic Python package on this system: "
           "sudo pip3 install anthropic --break-system-packages, then restart the Workspace.")
 
 
@@ -189,9 +189,9 @@ def get_session(sid=None, owner=None, create=True):
 def recent_sessions(owner, limit=30):
     """This person's last ``limit`` chats, newest first — the ones with at least
     one message: {id, title, project, saved, robot}. The account server's list
-    (every robot on the account; gui/account/sync.py) merged with this robot's
+    (every system on the account; gui/account/sync.py) merged with this system's
     own, which covers chats not on the server yet and an offline robot; ``robot``
-    names the robot another robot's chat came from."""
+    names the robot another system's chat came from."""
     from gui.account import sync
     rows, deleted = sync.server_chats() if owner else (None, [])
     sync.prune(deleted)
@@ -234,7 +234,7 @@ def _local_sessions(owner):
 
 
 def open_session(sid, owner):
-    """That chat, downloaded from the account server first when this robot
+    """That chat, downloaded from the account server first when this system
     doesn't have it (blocking: call it off the event loop)."""
     from gui.account import sync
     if _valid_sid(sid) and sid not in _SESSIONS and not os.path.isfile(os.path.join(_sessions_dir(), f"{sid}.json")):
@@ -243,7 +243,7 @@ def open_session(sid, owner):
 
 
 def fork(s, owner):
-    """Another robot's chat, carried on here: a copy this robot owns (its
+    """Another system's chat, carried on here: a copy this system owns (its
     messages, attached files and pictures) — the original stays as it was."""
     from gui.account import sync
     c = Session(owner=owner)
@@ -260,7 +260,7 @@ def fork(s, owner):
 
 
 def robot_of(s):
-    """The robot another robot's chat came from (None: this robot's own)."""
+    """The robot another system's chat came from (None: this system's own)."""
     from gui.account import sync
     return sync.foreign_name(s.id)
 
@@ -274,14 +274,14 @@ def rename_session(sid, owner, title):
     if s is None or s.id != sid:
         return False
     if is_foreign(s):
-        raise ValueError("this chat is another robot's — rename it there, or carry it on here first")
+        raise ValueError("this chat is another system's — rename it there, or carry it on here first")
     s.title = " ".join(str(title or "").split())[:80] or None
     s.save()
     return True
 
 
 def delete_session(sid, owner):
-    """Forget that conversation, on every robot: its file, its uploads and pictures
+    """Forget that conversation, on every system: its file, its uploads and pictures
     here, and its record on the account server (copies already saved into a
     project stay there). False while a reply is running."""
     s = get_session(sid, owner=owner, create=False)
@@ -557,7 +557,7 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             add_text("\n\n(stopped)")
             await emit({"t": "text", "d": "\n\n(stopped)"})
     except NotLoggedIn:
-        await _fail(session, emit, reply, "This robot is no longer logged in. Log in again (top right) to use the assistant.")
+        await _fail(session, emit, reply, "This system is no longer logged in. Log in again (top right) to use the assistant.")
     except AIUnavailable:
         await _fail(session, emit, reply, NO_SDK)
     except anthropic.AuthenticationError:
@@ -566,9 +566,9 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
         st = await asyncio.get_running_loop().run_in_executor(None, lambda: account.status(force=True))
         if st.get("logged_in"):
             await _fail(session, emit, reply, "Dorna AI isn't available right now — the problem is on Dorna's side, "
-                                              "not this robot. Try again later.")
+                                              "not this system. Try again later.")
         else:
-            await _fail(session, emit, reply, "This robot is no longer logged in. Log in again (top right) to use the assistant.")
+            await _fail(session, emit, reply, "This system is no longer logged in. Log in again (top right) to use the assistant.")
     except anthropic.PermissionDeniedError:
         await _fail(session, emit, reply, OUT_OF_CREDITS)
     except anthropic.RateLimitError:
@@ -576,11 +576,11 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
     except anthropic.APIStatusError as ex:
         if ex.status_code in (502, 503, 504):
             await _fail(session, emit, reply, "Dorna AI isn't available right now — the problem is on Dorna's side, "
-                                              "not this robot. Try again later.")
+                                              "not this system. Try again later.")
         else:
             await _fail(session, emit, reply, f"Dorna AI couldn't answer (error {ex.status_code}). Try again in a moment.")
     except anthropic.APIConnectionError:
-        await _fail(session, emit, reply, "Couldn't reach the Dorna server — check this robot's internet connection.")
+        await _fail(session, emit, reply, "Couldn't reach the Dorna server — check this system's internet connection.")
     except Exception as ex:
         traceback.print_exc()
         await _fail(session, emit, reply, f"Something went wrong: {type(ex).__name__}: {ex}")

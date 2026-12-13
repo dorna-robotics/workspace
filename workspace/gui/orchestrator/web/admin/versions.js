@@ -9,7 +9,7 @@ import { esc, confirmDialog } from "./api.js";
 // (github.py AUTO_TITLES; the old builder website's commits are by "AI Builder")
 export function verText(v) {
   const web = v.author === "AI Builder";
-  const title = { "This robot's copy": "Saved automatically from this robot",
+  const title = { "This robot's copy": "Saved automatically from this system",
                   "First version": "First version, saved automatically",
                   "Version history starts": "Started on the Dorna website" }[v.title] || v.title;
   return { title, by: web ? "Dorna website" : v.author };

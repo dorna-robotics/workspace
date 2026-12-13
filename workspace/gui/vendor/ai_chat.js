@@ -1,6 +1,6 @@
 // The Dorna Robotics assistant — a side panel docked at the right (the page
 // narrows beside it), opened and collapsed from the top bar, on every page
-// once this robot is logged in (hidden in offline mode).
+// once this system is logged in (hidden in offline mode).
 // Talks to /ai/api (gui/ai/handlers.py): POST /chat streams NDJSON events
 // (text / think / tool / tool_done / image / excerpt / approve / approval /
 // ui / error / done). A picture a tool showed is drawn inline (click to
@@ -631,7 +631,7 @@
         method: "POST", headers: hdrs(true),
         body: JSON.stringify({ session: sid, text, context: Object.assign(pageContext(), extra || {}), attachments: ready.map((a) => a.rec.id) }),
       });
-      if (res.status === 401) { bubble.error("This robot isn't logged in any more — log in again (top right)."); window.dornaAccount?.refresh(true); return; }
+      if (res.status === 401) { bubble.error("This system isn't logged in any more — log in again (top right)."); window.dornaAccount?.refresh(true); return; }
       if (res.status === 409) {
         bubble.el.previousElementSibling?.remove(); bubble.el.remove();
         input.value = text;
@@ -758,7 +758,7 @@
     loaded = true;
     setTitle(j.title);
     const last = renderTranscript(j.transcript, j.busy);
-    if (j.robot) note(`This chat is from ${j.robot}. Your next message carries it on here, as this robot's own copy.`);
+    if (j.robot) note(`This chat is from ${j.robot}. Your next message carries it on here, as this system's own copy.`);
     if (j.busy) follow(j.live_seq || 0, last || assistantBubble());
   }
 
@@ -826,7 +826,7 @@
   if (!Rec || !window.isSecureContext) {
     micBtn.disabled = true;
     micBtn.title = !Rec ? "Talking needs a browser with speech recognition (Chrome, Edge or Safari)"
-      : "The microphone only works over https or on this robot itself (localhost)";
+      : "The microphone only works over https or on this system itself (localhost)";
   } else micBtn.title = "Talk — sends when you stop";
   speakBtn.hidden = !tts;
   const setSpeak = (on) => { speakBtn.setAttribute("aria-pressed", String(on)); speakBtn.title = on ? "Stop reading answers aloud" : "Read answers aloud"; ls.set(SPEAK_KEY, on ? "1" : "0"); };
@@ -888,7 +888,7 @@
   }
   stopBtn.addEventListener("click", () => { talking = false; tts?.cancel(); rec?.abort(); });
 
-  // ── recent chats: the account's last 10 on this robot ────────────
+  // ── recent chats: the account's last 10 on this system ────────────
   const histBtn = $(".ai-hist-btn"), hist = $(".ai-hist");
   const ago = (t) => DornaTime.ago(t);   // vendor/time.js
   function closeHist() { hist.hidden = true; histBtn.setAttribute("aria-expanded", "false"); }
@@ -916,7 +916,7 @@
       <button type="button" class="ai-iconbtn ai-hist-act del" title="Delete" aria-label="Delete this chat">${TRASH_ICON}</button>`;
     row.querySelector(".t").textContent = x.title;
     row.querySelector(".m").textContent = [x.project ? x.project.replace(/_+/g, " ") : "", x.robot ? `from ${x.robot}` : "", ago(x.saved)].filter(Boolean).join(" · ");
-    if (x.robot) row.querySelector(".ren").remove();          // another robot's chat: renamed there
+    if (x.robot) row.querySelector(".ren").remove();          // another system's chat: renamed there
     row.querySelector(".ai-hist-item").onclick = async () => {
       closeHist();
       if (busy || x.id === sid) return;
@@ -950,7 +950,7 @@
     };
     row.querySelector(".del").onclick = async () => {
       const ask = window.confirmDialog
-        ? confirmDialog({ title: "Delete this chat?", message: `“${x.title}” and the files attached to it are deleted from your account, on every robot. Files already saved into a project stay there.`, confirm: "Delete", icon: "remove", variant: "danger" })
+        ? confirmDialog({ title: "Delete this chat?", message: `“${x.title}” and the files attached to it are deleted from your account, on every system. Files already saved into a project stay there.`, confirm: "Delete", icon: "remove", variant: "danger" })
         : Promise.resolve(window.confirm(`Delete “${x.title}”?`));
       if (!(await ask)) return;
       const del = row.querySelector(".del"); del.disabled = true;

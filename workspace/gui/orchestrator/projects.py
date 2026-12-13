@@ -365,10 +365,55 @@ def find_projects(root: str, depth: int = 2) -> List[str]:
     return found
 
 
+# The files launch.yaml may name, each relative to the project folder.
+_LAUNCH_FILES = ("recipes", "actions", "checks", "default", "setup", "pendant")
+
+
+def format_problems(d: str) -> List[str]:
+    """What keeps folder ``d`` from being a Workspace project (empty: it is one):
+    main.py and launch.yaml, launch.yaml readable, and every file it names there."""
+    out = []
+    if not os.path.isfile(os.path.join(d, "main.py")):
+        out.append("it has no main.py")
+    lp = os.path.join(d, "launch.yaml")
+    if not os.path.isfile(lp):
+        return out + ["it has no launch.yaml"]
+    try:
+        import yaml
+        with open(lp) as f:
+            cfg = yaml.safe_load(f)
+    except Exception as e:
+        return out + [f"its launch.yaml can't be read ({str(e).splitlines()[0][:120]})"]
+    if not isinstance(cfg, dict):
+        return out + ["its launch.yaml holds no settings"]
+    scene = cfg.get("scene")
+    if not scene:
+        out.append("its launch.yaml names no scene")
+    named = [*(scene if isinstance(scene, list) else [scene] if scene else []),
+             *(cfg.get(k) for k in _LAUNCH_FILES)]
+    missing = [f for f in named if isinstance(f, str) and f and not os.path.isabs(f)
+               and not os.path.exists(os.path.join(d, f))]
+    if missing:
+        out.append("launch.yaml names " + ", ".join(missing) + (", which is" if len(missing) == 1 else ", which are")
+                   + " not in it")
+    return out
+
+
+def check_format(d: str, what: str = "That folder") -> None:
+    bad = format_problems(d)
+    if bad:
+        raise ProjectError(f"{what} isn't a Workspace project: {'; '.join(bad)}. "
+                           "A project folder holds main.py, launch.yaml and the files launch.yaml names.")
+
+
 def _register_found(orch, root: str, base: str) -> List[Dict]:
     found = find_projects(root)
     if not found:
-        raise ProjectError("No project found — a project folder holds main.py and launch.yaml.")
+        bad = format_problems(root)
+        raise ProjectError("That isn't a Workspace project: " + "; ".join(bad or ["no project folder found"])
+                           + ". A project folder holds main.py, launch.yaml and the files launch.yaml names.")
+    for d in found:
+        check_format(d, "That project" if d == root else os.path.relpath(d, root))
     added = []
     for d in found:
         nm = base if d == root else unique_name(orch, os.path.basename(d))
@@ -517,7 +562,10 @@ def import_zip(orch, filename: str, body: bytes, name: str = "") -> Dict:
         top = [e for e in os.listdir(out_dir) if not e.startswith(".")] if os.path.isdir(out_dir) else []
         src = os.path.join(out_dir, top[0]) if len(top) == 1 and os.path.isdir(os.path.join(out_dir, top[0])) else out_dir
         if not find_projects(src):
-            raise ProjectError("No project in the zip — a project folder holds main.py and launch.yaml.")
+            raise ProjectError("That zip isn't a Workspace project: " + "; ".join(format_problems(src))
+                               + ". Zip the folder that holds main.py and launch.yaml.")
+        for d in find_projects(src):
+            check_format(d, "The project in that zip")
         stem = os.path.basename(src) if src != out_dir else os.path.splitext(os.path.basename(filename or "project"))[0]
         name = check_name(name) if name else unique_name(orch, stem)
         target = _free_target(orch, name)
@@ -547,6 +595,7 @@ def import_path(orch, path: str, name: str = "") -> Dict:
                                f"{len(found)} projects there — point at one of: "
                                + ", ".join(os.path.relpath(d, path) for d in found))
         path = found[0]
+    check_format(path)
     for other, ws in orch.workspaces.items():
         if ws.path_to_file and os.path.realpath(ws.path_to_file) == os.path.join(path, "main.py"):
             raise ProjectError(f"That project is already on the page as {other}.")

@@ -93,7 +93,7 @@ html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="
 .set-gh-err .set-row-t { color: var(--red); }
 .set-row-v { flex: none; max-width: 60%; text-align: right; font-size: 14px; overflow-wrap: anywhere; }
 .set-row-v small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
-.set-modal .btn { flex: none; min-height: 44px; padding: 0 18px; justify-content: center; font-size: 14px; font-weight: 600; }
+.set-modal .btn { flex: none; }
 .set-modal .pill { text-transform: none; letter-spacing: 0; font-size: 12.5px; padding: 4px 11px; }
 /* dark: a plain button sits on the card's own surface2 — lift it one step so it reads */
 html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
@@ -274,7 +274,8 @@ html:not([data-theme="light"]) .set-pic-cam { border-color: var(--surface2); }
 .set-gh-wait { flex-wrap: wrap; }
 .set-gh-code { font-family: var(--mono); font-size: 28px; font-weight: 700; letter-spacing: 3px; margin: 6px 0; user-select: all; }
 .set-gh-btns { display: flex; gap: 8px; flex-wrap: wrap; }
-.set-gh-btns .btn { min-height: 44px; }
-.set-gh-perm { min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); }
+.set-gh-perm { min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface2); color: var(--text); font: inherit; font-size: var(--text-md); font-weight: 500; cursor: pointer; }
+[data-theme="light"] .set-gh-perm { background: rgba(0,0,0,0.04); }   /* a .btn's fill: it sits beside one */
+.set-gh-perm:focus-visible { outline: none; box-shadow: var(--glow); }
 .set-gh-perm:disabled { opacity: .5; }
 .set-row-t svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }

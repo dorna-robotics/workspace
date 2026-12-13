@@ -118,21 +118,8 @@ select.input { cursor: pointer; }
 .sb-menu-btn:hover { background: var(--accent-dim); }
 .sb-eye-btn:hover { opacity: 1 !important; color: var(--text); }
 .sb-eye-btn.is-hidden { opacity: 0.6; color: var(--red); }
-.sb-show-all-btn {
-  width: 100%;
-  padding: 5px 12px;
-  margin-bottom: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  font-family: inherit;
-  color: var(--accent);
-  background: var(--accent-dim);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.sb-show-all-btn:hover { background: rgba(10,132,255,0.25); }
+/* a plain button (base.css .btn), the width of the list */
+.sb-show-all-btn { width: 100%; min-height: 44px; justify-content: center; margin-bottom: var(--space-1); }
 .sb-object-item:last-child { border-bottom: none; }
 .sb-object-item:hover { background: var(--surface2); }
 .sb-object-item.active {
@@ -275,8 +262,8 @@ select.input { cursor: pointer; }
 
 /* Undo/Redo — square icon buttons */
 .sb-hist-btn {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   flex-shrink: 0;
   justify-content: center;
@@ -1163,5 +1150,11 @@ html.sb-dev.sb-viewonly .sidebar { display: none; }
   html.sb-dev .viewer-col { flex: 1; }
   html.sb-dev .viewer-area { height: auto; flex: 1; }
 }
-.sb-dev-close { display: none; }
-html.sb-dev:not([data-sbtab="scene"]) .sb-dev-close { display: inline-flex; align-self: flex-start; min-height: 44px; }
+/* no "‹ Workflow" link: Developer mode's own switch (Project / Flowchart /
+   Recipes / Replay) is the way back, always in the same place */
+.sb-dev-close { display: none !important; }
+/* …nor New scene (it would empty the project's scene; the scene files are the
+   project's) — Undo and Redo stay, plain 44 px buttons */
+html.sb-dev #btnNew { display: none !important; }
+html.sb-dev .sb-hist-btn { background: rgba(0,0,0,0.04); color: var(--text); }
+html[data-theme="dark"].sb-dev .sb-hist-btn { background: var(--surface2); }

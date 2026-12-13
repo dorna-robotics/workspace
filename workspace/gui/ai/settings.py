@@ -1,4 +1,4 @@
-"""The assistant's per-person settings on this robot: which actions it asks
+"""The assistant's per-person settings on this system: which actions it asks
 the user to approve first (the account menu's "AI approvals").
 
     all      ask before every action that needs it (the default)

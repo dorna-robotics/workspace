@@ -4,9 +4,9 @@
     import_project(orch, link, name, label)
                                       cloned into the projects folder and added;
                                       or {need_key, key, add_url} when GitHub
-                                      wants this robot's key first
+                                      wants this system's key first
 
-How this robot gets into a private repository — with no invitation to accept
+How this system gets into a private repository — with no invitation to accept
 and no GitHub account of its own:
 
 * **The account's own Dorna repositories** (``dorna-builder/<account>_<project>``):
@@ -61,7 +61,7 @@ def parse(link: str) -> Tuple[str, str]:
     return m.group(1), m.group(2)
 
 
-# ── this robot's key for one repository ────────────────────────────────
+# ── this system's key for one repository ────────────────────────────────
 def _home(path: str):
     pw = pwd.getpwuid(os.stat(path).st_uid)
     return pw.pw_dir, pw.pw_uid, pw.pw_gid
@@ -78,7 +78,7 @@ def _as_owner(cmd: List[str], uid: int) -> List[str]:
 
 
 def _deploy_key(root: str, owner: str, repo: str, make: bool) -> Optional[str]:
-    """The public half of this robot's key for owner/repo (made, with its
+    """The public half of this system's key for owner/repo (made, with its
     ~/.ssh/config host, when ``make``); None when there is none."""
     home, uid, gid = _home(root)
     ssh = os.path.join(home, ".ssh")
@@ -94,7 +94,7 @@ def _deploy_key(root: str, owner: str, repo: str, make: bool) -> Optional[str]:
                                       "-C", f"dorna-workspace {os.uname().nodename} {owner}/{repo}"], uid),
                            capture_output=True, text=True, timeout=30)
         if r.returncode:
-            raise GitError(f"couldn't make this robot's key: {r.stderr.strip()[-300:]}")
+            raise GitError(f"couldn't make this system's key: {r.stderr.strip()[-300:]}")
     host = _host(owner, repo)
     cfg = os.path.join(ssh, "config")
     text = open(cfg).read() if os.path.isfile(cfg) else ""
@@ -173,15 +173,15 @@ def import_project(orch, link: str, name: str = "", label: str = "") -> Dict:
     prefix = re.sub(r"[^A-Za-z0-9._-]", "-", f"{acct}_") if acct else ""
     dorna = owner.lower() == DORNA_ORG and prefix and repo.startswith(prefix)
     if owner.lower() == DORNA_ORG and not dorna:
-        raise ValueError("That repository is in Dorna's organization but not this robot's account — "
+        raise ValueError("That repository is in Dorna's organization but not this system's account — "
                          "log in to the account it belongs to.")
     project = repo[len(prefix):] if dorna else repo
     if dorna:
-        # the name IS the repository (<account>_<name>): every robot that has
+        # the name IS the repository (<account>_<name>): every system that has
         # the project under that name shares its versions
         if name and name != project:
             raise ValueError(f"A project from your Dorna repositories keeps its name ({project}) — "
-                             "that is how robots on the account share it. Leave the name empty.")
+                             "that is how systems on the account share it. Leave the name empty.")
         name = P.check_name(project)
     else:
         name = P.check_name(name) if name else P.unique_name(orch, project)
@@ -209,6 +209,12 @@ def import_project(orch, link: str, name: str = "", label: str = "") -> Dict:
         shutil.rmtree(target, ignore_errors=True)
         raise ValueError(f"{owner}/{repo} has no main.py at its top or one folder down — "
                          "it isn't a Workspace project.")
+    for _, m in mains:                       # the right shape, said now — not at launch
+        bad = P.format_problems(os.path.dirname(m))
+        if bad:
+            shutil.rmtree(target, ignore_errors=True)
+            raise ValueError(f"{owner}/{repo} isn't a Workspace project: {'; '.join(bad)}. "
+                             "A project folder holds main.py, launch.yaml and the files launch.yaml names.")
     bench = _bench(target)
     added = [P._register(orch, name + suffix, m, label=label) for suffix, m in mains]
     if dorna or not mains[0][0]:             # one project: its first version on GitHub

@@ -41,13 +41,13 @@
         <h2 class="home-title">Projects</h2>
         <span class="home-count" id="projCount"></span>
         <div class="spacer"></div>
-        <button class="sq-btn" id="btnImport" title="Import a project" aria-label="Import a project" hidden>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Import</span>
+        <button class="btn" id="btnImport" title="Import a project" hidden>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Import project</span>
         </button>
-        <button class="sq-btn" id="btnNew" title="New project" aria-label="New project" hidden>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          <span>New</span>
+        <button class="btn btn-primary" id="btnNew" title="New project" hidden>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>New project</span>
         </button>
       </div>
       <div class="proj-grid" id="grid"></div>
@@ -65,24 +65,35 @@
         <button class="btn btn-ghost btn-sm btn-icon" data-close title="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="modal-body">
-        <div class="seg" role="tablist" id="importKinds">
-          <button class="seg-btn active" data-kind="git" role="tab">GitHub link</button>
-          <button class="seg-btn" data-kind="zip" role="tab">Zip file</button>
-          <button class="seg-btn" data-kind="path" role="tab">Folder on this robot</button>
+        <div class="seg seg-fill" role="tablist" id="importKinds">
+          <button class="active" data-kind="git" role="tab">GitHub link</button>
+          <button data-kind="zip" role="tab">Zip file</button>
+          <button data-kind="path" role="tab">Folder on this system</button>
         </div>
         <div class="field" data-pane="git">
           <label for="imUrl">Repository link</label>
           <input class="input" id="imUrl" type="url" placeholder="https://github.com/owner/repo" autocomplete="off"/>
-          <div class="hint">Cloned into the projects folder. A private repository needs this robot's read key.</div>
+          <div class="hint">Cloned into the projects folder. A private repository needs this system's read key.</div>
         </div>
         <div class="field" data-pane="zip" hidden>
-          <label for="imZip">Zip of a project folder</label>
-          <input class="input" id="imZip" type="file" accept=".zip,application/zip"/>
+          <label for="imZipBtn">Zip of a project folder</label>
+          <div class="file-pick">
+            <button type="button" class="btn" id="imZipBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload zip</button>
+            <span class="file-pick-name" id="imZipName">No file chosen</span>
+            <input id="imZip" type="file" accept=".zip,application/zip" hidden/>
+          </div>
           <div class="hint">The folder holding main.py and launch.yaml, zipped.</div>
         </div>
         <div class="field" data-pane="path" hidden>
-          <label for="imPath">Path on this robot</label>
-          <input class="input" id="imPath" type="text" placeholder="/home/dorna/Downloads/projects/my_project" autocomplete="off"/>
+          <label for="imPath">Folder on this system</label>
+          <div class="file-pick">
+            <button type="button" class="btn" id="imPathBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Browse…</button>
+            <input class="input" id="imPath" type="text" placeholder="/home/dorna/Downloads/projects/my_project" autocomplete="off"/>
+          </div>
+          <div class="fold" id="imBrowse" hidden>
+            <div class="fold-head"><button type="button" class="btn btn-icon" id="imUp" title="Up a folder" aria-label="Up a folder"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button><span class="fold-path mono" id="imHere"></span></div>
+            <div class="fold-list" id="imDirs"></div>
+          </div>
           <div class="hint">The project stays where it is — it is only added to this page.</div>
         </div>
         <div class="field">
