@@ -66,14 +66,29 @@ up), asks the ROUTE what each item may do next and picks one:
                  short: a device only jumps the swap when it is the
                  bottleneck. Measured against the exact optimum (CP-SAT) on
                  random instances — single-item devices and stations, and
-                 group devices with seats: a station step first ALWAYS (not
-                 only at the bottleneck) lost 3% on average, and so did
-                 making the robot wait for one; feeding a device before the
-                 idle seconds, "soonest device" ahead of them, a liquid-
-                 change flag, "serves a device", "same step as last" and
-                 "shorter first" changed nothing or lost.
+                 group devices with seats (``tests/dispatch_bench.py``: any
+                 change to a ranking is scored there): a station step first
+                 ALWAYS (not only at the bottleneck) lost 3% on average, and
+                 so did making the robot wait for one; feeding a device
+                 before the idle seconds, a liquid-change flag, "serves a
+                 device", "same step as last" and "shorter first" changed
+                 nothing or lost.
 
-The scheduler and its ranking are one built-in thing, the platform's like
+    two plans    a ranking is a greedy rule: right most of the time, and
+                 wrong in ways another rule is not. The batch is planned
+                 under two (``RANKINGS``) and the plan that ends soonest is
+                 kept: ``time`` above, and ``soonest`` — bottleneck first,
+                 then the device run that can start soonest (idle seconds
+                 plus the robot work left before the run ahead of the item,
+                 its whole group's). ``soonest`` alone is worse on big
+                 batches, where the robot is what limits the run, and better
+                 on small ones, where a device set running early is; the
+                 better of the two is never worse than ``time``. Both obey
+                 the same rules below, so either plan is one the tree runs.
+                 Against the exact optimum: mean above optimum 2.5% -> 1.8%
+                 (single-item devices), 3.3% -> 1.7% (group devices).
+
+The scheduler and its rankings are one built-in thing, the platform's like
 motion planning: no project replaces either (launch.yaml names no
 ``optimizer:`` and no ``scheduler: <file>.py`` — ``resolve()`` refuses them).
 
@@ -203,17 +218,57 @@ def time(c: Candidate):
             -c.device_ahead_s, c.run_in_s, -c.index, c.item_pos, c.index)
 
 
+def soonest(c: Candidate):
+    """The second ranking: keep the bottleneck busy, then the device run that
+    can start soonest — the robot time on nothing before the step plus the
+    robot work left before the run ahead of its item (its whole group's);
+    a step with no device ahead of it last; then finish items."""
+    no_run = c.run_in_s == float("inf")
+    return (not c.at_bottleneck, not c.feeds_bottleneck, no_run,
+            max(c.swap_s, c.wait_s) + (0.0 if no_run else c.run_in_s), -c.index, c.item_pos, c.index)
+
+
+# The batch is planned under each of these and the shortest plan is kept
+# (a tie: the earlier ranking's).
+RANKINGS = (time, soonest)
+
+
 def resolve(launch: Dict[str, Any], project_dir=None):
     """The scheduler for a project: always the built-in ``dispatch`` with its
-    ``time`` ranking. A launch.yaml that asks for a project optimizer or a
+    own rankings. A launch.yaml that asks for a project optimizer or a
     scheduler file is refused — the scheduler is the platform's.
-    Returns (dispatch_fn, key_fn)."""
+    Returns (dispatch_fn, key_fn) — key_fn None: the built-in rankings."""
     sched = str((launch or {}).get("scheduler") or "dispatch")
     opt = (launch or {}).get("optimizer")
     if sched.endswith(".py") or (opt and str(opt) != "time"):
         raise ValueError("the scheduler is built in: a project can't bring its own scheduler or optimizer "
                          "(remove 'optimizer:' and use 'scheduler: dispatch' in launch.yaml)")
-    return dispatch, time
+    return dispatch, None
+
+
+def least_possible(schedule, meta: Dict[str, ActionMeta], *, initial_tool: Optional[str] = None,
+                   tool_resource: str = TOOL_RESOURCE) -> Tuple[float, str]:
+    """A time no schedule of these steps can end before: the busiest
+    resource's own work, its steps one after the other — for the robot with
+    the fewest tool changes they allow (each tool it does not start with,
+    picked up once). ``schedule`` rows are ``(name, item, start)``. Returns
+    ``(seconds, resource)``. How far a plan ends past it is the most the plan
+    can be from the best one; the real distance is smaller wherever that
+    resource must also wait for another."""
+    work: Dict[str, float] = {}
+    tools: Dict[Optional[str], float] = {}
+    for name, _, _ in schedule:
+        m = meta[name]
+        holds = set(_resources(m.resource) or (tool_resource,))
+        if m.tool_required:
+            holds.add(tool_resource)
+            tools[m.tool] = min(tools.get(m.tool, float("inf")), float(m.tool_swap_duration))
+        for r in holds:
+            work[r] = work.get(r, 0.0) + max(1, int(m.duration))
+    if tools:
+        work[tool_resource] = work.get(tool_resource, 0.0) + sum(s for t, s in tools.items() if t != initial_tool)
+    busiest = max(sorted(work), key=lambda r: work[r])
+    return work[busiest], busiest
 
 
 def _fs(state) -> State:
@@ -233,7 +288,37 @@ def dispatch(
     tool_resource: str = TOOL_RESOURCE,
     optimizer: Optional[Callable[[Candidate], Any]] = None,
 ) -> Tuple[List[Step], List[Tuple[str, int, float]], List[Tuple[float, Optional[str], Optional[str], int]], Optional[str]]:
-    """Run the window to ``goal``. Returns (plan, schedule, swaps, tool at the end).
+    """Plan the window to ``goal``: under each of the scheduler's rankings
+    (``RANKINGS``), the plan that ends soonest kept — or under ``optimizer``
+    alone, when one is given (a test's, a benchmark's). Returns what
+    :func:`_run` does: (plan, schedule, swaps, tool at the end)."""
+    memo = FactMemo()                      # pre() answers hold for every ranking: one memo for the call
+    best = None
+    for key in ((optimizer,) if optimizer else RANKINGS):
+        res = _run(templates, state, goal, items, meta, key, memo, step_facts=step_facts,
+                   initial_tool=initial_tool, capacity_names=capacity_names, tool_resource=tool_resource)
+        end = max((t + max(1, int(meta[name].duration)) for name, _, t in res[1]), default=0.0)
+        if best is None or end < best[0] - 1e-9:
+            best = (end, res)
+    return best[1]
+
+
+def _run(
+    templates: Sequence[Template],
+    state,
+    goal,
+    items: Sequence[Any],
+    meta: Dict[str, ActionMeta],
+    key_of: Callable[[Candidate], Any],
+    memo: FactMemo,
+    *,
+    step_facts: StepFacts,
+    initial_tool: Optional[str] = None,
+    capacity_names: Sequence[str] = (),
+    tool_resource: str = TOOL_RESOURCE,
+) -> Tuple[List[Step], List[Tuple[str, int, float]], List[Tuple[float, Optional[str], Optional[str], int]], Optional[str]]:
+    """Run the window to ``goal`` under one ranking. Returns (plan, schedule,
+    swaps, tool at the end).
 
     ``schedule`` rows are ``(name, item, start seconds from 0)`` in plan
     order — the item as the other schedulers give it (the step's item
@@ -296,7 +381,6 @@ def dispatch(
     # moves (memo.move) and re-asks only what that touched. Without it the
     # scheduler evaluated every route step's pre for every unit at every
     # event (1.1 M pre() calls for 700 steps: 97% of its time).
-    memo = FactMemo()
     memo.move(proj)                        # the projected world is the one asked about most
     by_name = {t.name: t for t in templates}
     # A unit's next step rests on pre() answers alone when every template's
@@ -536,8 +620,6 @@ def dispatch(
             lines.append(f"{who}: next {st!r}" if st is not None else f"{who}: nothing allowed")
         recent = ", ".join(repr(s_) for s_ in plan[-12:])
         return head + "\n  " + "\n  ".join(lines) + (f"\n  last started: {recent}" if recent else "")
-
-    key_of = optimizer or time
 
     # Work left per resource, for "is that device the bottleneck?": each
     # unit's route from its next position on (the steps that bind to it),

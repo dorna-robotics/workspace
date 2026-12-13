@@ -19,6 +19,7 @@ that only one rule keeps right:
     not one per item; the group that can start its device soonest goes first
   - hold, a group: an item takes a seat for a run it shares only when the rest
     of its group can get on too — two half-loaded groups wait on each other
+  - two plans: the batch is planned under both rankings, the shorter kept
 """
 import sys
 from workspace.planner.dispatch_scheduler import dispatch, DispatchStall
@@ -220,6 +221,14 @@ try:
        t["load(1)"] >= t["unload(3)"] and len(t) == 10, str(t))
 except RouteError as ex:
     ok("hold, a group: an item takes a seat only when the rest of its group can get on", False, str(ex).splitlines()[0])
+
+# two plans: a benchmark instance (three items, groups of two) where the two
+# rankings differ — dispatch() returns the shorter of their plans.
+from workspace.planner.dispatch_scheduler import soonest, time as least_idle
+from workspace.tests import dispatch_bench as bench
+inst = bench.family_b(152)
+both, a, b = bench.makespan(inst), bench.makespan(inst, least_idle), bench.makespan(inst, soonest)
+ok("two plans: the shorter of the two rankings' plans is kept", both == min(a, b) and a != b, f"{both} {a} {b}")
 
 print(f"\n{'ALL PASS' if not FAILS else str(len(FAILS)) + ' FAILED'}")
 sys.exit(1 if FAILS else 0)

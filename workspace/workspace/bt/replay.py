@@ -471,6 +471,12 @@ def _replay_loaded(A, kwargs, *, show=False, event=False, launch=None, project_n
             for k in tot:
                 tot[k] += a[k]
         lines.append(f"  {'TOTAL':<16}{'':>8}{len(res_all):>9}{tot['plan_s']:>9.3f}{tot['sched_s']:>9.2f}")
+        if scheduler == "dispatch" and out_all and not removes:
+            from workspace.planner.dispatch_scheduler import least_possible
+            low, busiest = least_possible(out_all, meta)
+            lines.append("")
+            lines.append(f"  no schedule of these steps ends before {low:.0f} s ({busiest}: its own steps, one after "
+                         f"the other) — this one ends at {t_off:.0f} s, at most {(t_off / low - 1) * 100:.1f}% later")
     extra = []
     if show:
         extra.append(lines)
