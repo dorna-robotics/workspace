@@ -7906,7 +7906,7 @@ ensureBuilderBar();
       // promises never let the browser paint) — the page looked hung
       // on whatever was drawn last, usually "solving…".
       if (++__spawned % 5 === 0) {
-        __projLoadBanner(`Importing scene — ${__spawned}/${sorted.length} components…`);
+        __projLoadBanner(`Importing scene: ${__spawned} of ${sorted.length} components…`);
         await new Promise(r => setTimeout(r, 0));
       }
       const it = items.find(x => x.name === cfgName);
@@ -8042,9 +8042,9 @@ ensureBuilderBar();
   function __projLoadBanner(text) {
     const el = document.getElementById("sbLoadStatus");
     if (!el) return;
-    if (!text) { el.style.display = "none"; el.textContent = ""; return; }
+    if (!text) { el.hidden = true; el.textContent = ""; return; }
     el.textContent = text;
-    el.style.display = "";
+    el.hidden = false;
   }
 
   // ── Refresh consistency ──────────────────────────────────────────
@@ -8096,19 +8096,7 @@ ensureBuilderBar();
     }
     if (j.recipes_error) showToast("recipes: " + j.recipes_error, "bad");
     window.__projectBundle = j;
-    // Header identity: which project this builder session is editing.
-    try {
-      const base = j.project_name ||
-        String(j.project).replace(/\/+$/, "").split("/").pop();
-      const t = document.getElementById("sbHeadTitle");
-      if (t && base) {
-        t.textContent = "Scene Builder · ";
-        const p = document.createElement("span");
-        p.className = "proj";
-        p.textContent = base;
-        t.appendChild(p);
-      }
-    } catch (_) {}
+    // The top bar stays the same on every page: no project name in it.
     const bs = window.builderState;
     const empty = !bs.components || !Object.keys(bs.components).length;
     if (empty && j.scenes && j.scenes.length) {
@@ -8120,7 +8108,7 @@ ensureBuilderBar();
         let i = 0;
         for (const s of j.scenes) {
           i += 1;
-          __projLoadBanner(`Loading scene — ${s.name} (${i}/${j.scenes.length})…`);
+          __projLoadBanner(`Loading scene: ${s.name} (${i} of ${j.scenes.length})…`);
           if (!s.text && !s.cfg) { if (s.error) showToast(s.name + ": " + s.error, "bad"); continue; }
           try {
             // Server-parsed cfg is authoritative (real Jinja+YAML);
@@ -9044,10 +9032,12 @@ ensureBuilderBar();
       // The whole batch lands in ONE undo entry, so ctrl-Z restores the
       // components (the file row itself is re-added via rename/add).
       if (bs.files.length > 1) {
-        const del = document.createElement("span");
-        del.className = "sb-file-del";
-        del.textContent = "×";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn btn-ghost btn-icon sb-file-del";
+        del.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
         del.title = "Remove file and delete its items from the scene";
+        del.setAttribute("aria-label", "Remove file " + fname);
         del.addEventListener("click", (e) => {
           e.stopPropagation();
           const idx = bs.files.indexOf(fname);
@@ -9103,8 +9093,9 @@ ensureBuilderBar();
 
     // "+ add file" button.
     const add = document.createElement("button");
-    add.className = "sb-file-add";
-    add.textContent = "+ add file";
+    add.type = "button";
+    add.className = "btn sb-file-add";
+    add.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Add file</span>';
     add.addEventListener("click", async () => {
       let name = await __sbTextModal({
         title: "Add file",
@@ -9140,8 +9131,8 @@ ensureBuilderBar();
     if (!__scopeAllBtn || !__scopeFileBtn) return;
     __scopeAllBtn.classList.toggle("active", __previewScope === "all");
     __scopeFileBtn.classList.toggle("active", __previewScope === "file");
-    if (typeof allN === "number")  __scopeAllBtn.textContent  = `all configs (${allN})`;
-    if (typeof fileN === "number") __scopeFileBtn.textContent = `selected config (${fileN})`;
+    if (typeof allN === "number")  __scopeAllBtn.textContent  = `All files (${allN})`;
+    if (typeof fileN === "number") __scopeFileBtn.textContent = `This file (${fileN})`;
     __scopeFileBtn.title = "Show only " + (window.builderState.activeFile || "the selected file");
   }
   __scopeAllBtn?.addEventListener("click", () => { __previewScope = "all"; updateConfigPreview(); });

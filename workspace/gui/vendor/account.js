@@ -79,6 +79,7 @@
     return `<div class="acct-avatar ${cls || ""}${on ? "" : " off"}${pic}" aria-hidden="true">${pic ? "" : on ? esc(initial(status.name || status.email || status.account)) : USER_ICON}${on && status.reachable === false ? '<i class="acct-offdot"></i>' : ""}</div>`;
   }
 
+  const GEAR = `<svg class="acct-nav-gear" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
   function render() {
     if (!document.body) return;
     const on = status && status.logged_in;
@@ -94,8 +95,9 @@
         const sub = on ? (status.org || (status.is_admin ? "Dorna admin" : status.account || "")) : "Offline mode";
         // Settings either way: Updates is there, and an offline robot updates too
         const upd = updates ? `${updates} update${updates === 1 ? "" : "s"}` : "";
-        el.innerHTML = `<button type="button" class="app-nav-link acct-nav-btn" title="${esc((on ? who : "Offline mode") + " — Settings" + (upd ? " · " + upd : ""))}" aria-label="Settings${upd ? ", " + upd : ""}">
-            ${avatar()}${updates ? `<span class="acct-badge" aria-hidden="true">${updates}</span>` : ""}<span class="acct-nav-txt"><span class="acct-nav-who">${esc(who)}</span><span class="acct-nav-sub">${esc(upd ? upd + " available" : sub)}</span></span></button>`;
+        // reads as the way into Settings: the word and a gear, not only a name
+        el.innerHTML = `<button type="button" class="app-nav-link acct-nav-btn" title="${esc((on ? who : "Offline mode") + ", Settings" + (upd ? ", " + upd : ""))}" aria-label="Settings${upd ? ", " + upd : ""}">
+            ${avatar()}${updates ? `<span class="acct-badge" aria-hidden="true">${updates}</span>` : ""}<span class="acct-nav-txt"><span class="acct-nav-who">${esc(who)}</span><span class="acct-nav-sub">${esc(upd ? `Settings, ${upd} available` : sub ? `Settings · ${sub}` : "Settings")}</span></span>${GEAR}</button>`;
         el.querySelector("button").onclick = () => openSettings(on ? null : "account");
         continue;
       }
@@ -182,7 +184,7 @@
           <div class="set-tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" class="set-tab" data-tab="${k}">${TAB_ICONS[k]}<span>${t}</span>${k === "updates" ? `<span class="set-tab-n"${updates ? "" : " hidden"}>${updates || ""}</span>` : ""}</button>`).join("")}</div>
         </nav>
         <section class="set-main" role="tabpanel"></section>
-        <button type="button" class="set-x" aria-label="Close settings" title="Close (Esc)">${CLOSE_ICON}</button>
+        <button type="button" class="btn btn-ghost btn-icon set-x" aria-label="Close settings" title="Close (Esc)">${CLOSE_ICON}</button>
       </div>`;
     document.body.appendChild(ov);
     settingsEl = ov;
@@ -336,6 +338,7 @@
   // the profile row's Edit: a form row under it — name, organization (and Remove picture)
   // Link GitHub: GitHub's own sign-in in a small window; the Dorna server keeps the (verified)
   // username and shares the account's project repositories with it. Done when status has it.
+  const EXT_ICON = `<svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
   const GH_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`;
   // Settings → Account → GitHub: the account's linked GitHub accounts (each gets every one of
   // the account's project repositories, can edit or can view), and linking another one.
@@ -343,7 +346,7 @@
     const links = (status && status.github_links) || [];
     const off = reach ? "" : " disabled";
     const rows = links.map((g) => row(
-      `${GH_ICON}<a href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener">${esc(g.login)}</a>`,
+      `${GH_ICON}<a class="ext-link" href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener" title="Open on github.com">${esc(g.login)}${EXT_ICON}</a>`,
       g.mine ? "Linked by you" : "Linked by someone on your account",
       `<div class="set-gh-btns"><select class="set-gh-perm" data-login="${esc(g.login)}" aria-label="${esc(g.login)}'s access"${off}>
           <option value="edit"${g.can_edit ? " selected" : ""}>Can edit</option>
@@ -555,7 +558,7 @@
     ov.id = "acctModal"; ov.className = "acct-overlay";
     ov.innerHTML = `<div class="acct-modal acct-signin" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
       <div class="acct-modal-head"><h2 id="acctTitle"></h2>
-        <button type="button" class="set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
+        <button type="button" class="btn btn-ghost btn-icon set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
       <div class="acct-modal-body"></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) closeLogin(); });
@@ -565,17 +568,17 @@
       <input name="${name}" type="${type}" autocomplete="${ac}" ${extra} value="${esc(st[name] || "")}"></label>`;
     const pwField = (label, ac) => `<label class="acct-field"><span>${label}</span><span class="acct-pw">
       <input name="password" type="password" autocomplete="${ac}" maxlength="256">
-      <button type="button" class="acct-eye" aria-label="Show password" aria-pressed="false">Show</button></span></label>`;
+      <button type="button" class="btn btn-sm acct-eye" aria-label="Show password" aria-pressed="false">Show</button></span></label>`;
     const VIEWS = {
       login: () => ["Log in", `
         <button type="button" class="acct-google" data-act="google">${GOOGLE_G}<span>Continue with Google</span></button>
         <div class="acct-or"><span>or</span></div>
         ${field("email", "Email", "email", "username", 'inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254"')}
         ${pwField("Password", "current-password")}
-        <div class="acct-row"><button type="button" class="acct-textbtn" data-go="forgot">Forgot password?</button></div>
+        <div class="acct-row"><button type="button" class="btn acct-textbtn" data-go="forgot">Forgot password?</button></div>
         <button type="submit" class="btn btn-primary acct-go">Log in</button>
-        <p class="acct-alt">New to Dorna? <button type="button" class="acct-textbtn" data-go="signup">Create an account</button></p>
-        <button type="button" class="acct-textbtn acct-phone-btn" data-go="phone">Log in with your phone instead</button>`],
+        <p class="acct-alt">New to Dorna? <button type="button" class="btn acct-textbtn" data-go="signup">Create an account</button></p>
+        <button type="button" class="btn acct-textbtn acct-phone-btn" data-go="phone">Log in with your phone instead</button>`],
       signup: () => ["Create your Dorna account", `
         <button type="button" class="acct-google" data-act="google">${GOOGLE_G}<span>Continue with Google</span></button>
         <div class="acct-or"><span>or</span></div>
@@ -585,17 +588,17 @@
         ${pwField("Password", "new-password")}
         <p class="acct-foot">${PW_HINT}</p>
         <button type="submit" class="btn btn-primary acct-go">Create account</button>
-        <p class="acct-alt">Already have an account? <button type="button" class="acct-textbtn" data-go="login">Log in</button></p>`],
+        <p class="acct-alt">Already have an account? <button type="button" class="btn acct-textbtn" data-go="login">Log in</button></p>`],
       confirm: () => ["Check your email", `
         <p class="acct-lead">We sent a code to <b>${esc(st.to || st.email)}</b>. Enter it to finish.</p>
         ${field("code", "Code", "text", "one-time-code", 'inputmode="numeric" maxlength="12" class="acct-codein"')}
         <button type="submit" class="btn btn-primary acct-go">Continue</button>
-        <p class="acct-alt">No email? Check spam, or <button type="button" class="acct-textbtn" data-act="resend">send a new code</button></p>`],
+        <p class="acct-alt">No email? Check spam, or <button type="button" class="btn acct-textbtn" data-act="resend">send a new code</button></p>`],
       forgot: () => ["Reset your password", `
         <p class="acct-lead">We'll email you a code to choose a new password.</p>
         ${field("email", "Email", "email", "username", 'inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254"')}
         <button type="submit" class="btn btn-primary acct-go">Send code</button>
-        <p class="acct-alt"><button type="button" class="acct-textbtn" data-go="login">Back to log in</button></p>`],
+        <p class="acct-alt"><button type="button" class="btn acct-textbtn" data-go="login">Back to log in</button></p>`],
       reset: () => ["Choose a new password", `
         <p class="acct-lead">We sent a code to <b>${esc(st.to || st.email)}</b>.</p>
         ${field("code", "Code", "text", "one-time-code", 'inputmode="numeric" maxlength="12" class="acct-codein"')}
@@ -627,8 +630,8 @@
       titleEl.textContent = "Continue with Google";
       body.innerHTML = `<div class="acct-popup">
           <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-g-msg">Finish in the Google window.</span></div>
-          <button type="button" class="acct-textbtn acct-g-again" hidden>Open the Google window again</button></div>
-        <p class="acct-alt"><button type="button" class="acct-textbtn acct-g-back">Use email and password instead</button></p>`;
+          <button type="button" class="btn acct-textbtn acct-g-again" hidden>Open the Google window again</button></div>
+        <p class="acct-alt"><button type="button" class="btn acct-textbtn acct-g-back">Use email and password instead</button></p>`;
       const msgEl = body.querySelector(".acct-g-msg"), again = body.querySelector(".acct-g-again");
       body.querySelector(".acct-g-back").onclick = () => { clearTimeout(pollTimer); pollTimer = null; closePopup(); show("login"); };
       let j;
@@ -770,7 +773,7 @@
     ov.id = "acctModal"; ov.className = "acct-overlay";
     ov.innerHTML = `<div class="acct-modal" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
       <div class="acct-modal-head"><h2 id="acctTitle">${withPopup ? "Log in or sign up" : "Log in with your phone"}</h2>
-        <button type="button" class="set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
+        <button type="button" class="btn btn-ghost btn-icon set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
       <div class="acct-modal-body"><div class="acct-state"><span class="acct-spin"></span>${withPopup ? "Opening Dorna sign-in…" : "Getting a code…"}</div></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) closeLogin(); });
@@ -798,17 +801,17 @@
     body.innerHTML = popped ? `
       <div class="acct-popup">
         <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-popup-msg">Finish in the window that opened — log in, or choose <b>Sign up</b> if you're new.</span></div>
-        <button type="button" class="acct-textbtn acct-reopen">Reopen sign-in window</button>
+        <button type="button" class="btn acct-textbtn acct-reopen">Reopen sign-in window</button>
       </div>
       <details class="acct-phone">
-        <summary>Use your phone instead</summary>
+        <summary class="btn">Use your phone instead</summary>
         ${phoneHtml(j)}
       </details>
       <p class="acct-foot">New to Dorna? Choose <b>Sign up</b> on the sign-in page. A new account's assistant starts once Dorna adds AI credits to it. Without logging in, this system still runs its projects.</p>`
     : `
       ${phoneHtml(j)}
       <div class="acct-state"><span class="acct-spin"></span>Waiting for you to approve on your phone…</div>
-      ${withPopup ? "" : `<button type="button" class="acct-textbtn acct-back">Use email and password instead</button>`}`;
+      ${withPopup ? "" : `<button type="button" class="btn acct-textbtn acct-back">Use email and password instead</button>`}`;
     let qrDone = false;
     const drawQr = () => {
       if (qrDone) return; qrDone = true;

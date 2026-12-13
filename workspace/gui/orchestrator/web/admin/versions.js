@@ -1,8 +1,7 @@
 // A project's version history (its Dorna GitHub repository): a dropdown of the saved
 // versions; the one picked shows who saved it and when, and Restore — its files back,
 // as a new version on top (github.py restore; nothing in the history is lost).
-// Drawn by the project card's GitHub window (github.js) and the project page's
-// Version panel (workspace.js), so the two read the same.
+// Drawn by the one GitHub dialog (github.js), wherever it opens.
 import { esc, confirmDialog } from "./api.js";
 
 // the versions saved by themselves read as what happened, not as their commit messages
@@ -33,11 +32,11 @@ export function versionHistory(el, versions, opts = {}) {
   const item = (v, i) => `<li role="option" class="vh-item${v === pick ? " on" : ""}" data-rev="${esc(v.rev)}" aria-selected="${v === pick}" tabindex="-1">
       <span class="vh-tick">${v === pick ? TICK : ""}</span>
       <span class="vh-txt"><span class="vh-t">${esc(verText(v).title)}</span><span class="vh-m">${meta(v)}</span></span>
-      ${i === 0 ? `<span class="pill">Latest</span>` : ""}</li>`;
+      ${i === 0 ? `<span class="pill info">Latest</span>` : ""}</li>`;
   const link = opts.url && /^https:\/\/github\.com\//.test(opts.url)
-    ? `<a class="vh-gh ext-link" href="${esc(opts.url)}/commit/${esc(pick.rev)}" target="_blank" rel="noopener"><span>View on GitHub</span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>` : "";
-  const act = latest ? `<span class="pill">Latest</span>`
-    : `<button type="button" class="btn${opts.blocked ? "" : " btn-primary"} vh-restore"${opts.busy || opts.blocked ? " disabled" : ""}${opts.blocked ? ` title="${esc(opts.blocked)}"` : ""}>${opts.busy === pick.rev ? "Restoring…" : "Restore"}</button>`;
+    ? `<a class="btn vh-gh ext-link" href="${esc(opts.url)}/commit/${esc(pick.rev)}" target="_blank" rel="noopener"><span>View on GitHub</span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>` : "";
+  const act = latest ? `<span class="pill info">Latest</span>`
+    : `<button type="button" class="btn vh-restore"${opts.busy || opts.blocked ? " disabled" : ""}${opts.blocked ? ` title="${esc(opts.blocked)}"` : ""}>${opts.busy === pick.rev ? "Restoring…" : "Restore"}</button>`;
   el.innerHTML = `<div class="vh-head"><span class="ver-label">Version history</span><span class="vh-count">${versions.length} version${versions.length === 1 ? "" : "s"}</span>${link}</div>
     <div class="vh-row">
       <div class="vh-dd">
@@ -76,7 +75,7 @@ export function versionHistory(el, versions, opts = {}) {
   el.querySelector(".vh-restore")?.addEventListener("click", async () => {
     const n = opts.changes || 0;
     const ok = await confirmDialog({ title: `Restore “${t.title}”?`,
-      message: `The project's files go back to how they were on ${when(pick.at)}, saved as a new version — every version stays in the history.`
+      message: `The project's files go back to how they were on ${when(pick.at)}, saved as a new version. Every version stays in the history.`
         + (n ? ` The ${n} change${n === 1 ? "" : "s"} not saved yet ${n === 1 ? "is" : "are"} saved as a version first.` : ""),
       confirm: "Restore", variant: "primary" });
     if (ok) { delete el.dataset.pick; await opts.onRestore(pick); }

@@ -152,15 +152,13 @@
 .kwargs-form .kw-input-row .input { flex: 1; min-width: 0; }
 .kwargs-form .kw-input-row textarea.input { line-height: 1.5; }
 .kwargs-form .kw-reset {
-  background: var(--surface2); border: none; border-radius: var(--radius-sm);
-  color: var(--muted); cursor: pointer; padding: 7px 8px;
+  background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: var(--radius-sm); box-shadow: var(--btn-shadow);
+  color: var(--text); cursor: pointer; padding: 7px 8px; min-width: 44px; min-height: 44px;
   display: flex; align-items: center; justify-content: center;
   transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
   flex-shrink: 0; margin-left: auto;
 }
-.kwargs-form .kw-reset:hover { background: var(--surface3); color: var(--text); }
-[data-theme="light"] .kwargs-form .kw-reset { background: rgba(0,0,0,0.04); }
-[data-theme="light"] .kwargs-form .kw-reset:hover { background: rgba(0,0,0,0.08); }
+.kwargs-form .kw-reset:hover { background: var(--btn-bg-h); border-color: var(--btn-border-h); }
 .kwargs-form .kw-hint { font-size: var(--text-md); color: var(--muted); line-height: 1.5; }
 
 /* ── slots field: tap the real rack positions ─────────────────────── */
@@ -297,6 +295,11 @@
    sets the class), not after workspace.js has run, so the desktop never
    flashes on the way in. togglePendant() takes over and drops it. */
 html.pendant-boot .pendant-overlay { display: flex !important; }
+/* the operator screen's burger: the page's menu, opened over the screen */
+.pendant-nav .burger-btn { display: flex; }
+html.pendant-drawer .app-nav { z-index: 10002; width: 220px !important; border-right: 1px solid var(--border2); }
+html.pendant-drawer .app-nav .app-nav-link span { opacity: 1 !important; width: auto !important; }
+html.pendant-drawer .app-nav-overlay { display: block; z-index: 10001; }
 .pendant-overlay {
   position: fixed; inset: 0; z-index: 10000;
   display: flex; flex-direction: column;
@@ -375,7 +378,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 .pr-toggle {
   display: grid; place-items: center; flex: none;
   width: 44px; height: 44px; border-radius: var(--radius-sm);
-  background: none; border: none; color: var(--muted); cursor: pointer;
+  background: none; border: none; color: var(--text); cursor: pointer;
   transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
 }
 .pr-toggle:hover { background: var(--surface2); color: var(--text); }
@@ -386,7 +389,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   display: flex; align-items: center; gap: 14px;
   height: 52px; padding: 0 0 0 14px;
   border: none; border-radius: var(--radius-md);
-  background: none; color: var(--muted); cursor: pointer;
+  background: none; color: var(--text); cursor: pointer;
   font: inherit; font-size: var(--text-md); font-weight: 600;
   white-space: nowrap; text-align: left;
   -webkit-tap-highlight-color: transparent;
@@ -483,6 +486,11 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 
 /* Tab panes */
 .pendant-panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Main, not launched: the way to Parameters and launch, above the screen */
+.pendant-golaunch { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-5);
+  background: var(--surface); border-bottom: 1px solid var(--border2); }
+.pendant-golaunch-t { font-size: var(--text-md); color: var(--text); }
+.pendant-golaunch .btn { min-height: 44px; }
 .pendant-hmi {
   display: flex; flex-direction: column; gap: var(--space-5);
   width: min(680px, 100%);
@@ -538,10 +546,10 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   padding: var(--space-4) var(--space-5);
   border-top: 1px solid var(--border2);
 }
-/* Operator glass: every main button on a pendant page — Parameters, Version,
-   Devices (Run, Recover) — is one size, hit with gloves. The small header
-   buttons (Upload, Open: .btn-sm) keep their size. */
-.pendant-page .btn:not(.btn-sm) { min-height: 44px; padding: 0 var(--space-5); font-size: var(--text-lg); justify-content: center; }
+/* Operator glass: every button on a pendant page (Upload, Open, Reset all,
+   Set, Set & Launch, Devices' Run and Recover) is one size, 44 px, with the
+   same text size as the project's own setup buttons (hmi-kit). */
+.pendant-page .btn:not(.btn-icon) { min-height: 44px; padding: 0 var(--space-5); font-size: var(--text-md); font-weight: 600; justify-content: center; white-space: nowrap; }
 .pendant-page .pp-meta { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: var(--text-sm); }
 .pendant-page .kwargs-empty { color: var(--muted); font-size: var(--text-md); }
 /* the Version page: the modal body's rhythm, its buttons at the right */
@@ -560,11 +568,11 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 .dv-search .input { padding-left: 36px; background: var(--surface); }
 .dv-search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .dv-chips { display: flex; gap: var(--space-2); }
-.dv-chip { min-height: 32px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: none; font: inherit;
-  font-size: var(--text-sm); font-weight: 600; background: transparent; color: var(--muted); cursor: pointer; }
+.dv-chip { min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--btn-border); font: inherit;
+  font-size: var(--text-sm); font-weight: 600; background: var(--btn-bg); color: var(--text); cursor: pointer; }
 .dv-chip b { font-weight: 600; opacity: .75; }
-.dv-chip:hover { color: var(--text); }
-.dv-chip.on { background: var(--accent-dim); color: var(--accent); }
+.dv-chip:hover { background: var(--btn-bg-h); border-color: var(--btn-border-h); }
+.dv-chip.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
 .dv-chip.att { color: var(--red); }
 .dv-items { overflow-y: auto; padding: 0 var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: 2px; -webkit-overflow-scrolling: touch; }
 .dv-sec { font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--muted);
@@ -670,7 +678,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   margin-left: auto;
   display: grid; place-items: center;
   width: 44px; height: 44px; border-radius: var(--radius-sm);
-  background: none; border: none; color: var(--muted); cursor: pointer;
+  background: none; border: none; color: var(--text); cursor: pointer;
   transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
 }
 .pe-collapse:hover { background: var(--surface2); color: var(--text); }
@@ -1057,28 +1065,13 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   max-height: none;
 }
 
-/* Root tabs — which of the three folders. Muted until active (§9). */
+/* Root tabs: which folder. The shared tab switch (.seg in base.css). */
 .fb-roots {
-  display: flex; gap: var(--space-2);
+  display: flex;
   padding: var(--space-3) var(--space-5) 0;
   flex-shrink: 0;
 }
-.fb-root {
-  appearance: none; cursor: pointer;
-  font: 600 var(--text-sm)/1 var(--font);
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  padding: var(--space-3) var(--space-4);
-  min-height: 32px;
-  transition: color var(--motion-fast) var(--ease),
-              background var(--motion-fast) var(--ease);
-}
-.fb-root:hover { color: var(--text); background: var(--surface2); }
-.fb-root:active { transform: scale(0.97); }
-.fb-root.is-active { color: var(--accent); background: var(--accent-dim); }
-.fb-root:focus-visible { outline: none; box-shadow: var(--glow); }
+.fb-roots .seg > button { min-height: 44px; }
 
 /* What this picker is FOR — shown under the title when a caller opens
    the panel to choose something, so "use this file" is never a question
@@ -1102,17 +1095,21 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   flex-shrink: 0;
 }
 .fb-crumbs { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; }
+/* a folder above this one: a small button (it opens that folder); the
+   folder you are in is plain bold text */
 .fb-crumb {
-  appearance: none; background: transparent; border: 0; cursor: pointer;
+  appearance: none; cursor: pointer;
+  background: var(--btn-bg); border: 1px solid var(--btn-border); box-shadow: var(--btn-shadow);
   font: 500 var(--text-md)/1 var(--font);
-  color: var(--accent);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-xs);
+  color: var(--text);
+  min-height: 36px; padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
   white-space: nowrap;
 }
-.fb-crumb:hover { background: var(--surface2); }
-.fb-crumb.is-last { color: var(--text); cursor: default; font-weight: 600; }
-.fb-crumb.is-last:hover { background: transparent; }
+.fb-crumb:hover { background: var(--btn-bg-h); border-color: var(--btn-border-h); }
+.fb-crumb:focus-visible { outline: none; box-shadow: var(--glow); }
+.fb-crumb.is-last { background: transparent; border-color: transparent; box-shadow: none; cursor: default; font-weight: 600; padding: 0 var(--space-1); }
+.fb-crumb.is-last:hover { background: transparent; border-color: transparent; }
 .fb-sep { color: var(--muted2); font-size: var(--text-sm); }
 
 /* Body: list, and the preview beside it when a file is open */
@@ -1195,8 +1192,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .fb-when { min-width: 92px; text-align: right; }
-.fb-acts { display: flex; gap: var(--space-1); opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
-.fb-row:hover .fb-acts, .fb-row.is-selected .fb-acts { opacity: 1; }
+.fb-acts { display: flex; gap: var(--space-1); }   /* always shown: a tablet has no hover */
 .fb-acts .fb-del:hover { color: var(--red); }
 
 /* Empty / loading / error — §8 and §11, each designed, none blank. */
@@ -1313,9 +1309,9 @@ html:not(.ai-ready) .gh-ask { display: none; }
 .gh-key-text { box-sizing: border-box; font-family: var(--mono); font-size: var(--text-sm); resize: none; }
 /* Version history (versions.js): a dropdown of the versions; the picked one, and Restore */
 .vh-hist { display: flex; flex-direction: column; gap: var(--space-2); }
-.vh-head { display: flex; align-items: baseline; gap: var(--space-2); }
+.vh-head { display: flex; align-items: center; gap: var(--space-2); }
 .vh-count { font-size: var(--text-sm); color: var(--muted); }
-.vh-gh { margin-left: auto; font-size: var(--text-sm); }
+.vh-gh { margin-left: auto; min-height: 44px; }
 .vh-row { display: flex; align-items: flex-start; gap: var(--space-3); }
 .vh-row > .pill { margin-top: 18px; }
 .vh-row > .btn { margin-top: 6px; }
@@ -1323,9 +1319,9 @@ html:not(.ai-ready) .gh-ask { display: none; }
 .vh-dd { position: relative; flex: 1; min-width: 0; }
 .vh-btn { width: 100%; min-height: 56px; display: flex; align-items: center; gap: var(--space-3); text-align: left;
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); background: var(--surface2); color: var(--text);
-  border: 1px solid transparent; border-radius: var(--radius-md); font: inherit; cursor: pointer;
+  border: 1px solid var(--btn-border); border-radius: var(--radius-md); font: inherit; cursor: pointer;
   transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
-.vh-btn:hover { border-color: var(--border2); }
+.vh-btn:hover { border-color: var(--btn-border-h); }
 .vh-btn:focus-visible, .vh-dd.open .vh-btn { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
 .vh-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .vh-t { font-size: var(--text-md); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

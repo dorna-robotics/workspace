@@ -9,7 +9,7 @@
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isWaiting, fmtUptime, esc,
          connectStatusWS, getToken } from "/orchestrator/api.js";
 import { toast } from "/vendor/messages.js";
-import { versionHistory } from "/orchestrator/versions.js";
+import { openGithub } from "/orchestrator/github.js";
 
 const $ = (id) => document.getElementById(id);
 const grid = $("grid");
@@ -100,7 +100,8 @@ async function applyStatuses(statuses) {
 
 // ---- icons ----
 const I = {
-  git: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><line x1="6" y1="8.5" x2="6" y2="15.5"/><path d="M18 10.5c0 4-6 3-11 5.5"/></svg>`,
+  // GitHub's own mark, as in Settings
+  git: `<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`,
   dev: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
   more: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`,
   copy: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>`,
@@ -138,12 +139,12 @@ function cardInner(p) {
   return `${thumbHtml(p)}
     <div class="pc-body">
       <div class="pc-text">
-        <div class="pc-name" title="${esc(p.name)} — double-click to rename">${esc(p.name)}</div>
+        <div class="pc-name" title="${esc(p.name)}. Double-click to rename">${esc(p.name)}</div>
         <div class="pc-sub" title="${esc(p.path_to_file)}">${esc(sub || p.dir || p.node_url || "")}</div>
       </div>
       <div class="pc-tools">
         ${ghButton(p)}
-        <a class="ic-btn" data-act="dev" href="${devUrl(p.name)}" title="Developer" aria-label="Developer"${loggedIn ? "" : " hidden"}>${I.dev}</a>
+        <a class="ic-btn ic-txt" data-act="dev" href="${devUrl(p.name)}" title="Edit in Developer mode" aria-label="Edit in Developer mode"${loggedIn ? "" : " hidden"}>${I.dev}<span>Edit</span></a>
         <button class="ic-btn" data-act="more" title="More" aria-label="More" aria-haspopup="menu"${loggedIn ? "" : " hidden"}>${I.more}</button>
       </div>
     </div>
@@ -279,55 +280,40 @@ document.addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e
 window.addEventListener("resize", closeMenu);
 window.addEventListener("scroll", closeMenu, true);
 
-// ---- rename (inline) ----
+// ---- rename: a dialog, so only the person's Rename renames (a stray tap never does) ----
+let renFrom = "";
 function startRename(el) {
   const p = proj(el);
   if (!p || p.node_url || !loggedIn) return;
   if (isLaunched(p.st?.state)) { toast(`Kill ${p.name} before you rename it.`, "warn"); return; }
-  const nameEl = el.querySelector(".pc-name");
-  if (!nameEl || editing) return;
-  editing = p.name;
-  const input = document.createElement("input");
-  input.className = "input pc-rename";
-  input.value = p.name;
-  input.setAttribute("aria-label", "Project name");
-  nameEl.replaceWith(input);
-  input.focus(); input.select();
-  let done = false;
-  const finish = async (save) => {
-    if (done) return;
-    done = true;
-    const next = input.value.trim();
-    if (save && next && next !== p.name) {
-      try {
-        const r = await home(`/projects/${enc(p.name)}/rename`, { method: "POST", body: JSON.stringify({ name: next }) });
-        el.dataset.name = r.name;
-        cardHtml.delete(p.name);
-        if (r.folder_kept_why) toast(`Renamed — the folder keeps its name: ${r.folder_kept_why}.`, "info");
-        if (r.github_kept_why) toast(`Renamed here. GitHub keeps the old name: ${r.github_kept_why}.`, "warn");
-        editing = null;
-        await loadProjects();
-        await refreshStatuses();
-        return;
-      } catch (e) { toast(String(e.message || e), "bad"); }
-    }
-    editing = null;
-    cardHtml.delete(p.name);
-    render();
-  };
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); finish(true); }
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
-  });
-  input.addEventListener("blur", () => finish(true));
-  input.addEventListener("click", (e) => e.stopPropagation());
+  renFrom = p.name;
+  $("renTitle").textContent = `Rename ${p.name}`;
+  $("renName").value = p.name;
+  showErr("renErr", "");
+  showModal("renModal");
+  setTimeout(() => { $("renName").focus(); $("renName").select(); }, 50);
 }
+$("renName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("renGo").click(); } });
+$("renGo").addEventListener("click", () => busy($("renGo"), "Renaming…", async () => {
+  const next = $("renName").value.trim();
+  if (!next || next === renFrom) { hideModal("renModal"); return; }
+  showErr("renErr", "");
+  try {
+    const r = await home(`/projects/${enc(renFrom)}/rename`, { method: "POST", body: JSON.stringify({ name: next }) });
+    hideModal("renModal");
+    cardHtml.delete(renFrom);
+    if (r.folder_kept_why) toast(`Renamed. The folder keeps its name: ${r.folder_kept_why}.`, "info");
+    if (r.github_kept_why) toast(`Renamed here. GitHub keeps the old name: ${r.github_kept_why}.`, "warn");
+    await loadProjects();
+    await refreshStatuses();
+  } catch (e) { showErr("renErr", String(e.message || e)); }
+}));
 
 // ---- copy ----
 async function copyProject(name) {
   try {
     const r = await home(`/projects/${enc(name)}/copy`, { method: "POST", body: "{}" });
-    toast(`Copied to ${r.added[0].name}`, "ok");
+    toast(`Copied to ${r.added[0].name}.` + (loggedIn ? " Its first version is being saved to GitHub." : ""), "ok");
     await loadProjects(); await refreshStatuses();
   } catch (e) { toast(String(e.message || e), "bad"); }
 }
@@ -339,13 +325,14 @@ document.querySelectorAll(".modal-overlay").forEach((m) => {
   m.addEventListener("click", (e) => {
     if (e.target !== m && !e.target.closest("[data-close]")) return;
     m.classList.remove("show");
-    if (m.id === "verModal") loadGhSummary();       // the card's unsaved dot
   });
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (!menu.hidden) { closeMenu(); return; }
-  const open = [...document.querySelectorAll(".modal-overlay.show")].pop();
+  // a question over a dialog (confirm.js) answers Escape first; the GitHub dialog closes itself (github.js)
+  if (document.querySelector(".confirm-overlay.show")) return;
+  const open = [...document.querySelectorAll(".modal-overlay.show")].filter((m) => m.id !== "ghModalOverlay").pop();
   if (open) open.classList.remove("show");
 });
 function showErr(id, msg) { const el = $(id); el.textContent = msg || ""; el.hidden = !msg; }
@@ -355,60 +342,168 @@ async function busy(btn, label, fn) {
   try { return await fn(); } finally { btn.disabled = false; btn.textContent = was; }
 }
 
-// Import: GitHub link / zip / a folder on the Pi
-let importKind = "git";
+// Import: the person's project is somewhere (GitHub, a zip, this system); it
+// comes onto this page. "On this system" lists the project folders found
+// (/home/api/found); "Another folder…" browses for anything not found.
+let importKind = "path";
+let imFoundLoaded = false;
+function imPathMode() { return importKind === "path" && !$("imOther").hidden; }
+function imSync() {
+  // the dialog's Import button and Name: for a link, a zip or a folder chosen
+  // by hand; a found project has its own Import button in its row
+  const listOnly = importKind === "path" && !imPathMode();
+  $("imGo").hidden = listOnly;
+  $("imNameField").hidden = listOnly;
+  $("imGhRow").hidden = !loggedIn;
+  $("imGh").nextElementSibling.textContent = importKind === "path" && !imPathMode()
+    ? "Also save it to GitHub (each Import below)" : "Also save it to GitHub";
+}
 function setImportKind(k) {
   importKind = k;
-  document.querySelectorAll("#importKinds > button").forEach((b) => b.classList.toggle("active", b.dataset.kind === k));
+  document.querySelectorAll("#importKinds > button").forEach((b) => {
+    const on = b.dataset.kind === k;
+    b.classList.toggle("active", on); b.setAttribute("aria-selected", on ? "true" : "false");
+  });
   document.querySelectorAll("#importModal [data-pane]").forEach((el) => { el.hidden = el.dataset.pane !== k; });
   showErr("imErr", "");
+  if (k === "path" && !imFoundLoaded) loadFound();
+  imSync();
 }
 $("importKinds").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setImportKind(b.dataset.kind); });
-function openImport() { setImportKind(importKind); showModal("importModal"); setTimeout(() => $(importKind === "git" ? "imUrl" : importKind === "path" ? "imPath" : "imZipBtn").focus(), 50); }
-// the folder: Browse lists this system's folders (/home/api/browse); a project
-// folder is picked with a tap, any other opens
+function openImport() {
+  imFoundLoaded = false;                      // a drive plugged in since: search again
+  setImportKind(importKind);
+  showModal("importModal");
+  setTimeout(() => { const f = importKind === "git" ? $("imUrl") : importKind === "zip" ? $("imZipBtn") : null; if (f) f.focus(); }, 50);
+}
+
+// On this system: the project folders found that aren't on this page
+const IM_SPIN = `<span class="im-spin" aria-hidden="true"></span>`;
+async function loadFound() {
+  imFoundLoaded = true;
+  const box = $("imFound");
+  box.innerHTML = `<div class="im-state">${IM_SPIN}<span>Looking for projects on this system…</span></div>`;
+  $("imRescan").disabled = true;
+  let r;
+  try {
+    r = await home("/found");
+  } catch (e) {
+    imFoundLoaded = false;
+    box.innerHTML = `<div class="im-state"><span>Couldn't look for projects on this system. Press Search again, or choose the folder with Another folder.</span></div>`;
+    return;
+  } finally { $("imRescan").disabled = false; }
+  const rows = r.projects || [];
+  const okN = rows.filter((p) => p.ok).length;
+  $("imFoundLbl").textContent = rows.length ? `Projects found on this system: ${okN}${okN !== rows.length ? ` (and ${rows.length - okN} that can't be imported)` : ""}` : "Projects found on this system";
+  if (!rows.length) {
+    box.innerHTML = `<div class="im-state"><span>No other projects found on this system.</span></div>`;
+    return;
+  }
+  box.innerHTML = rows.map((p, i) => `
+    <div class="im-row${p.ok ? "" : " bad"}">
+      <div class="im-row-text">
+        <span class="im-row-name">${esc(p.name)}</span>
+        <span class="im-row-where" title="${esc(p.path)}">${esc(p.where)}${/^Drive\b/.test(p.where || "") ? ". Copies it from the drive" : ""}</span>
+        ${p.ok ? "" : `<span class="im-row-why">${esc(p.why)}</span>`}
+      </div>
+      ${p.ok ? `<button type="button" class="btn" data-found="${i}">Import</button>` : `<span class="pill warn">Can't import</span>`}
+    </div>`).join("") + (r.cut ? `<div class="im-state"><span>The search stopped early. If yours isn't listed, use Another folder.</span></div>` : "");
+  box.querySelectorAll("[data-found]").forEach((b) => b.onclick = () => {
+    const p = rows[Number(b.dataset.found)];
+    busy(b, "Importing…", () => imImport(() => home("/import/path", { method: "POST", body: JSON.stringify({ path: p.path, save_to_github: imGhWanted() }) })));
+  });
+}
+$("imRescan").onclick = loadFound;
+
+// Another folder…: browse this system's folders (/home/api/browse)
+$("imOtherBtn").onclick = () => {
+  const open = $("imOther").hidden;
+  $("imOther").hidden = !open;
+  $("imOtherBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) browse($("imPath").value.trim());
+  imSync();
+};
 async function browse(path) {
   let r;
-  try { r = await home(`/browse?path=${enc(path || "")}`); } catch (e) { toast(String(e.message || e), "bad"); return; }
-  $("imBrowse").hidden = false;
-  $("imHere").textContent = r.path;
+  try { r = await home(`/browse?path=${enc(path || "")}`); } catch (e) {
+    $("imBrowseBox").hidden = true;
+    const m = String(e.message || e);
+    showErr("imErr", /^\s*</.test(m) ? "Couldn't show the folders on this system. Type where the project is in Chosen folder." : `Couldn't open that folder. ${m}`);
+    return;
+  }
+  $("imBrowseBox").hidden = false;
+  $("imHere").textContent = `\u200E${r.path}\u200E`;      // right-to-left keeps the end in view; the marks keep the slashes in place
+  $("imHere").title = r.path;
   $("imUp").disabled = !r.parent;
   $("imUp").onclick = () => browse(r.parent);
+  $("imPickHere").hidden = !r.project;
+  $("imPickHere").onclick = () => { $("imPath").value = r.path; };
   const box = $("imDirs");
-  box.innerHTML = r.dirs.length ? "" : `<div class="fold-empty">No folders here.</div>`;
-  if (r.project) box.insertAdjacentHTML("afterbegin", `<button type="button" class="fold-row" data-pick="${esc(r.path)}"><span>This folder</span><span class="pill ok">Project</span></button>`);
+  box.innerHTML = r.dirs.length ? "" : `<div class="im-state"><span>No folders here.</span></div>`;
   for (const d of r.dirs) box.insertAdjacentHTML("beforeend",
-    `<button type="button" class="fold-row" ${d.project ? `data-pick="${esc(d.path)}"` : `data-open="${esc(d.path)}"`}><span>${esc(d.name)}</span>${d.project ? `<span class="pill ok">Project</span>` : `<span class="fold-go">›</span>`}</button>`);
+    `<div class="im-dir"><span>${esc(d.name)}</span>${d.project
+      ? `<span class="pill ok">Project</span><button type="button" class="btn" data-pick="${esc(d.path)}">Choose</button>`
+      : `<button type="button" class="btn" data-open="${esc(d.path)}">Open</button>`}</div>`);
   box.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => browse(b.dataset.open));
-  box.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { $("imPath").value = b.dataset.pick; $("imBrowse").hidden = true; });
+  box.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { $("imPath").value = b.dataset.pick; $("imPath").focus(); });
 }
-$("imPathBtn").onclick = () => $("imBrowse").hidden ? browse($("imPath").value.trim()) : ($("imBrowse").hidden = true);
-// the zip: the same Upload button as every other upload, the file named beside it
+
+// Zip: one file picker; the whole area also takes a dropped zip
+function imSetZip(f) {
+  $("imZip")._file = f || null;
+  $("imZipName").textContent = f ? f.name : "No file chosen";
+  $("imZipBtn").querySelector("span").textContent = f ? "Choose another zip" : "Choose zip file";
+}
 $("imZipBtn").onclick = () => $("imZip").click();
-$("imZip").onchange = () => { const f = $("imZip").files[0]; $("imZipName").textContent = f ? f.name : "No file chosen"; $("imZipBtn").lastChild.textContent = f ? "Replace" : "Upload zip"; };
-$("btnImport").addEventListener("click", openImport);
-$("imGo").addEventListener("click", () => busy($("imGo"), "Importing…", async () => {
+$("imZip").onchange = () => { imSetZip($("imZip").files[0]); showErr("imErr", ""); };
+const imDrop = $("imDrop");
+["dragenter", "dragover"].forEach((t) => imDrop.addEventListener(t, (e) => { e.preventDefault(); imDrop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => imDrop.addEventListener(t, (e) => { e.preventDefault(); if (t === "drop" || !imDrop.contains(e.relatedTarget)) imDrop.classList.remove("over"); }));
+imDrop.addEventListener("drop", (e) => {
+  const f = [...(e.dataTransfer?.files || [])][0];
+  if (!f) return;
+  if (!/\.zip$/i.test(f.name)) { showErr("imErr", `${f.name} isn't a zip file. Drop the zipped project folder.`); return; }
+  showErr("imErr", ""); imSetZip(f);
+});
+
+// Also save it to GitHub: only ticked does the project's first version go to GitHub
+function imGhWanted() { return loggedIn && $("imGh").checked; }
+async function imImport(send) {
   showErr("imErr", "");
-  const name = $("imName").value.trim();
+  const gh = imGhWanted();
   try {
-    let r;
-    if (importKind === "zip") {
-      const f = $("imZip").files[0];
-      if (!f) throw new Error("Upload the project's zip first.");
-      const fd = new FormData();
-      fd.append("file", f);
-      if (name) fd.append("name", name);
-      r = await home("/import/zip", { method: "POST", body: fd });
-    } else if (importKind === "git") {
-      r = await home("/import/git", { method: "POST", body: JSON.stringify({ url: $("imUrl").value.trim(), name }) });
-    } else {
-      r = await home("/import/path", { method: "POST", body: JSON.stringify({ path: $("imPath").value.trim(), name }) });
-    }
+    const r = await send();
     hideModal("importModal");
-    ["imUrl", "imPath", "imName", "imZip"].forEach((id) => { $(id).value = ""; }); $("imZip").onchange(); $("imBrowse").hidden = true;
-    toast(`Imported ${r.added.map((a) => a.name).join(", ")}${loggedIn ? ". Its GitHub repository is being made." : ""}`, "ok");
+    ["imUrl", "imPath", "imName"].forEach((id) => { $(id).value = ""; });
+    $("imZip").value = ""; imSetZip(null);
+    $("imOther").hidden = true; $("imOtherBtn").setAttribute("aria-expanded", "false");
+    const names = (r.added || []).map((a) => a.name).join(", ");
+    toast(`Imported ${names}. ` + (gh ? "Its first version is being saved to GitHub."
+      : loggedIn ? "It is not on GitHub until you press Save to GitHub." : ""), "ok");
     await loadProjects(); await refreshStatuses();
   } catch (e) { showErr("imErr", String(e.message || e)); }
+}
+$("btnImport").addEventListener("click", openImport);
+$("imGo").addEventListener("click", () => busy($("imGo"), "Importing…", async () => {
+  const name = $("imName").value.trim();
+  const save_to_github = imGhWanted();
+  if (importKind === "zip") {
+    const f = $("imZip")._file;
+    if (!f) { showErr("imErr", "Choose the project's zip file first."); return; }
+    const fd = new FormData();
+    fd.append("file", f);
+    if (name) fd.append("name", name);
+    fd.append("save_to_github", save_to_github ? "1" : "0");
+    return imImport(() => home("/import/zip", { method: "POST", body: fd }));
+  }
+  if (importKind === "git") {
+    const url = $("imUrl").value.trim();
+    if (!url) { showErr("imErr", "Paste the project's GitHub link first."); return; }
+    return imImport(() => home("/import/git", { method: "POST", body: JSON.stringify({ url, name, save_to_github }) }));
+  }
+  const path = $("imPath").value.trim();
+  if (!path) { showErr("imErr", "Choose a folder first."); return; }
+  return imImport(() => home("/import/path", { method: "POST", body: JSON.stringify({ path, name, save_to_github }) }));
 }));
 
 // New project: Core 500 / Core 1000
@@ -420,15 +515,16 @@ $("chassisPick").addEventListener("click", (e) => {
   document.querySelectorAll(".chassis-opt").forEach((o) => o.classList.toggle("active", o === b));
   $("newName").placeholder = chassis.replace("_", "");
 });
-function openNew() { showErr("newErr", ""); showModal("newModal"); }
+function openNew() { showErr("newErr", ""); $("newGhRow").hidden = !loggedIn; showModal("newModal"); }
 $("btnNew").addEventListener("click", openNew);
 $("newGo").addEventListener("click", () => busy($("newGo"), "Creating…", async () => {
   showErr("newErr", "");
   try {
-    const r = await home("/new", { method: "POST", body: JSON.stringify({ chassis, name: $("newName").value.trim() }) });
+    const gh = loggedIn && $("newGh").checked;
+    const r = await home("/new", { method: "POST", body: JSON.stringify({ chassis, name: $("newName").value.trim(), save_to_github: gh }) });
     hideModal("newModal");
     $("newName").value = "";
-    toast(`Created ${r.added[0].name}`, "ok");
+    toast(`Created ${r.added[0].name}. ` + (gh ? "Its first version is being saved to GitHub." : loggedIn ? "It is not on GitHub until you press Save to GitHub." : ""), "ok");
     await loadProjects(); await refreshStatuses();
   } catch (e) { showErr("newErr", String(e.message || e)); }
 }));
@@ -462,41 +558,9 @@ $("delGo").addEventListener("click", () => busy($("delGo"), "Deleting…", async
   } catch (e) { showErr("delErr", String(e.message || e)); }
 }));
 
-// ---- GitHub: the project's repository, as on the website (gui/orchestrator/github.py) ----
-// One private repository per project in Dorna's organization (<account>_<project>),
-// reached with a token the account server hands out for it. Its first version goes
-// there by itself; after that Save to GitHub (a version and its push) when the
-// person chooses — the card's GitHub button has a dot while changes aren't saved
-// to GitHub. Check looks for changes made elsewhere (the
-// website, another system); Pull merges them in — or, when both changed the same
-// lines, changes nothing and names the files. A project's own origin (where it was
-// imported from) keeps its Get latest.
-let verName = "", gh = null, ghBusy = "", ghConflicts = null;
-const ghApi = () => `/orchestrator/api/workspace/${enc(verName)}/github`;   // gui/orchestrator/github.py
-const vWarn = (html, bad = false) => `<div class="ver-warn${bad ? " bad" : ""}"><span class="bang">!</span><div>${html}</div></div>`;
-const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-const ago = (t) => {
-  const sec = Math.max(0, Date.now() / 1000 - t);
-  if (sec < 60) return "just now";
-  if (sec < 3600) return `${Math.round(sec / 60)} min ago`;
-  if (sec < 86400) return `${Math.round(sec / 3600)} h ago`;
-  return new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-};
-function vFoot(btns) {
-  const f = $("verFoot");
-  f.innerHTML = "";
-  for (const [label, cls, fn] of btns) {
-    const b = document.createElement("button");
-    b.className = `btn ${cls}`.trim(); b.textContent = label;
-    b.addEventListener("click", fn);
-    f.appendChild(b);
-  }
-}
-function vBusy(text) { $("verBody").innerHTML = `<div class="ver-busy">${esc(text)}</div>`; $("verFoot").querySelectorAll("button").forEach((b) => { b.disabled = true; }); }
-const vClose = () => { hideModal("verModal"); loadGhSummary(); };
-
+// ---- GitHub: the project's repository (the one GitHub dialog, orchestrator github.js) ----
 // The card's GitHub button: a dot while the project has changes not saved to
-// GitHub (/orchestrator/api/github_summary — each project's own git, no network).
+// GitHub (/orchestrator/api/github_summary: each project's own git, no network).
 let ghSummary = {};
 async function loadGhSummary() {
   if (!loggedIn) { ghSummary = {}; return; }
@@ -506,164 +570,12 @@ async function loadGhSummary() {
 function ghButton(p) {
   const s = ghSummary[p.name];
   const what = !s?.unsaved ? "" : s.linked ? "changes not saved to GitHub" : "not on GitHub yet";
-  return `<button class="ic-btn gh-btn${what ? " gh-unsaved" : ""}" data-act="github" title="GitHub${what ? ` — ${what}` : ""}" aria-label="GitHub${what ? ` (${what})` : ""}">${I.git}</button>`;
+  return `<button class="ic-btn gh-btn${what ? " gh-unsaved" : ""}" data-act="github" title="GitHub${what ? `, ${what}` : ""}" aria-label="GitHub${what ? ` (${what})` : ""}">${I.git}</button>`;
 }
 setInterval(loadGhSummary, 30000);
-
-// a repository as a link: owner/name and the open-outside icon (git@ and .git forms too)
-function extLink(u) {
-  if (!u) return "—";
-  const m = String(u).match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/);
-  const href = m ? `https://github.com/${m[1]}` : u, text = m ? m[1] : u;
-  return `<a href="${esc(href)}" target="_blank" rel="noopener" class="ext-link"><span>${esc(text)}</span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>`;
-}
-function ghRender() {
-  const g = gh, n = (g.changes || []).length;
-  $("verTitle").textContent = `${verName} on GitHub`;
-  const link = extLink(g.url);
-  let line, btn = "";
-  if (g.github_error) line = `GitHub can't be reached: ${g.github_error}`;
-  else if (!g.git) line = "Not on GitHub yet — its first version goes there by itself in a minute or so.";
-  else if (g.behind) {
-    line = `GitHub has ${plural(g.behind, "newer change")}, made outside this system.`;
-    btn = `<button class="btn" data-gh="pull">${ghBusy === "pull" ? "Pulling…" : "Pull"}</button>`;
-  } else if (g.ahead || (!g.on_github && g.head)) {
-    line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
-    btn = `<button class="btn" data-gh="push">${ghBusy === "push" ? "Pushing…" : "Push"}</button>`;
-  } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
-  // every row: what, where it stands, its one button (the same plain button; disabled
-  // when there's nothing to do) — no row looks more important than the others
-  if (!btn) btn = `<button class="btn" data-gh="pull" disabled>Pull</button>`;
-  // the same rows as Settings (account.css): a title, a line, its one button
-  const row = (t, d, b = "") => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div><div class="set-row-d">${d}</div></div>${b}</div>`;
-  const saved = n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet.";
-  $("verBody").innerHTML = `
-    <div class="set-group">
-      ${row("Repository", link, `<button class="btn" data-gh="check" title="Look on GitHub for changes made outside this system">${ghBusy === "check" ? "Checking…" : "Check"}</button>`)}
-      ${row("Saved on this system", saved, `<button class="btn" data-gh="save"${n || !g.git ? "" : " disabled"}>Save to GitHub</button>`)}
-      ${row("On GitHub", esc(line), btn)}
-      ${g.origin ? row("Imported from", `${extLink(g.origin)}`, `<button class="btn" data-gh="latest">Get latest</button>`) : ""}
-    </div>
-    ${g.behind && g.ahead ? `<div class="ver-sub">Pull merges them with this project's own versions; then push the result.</div>` : ""}
-    ${g.behind && g.launched ? vWarn("The project is launched. After a pull it keeps the old files until you relaunch it.") : ""}
-    ${ghConflicts ? vWarn(ghConflicts.unsaved
-      ? `GitHub changed ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")}, which also ${ghConflicts.files.length === 1 ? "has" : "have"} unsaved changes here. Nothing was changed. Save to GitHub, then pull again.`
-      : `GitHub and this project changed the same lines in ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")}. Nothing was changed. Edit one side so they agree, then pull again.`, true) : ""}
-    <div class="vh-hist" id="ghHist"></div>`;
-  // the operator screen's own version history (orchestrator versions.js): pick one, Restore
-  versionHistory($("ghHist"), g.versions || [], { url: g.url,
-    busy: ghBusy.startsWith("restore:") ? ghBusy.slice(8) : ghBusy,
-    blocked: g.run_active ? "A run is in progress. Restore after it finishes." : "",
-    changes: n, onRestore: (v) => ghAct("restore:" + v.rev, () => ghRestore(v)) });
-  const acts = { check: () => ghAct("check", () => ghLoad(true)), save: ghSave, push: () => ghAct("push", ghPush), pull: () => ghAct("pull", ghPull), latest: originLatest };
-  $("verBody").querySelectorAll("[data-gh]").forEach((b) => b.addEventListener("click", acts[b.dataset.gh]));
-  vFoot([]);
-}
-async function ghAct(what, fn) {
-  if (ghBusy) return;
-  ghBusy = what; ghRender();
-  try { await fn(); } catch (e) { toast(String(e.message || e), "bad"); } finally { ghBusy = ""; await ghLoad(false); }
-}
-async function ghRestore(v) {
-  const r = await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "restore", rev: v.rev }) });
-  ghConflicts = null;
-  toast(r.push_error ? `Restored here as ${r.short}, but not on GitHub yet: ${r.push_error}`
-    : `Restored ${r.restored}${r.launched ? ". Relaunch the project to use it" : ""}`, r.push_error ? "bad" : "ok");
-}
-async function ghPush() {
-  await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "push" }) });
-  toast("Pushed to GitHub", "ok");
-}
-async function ghPull() {
-  const r = await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "pull" }) });
-  ghConflicts = (r.conflicts || []).length ? { files: r.conflicts, unsaved: !!r.unsaved } : null;
-  if (ghConflicts) { toast(r.unsaved ? "Not pulled: save your changes first" : "Not pulled: GitHub and this project changed the same lines", "bad"); return; }
-  toast(r.pulled ? (r.merged ? "Pulled and merged with this project's versions — push the result" : "Pulled the changes from GitHub") : "Already up to date", "ok");
-  if (r.bench?.length) toast("This system's own settings file was made (scene/bench.j2, simulation on) — put this system's addresses in it", "warn");
-}
-async function ghLoad(fetchIt) {
-  if (fetchIt) vBusy("Checking with GitHub…");
-  try { gh = await home(`${ghApi()}?fetch=${fetchIt ? 1 : 0}`); ghRender(); }
-  catch (e) { $("verBody").innerHTML = vWarn(esc(String(e.message || e)), true); vFoot([["Check again", "btn-primary", () => ghLoad(true)]]); }
-}
-async function ghSave() {
-  let msg = "";
-  try { msg = (await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "draft" }) })).message; }
-  catch (e) { toast(String(e.message || e), "bad"); return; }
-  if (!msg) { toast("Nothing changed since the last version", ""); return; }
-  $("verTitle").textContent = `Save ${verName} to GitHub`;
-  $("verBody").innerHTML = `<label class="ver-sub" for="ghMsg">What changed — written from the project's files; edit it as you like. The first line is its title.</label>
-    <textarea class="input gh-msg" id="ghMsg" rows="8" spellcheck="true">${esc(msg)}</textarea>`;
-  const submit = async () => {
-    $("verFoot").querySelectorAll("button").forEach((b) => { b.disabled = true; });
-    try {
-      const r = await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "save", message: $("ghMsg").value }) });
-      toast(r.push_error ? `Saved here as ${r.short}, but not on GitHub yet: ${r.push_error}` : `Saved to GitHub (${r.short})`, r.push_error ? "bad" : "ok");
-      ghConflicts = null;
-      await ghLoad(false);
-    } catch (e) { toast(String(e.message || e), "bad"); $("verFoot").querySelectorAll("button").forEach((b) => { b.disabled = false; }); }
-  };
-  vFoot([["Cancel", "", ghRender], ["Save to GitHub", "btn-primary", submit]]);
-  setTimeout(() => $("ghMsg").focus(), 50);
-}
-
-function ghLoggedOut() {
-  $("verTitle").textContent = `${verName} on GitHub`;
-  $("verBody").innerHTML = `<div class="ver-sub">Log in to use GitHub. Each project gets a private repository in your Dorna account — save versions, push them, and pull the changes made on the website or another system.</div>`;
-  vFoot([...(window.dornaAccount ? [["Log in", "btn-primary", () => { vClose(); window.dornaAccount.login(); }]] : [])]);
-}
-
-// Get latest from the project's own origin (project_git.py via /workspace/<n>/version)
-const verApi = () => `/workspace/${enc(verName)}/version`;
-const vCommit = (c) => c ? `<span class="ver-hash">${esc(c.hash)}</span> ${esc(c.subject)}` : "?";
-async function originLatest() {
-  vBusy("Checking the repository it was imported from…");
-  try {
-    const v = await apiFetch(`${verApi()}?fetch=1`);
-    if (v.reachable === false) {
-      $("verBody").innerHTML = vWarn("This system cannot reach that repository — no read key, or no network.", true) + `<div class="ver-err">${esc(v.fetch_error)}</div>`;
-      vFoot([["Back", "", ghRender]]);
-      return;
-    }
-    vConfirm(v);
-  } catch (e) { $("verBody").innerHTML = vWarn(esc(String(e)), true); vFoot([["Back", "", ghRender]]); }
-}
-function vConfirm(v) {
-  $("verTitle").textContent = "Get latest";
-  const n = (v.changes || []).length;
-  let html = `<div class="ver-sub">${esc(verName)}, branch <b>${esc(v.branch)}</b>: ${vCommit(v.head)} → ${vCommit(v.remote)}</div>`;
-  if (!v.behind && !v.plan_error) html += `<div class="ver-sub">Already the latest from ${esc(v.url)}.</div>`;
-  if (v.platform) html += vWarn("This project lives inside the Workspace installation's own repository — Get latest resets the whole installation.", true);
-  if (v.run_active) html += vWarn("A run is active — updating the code under it can crash the run.", true);
-  else if (v.launched) html += vWarn("The project is launched — it keeps the old code until you relaunch it.");
-  if (n) html += vWarn(`${n} uncommitted change${n === 1 ? "" : "s"} — set aside with <code>git stash</code>.`);
-  if (v.ahead) html += vWarn(`${v.ahead} local commit${v.ahead === 1 ? "" : "s"} — kept on branch <code>backup/${esc(v.stamp)}</code>.`);
-  if (v.plan_error) html += vWarn(`Cannot update: ${esc(v.plan_error)}`, true);
-  else html += `<div class="ver-label">Will run, in this order</div><ul class="ver-cmds sh">${v.plan.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`;
-  $("verBody").innerHTML = html;
-  const risky = v.platform || v.run_active || v.launched || n || v.ahead;
-  vFoot([["Cancel", "", ghRender], ...(v.plan_error ? [] : [["Get latest", risky ? "btn-warn" : "btn-primary", () => vRun(v)]])]);
-}
-async function vRun(v) {
-  vBusy("Getting the latest…");
-  try {
-    const r = await apiFetch(verApi(), { method: "POST", body: JSON.stringify({ confirmed: v.plan, stamp: v.stamp }) });
-    let html = `<div class="ver-ok"><span class="tick">✓</span><div>Updated ${vCommit(r.from)} → ${vCommit(r.to)}</div></div>`;
-    if (r.launched) html += vWarn("Relaunch the project to use the new code.");
-    $("verBody").innerHTML = html;
-  } catch (e) {
-    $("verBody").innerHTML = vWarn("Get latest failed — nothing after the failing step ran.", true) + `<div class="ver-err">${esc(String(e))}</div>`;
-  }
-  vFoot([["Back", "btn-primary", () => ghLoad(true)]]);
-}
-
-function openVersion(name) {
-  verName = name; gh = null; ghConflicts = null;
-  $("verTitle").textContent = `${name} on GitHub`;
-  showModal("verModal");
-  if (!loggedIn) ghLoggedOut();
-  else ghLoad(true);
-}
+// the dialog says when it closes (github.js): the dots look again
+window.addEventListener("github-changed", loadGhSummary);
+const openVersion = (name) => openGithub(name, { loggedIn });
 
 // ---- live status ----
 let wsLive = false, pollTimer = null;

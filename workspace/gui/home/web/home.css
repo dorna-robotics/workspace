@@ -72,14 +72,17 @@
 .ic-btn {
   width: 44px; height: 44px;
   display: inline-grid; place-items: center;
-  border: none; border-radius: var(--radius-sm);
-  background: transparent; color: var(--muted); cursor: pointer;
+  border: 1px solid var(--btn-border); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text); cursor: pointer;
   text-decoration: none;
-  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
+  transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
 }
-.ic-btn:hover { background: var(--surface2); color: var(--text); }
+.ic-btn:hover { background: var(--btn-bg-h); border-color: var(--btn-border-h); }
+.ic-btn:active { background: var(--btn-bg-a); transform: scale(0.94); }
 .ic-btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .ic-btn[hidden] { display: none; }
+/* Edit (Developer mode): its word beside the icon, so it is not guesswork on a tablet */
+.ic-btn.ic-txt { width: auto; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); font: 600 var(--text-md) var(--font); }
 /* the GitHub button: a dot while the project has changes not saved to GitHub (the title says so) */
 .gh-btn { position: relative; }
 .gh-btn.gh-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
@@ -152,14 +155,6 @@
 
 .account-slot:empty { display: none; }
 
-/* ── GitHub panel (#verModal — home.js ghRender) ───────────────────── */
-.gh-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); font-size: var(--text-md); overflow-wrap: anywhere; }
-.gh-row .btn { min-height: 44px; flex-shrink: 0; }
-.gh-origin { padding-top: var(--space-3); border-top: 1px solid var(--border); }
-.gh-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.gh-vers li { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-md); }
-.gh-msg { width: 100%; min-height: 160px; resize: vertical; font-family: var(--mono); font-size: var(--text-sm); }
-
 /* ── Phone ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
   .main { padding: var(--space-5) var(--space-5) var(--space-6); }
@@ -170,18 +165,49 @@
 #ghUser { flex: 1; min-width: 0; min-height: 44px; }
 #ghPerm { min-height: 44px; flex-shrink: 0; }
 
-/* ── Import ▸ Folder on this system ▸ Browse (home.js browse) ──────── */
-.file-pick .input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; }
-.fold { border: 1px solid var(--border2); border-radius: var(--radius-md); overflow: hidden; }
-.fold[hidden] { display: none; }
-.fold-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border2); background: var(--surface2); }
-.fold-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--muted); direction: rtl; text-align: left; }
-.fold-list { max-height: 300px; overflow-y: auto; }
-.fold-row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-4);
-  border-top: 1px solid var(--border2); font: 500 var(--text-md) var(--font); color: var(--text); cursor: pointer; }
-.fold-row:first-child { border-top: 0; }
-.fold-row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fold-row:hover { background: var(--surface2); }
-.fold-row:focus-visible { outline: none; box-shadow: inset var(--glow); }
-.fold-go { color: var(--muted); font-size: 18px; }
-.fold-empty { padding: var(--space-4); color: var(--muted); font-size: var(--text-md); }
+/* ── Import (#importModal, home.js importKinds … imGo) ─────────────── */
+.im-kinds > button { min-height: 44px; font-size: var(--text-md); }
+.im-gh { color: var(--text); font-size: var(--text-md); align-self: flex-start; min-height: 44px; }
+.im-where { margin-top: calc(-1 * var(--space-2)); }
+/* Zip: one drop area, the file picker in it */
+.im-drop { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-6) var(--space-4);
+  border: 2px dashed var(--border2); border-radius: var(--radius-md); background: var(--surface2); text-align: center; }
+.im-drop.over { border-color: var(--accent); background: var(--accent-dim); }
+.im-drop-text { font-size: var(--text-md); color: var(--text); }
+.im-drop .file-pick { justify-content: center; max-width: 100%; }
+.im-drop .file-pick-name { color: var(--text); }
+/* On this system: the projects found, each with its Import button */
+.im-found-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+/* every project found shows: the list grows with them, the dialog's body scrolls */
+.im-list { border: 1px solid var(--border2); border-radius: var(--radius-md); }
+.im-row { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border2); }
+.im-row:first-child { border-top: 0; }
+.im-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.im-row-name { font-weight: 600; font-size: var(--text-md); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-row-where { font-size: var(--text-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-row-why { font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
+.im-row .btn { flex: none; min-width: 96px; }
+.im-row.bad { background: var(--surface2); }
+.im-row.bad .im-row-name { font-weight: 500; }
+.im-state { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-5) var(--space-4); font-size: var(--text-md); color: var(--text); }
+.im-state .btn { margin-left: auto; }
+.im-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border2); border-top-color: var(--accent); animation: imSpin 0.8s linear infinite; flex: none; }
+@keyframes imSpin { to { transform: rotate(360deg); } }
+.im-other-btn { align-self: flex-start; }
+.im-other { display: flex; flex-direction: column; gap: 5px; }
+.im-other[hidden] { display: none; }
+/* Another folder: browse this system's folders */
+.im-browse { border: 1px solid var(--border2); border-radius: var(--radius-md); overflow: hidden; margin-bottom: var(--space-3); }
+.im-browse-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border2); background: var(--surface2); }
+.im-browse-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--text); direction: rtl; text-align: left; }
+.im-browse-list { max-height: 260px; overflow-y: auto; }
+.im-dir { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border2); font-size: var(--text-md); color: var(--text); }
+.im-dir:first-child { border-top: 0; }
+.im-dir > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-dir .btn { flex: none; }
+@media (max-width: 640px) {
+  .im-row { flex-wrap: wrap; }
+  .im-row .btn { width: 100%; }
+}
+/* .field / .btn set display, which beats the UA's [hidden] rule */
+#importModal [hidden] { display: none !important; }

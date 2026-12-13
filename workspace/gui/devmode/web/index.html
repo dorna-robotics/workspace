@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/vendor/nav.css"/>
   <link rel="stylesheet" href="/vendor/account.css"/>
   <link rel="stylesheet" href="/vendor/ai_chat.css"/>
+  <!-- the shared windows (Files, GitHub, the modal shell): the project page's styles -->
+  <link rel="stylesheet" href="/orchestrator/style.css"/>
   <link rel="stylesheet" href="/dev/dev.css"/>
   <script type="importmap">
   {
@@ -41,7 +43,6 @@
   <div class="app-nav-overlay"></div>
   <header class="topbar">
     <button class="burger-btn" id="btnBurger" title="Menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
-    <a class="btn btn-ghost btn-sm btn-icon" href="/" title="Back to projects" aria-label="Back to projects"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
     <h1 class="topbar-title">Developer mode</h1>
     <div class="msg-line" hidden></div>
     <div class="spacer"></div>
@@ -64,7 +65,7 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="15" width="6" height="5" rx="1"/><path d="M6 9v4a2 2 0 0 0 2 2h7"/></svg>
         <span>Workflow</span>
       </button>
-      <button role="tab" data-tab="hmi" title="HMI — the operator screens" aria-label="HMI">
+      <button role="tab" data-tab="hmi" title="HMI: the operator screens" aria-label="HMI">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span>HMI</span>
       </button>
@@ -75,13 +76,16 @@
     </nav>
 
     <main class="dv-main" id="dvMain" data-tab="scene">
-      <!-- One bar for every tab, so nothing moves when the tab changes: the
-           project (name, state, run controls) on the left, the open tab's own
-           tools after it, the project's Info, Files and Tools on the right. -->
+      <!-- One bar for every tab, in one order, so nothing moves when the tab
+           changes: the project (name, state, Launch) on the left, the open
+           tab's own tools in the middle, Tools, Files, Info and GitHub on the
+           right. Launch is here only; running is the operator screen's. -->
       <div class="dv-toolbar dv-bar" id="dvBar">
         <div class="dv-proj" id="dvHead">
-          <span class="dv-proj-name" id="dvProject">—</span>
-          <span class="pill off" id="dvState"><span class="dot"></span><span>—</span></span>
+          <span class="dv-proj-name" id="dvProject"></span>
+          <span class="pill off" id="dvState"><span class="dot"></span><span></span></span>
+          <button class="btn dv-act-launch" id="dvLaunch" disabled title="Launch the project, so it can run from the operator screen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span class="dv-blbl">Launch</span></button>
+          <a class="btn dv-act-launch" id="dvOpScreen" hidden target="_blank" rel="noopener" title="Launched. Start, Pause, Park and Kill are on the operator screen, in a new tab" aria-label="Operator screen"><span class="dv-blbl">Operator screen</span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
         </div>
         <div class="dv-sep"></div>
         <div class="dv-tools" data-for="scene">
@@ -98,9 +102,9 @@
             <option value="">Project</option><option value="flow">Flowchart</option><option value="recipes">Recipes</option><option value="replay">Replay</option>
           </select>
           <div class="seg" id="wfSeg" role="tablist" aria-label="Workflow view">
-            <button data-wv="" class="on" title="The project page: run controls, steps, devices, parameters, operator controls, logs">Project</button>
-          <button data-wv="flow" title="The project's flowchart — the AI builder's editor">Flowchart</button>
-          <button data-wv="recipes" title="The project's recipes (recipes.j2): pick one to pose the robot at its reference">Recipes</button>
+            <button data-wv="" class="on" title="The project page: steps, devices, parameters, operator controls, logs">Project</button>
+          <button data-wv="flow" title="The project's flowchart, the AI builder's editor">Flowchart</button>
+          <button data-wv="recipes" title="The project's recipes (recipes.j2): pick one to pose the arm at its reference">Recipes</button>
           <button data-wv="replay" title="Play back a recorded run in the 3D view">Replay</button>
         </div>
         </div>
@@ -109,23 +113,27 @@
             <button data-ptab="project" class="on" title="The run screen the operator sees while the project runs">Main</button>
             <button data-ptab="params" title="The setup screen the operator fills in before a run">Parameters</button>
           </div>
-          <button class="btn" id="hmiReload" title="Reload the operator's screen, after you change its files">Reload</button>
-          <a class="btn" id="hmiOpen" target="_blank" rel="noopener" title="The operator's screen on its own, as Open on the Projects page shows it">Open HMI ↗</a>
+          <button class="btn dv-act-n" id="hmiReload" title="Reload the operator's screen, after you change its files" aria-label="Reload"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span class="dv-blbl">Reload</span></button>
+          <a class="btn dv-act-n" id="hmiOpen" target="_blank" rel="noopener" title="Open the operator's screen on its own, in a new tab, as Open on the Projects page shows it" aria-label="Open the operator's screen in a new tab"><span class="dv-blbl">Open<span class="dv-long"> HMI</span></span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
         </div>
         <div class="dv-tools" data-for="calibration">
           <span class="pill off" id="calLive" hidden></span>
           <button class="btn" id="calView" aria-pressed="false" title="The bench in 3D beside the calibration page, following the real robot"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span>Show 3D</span></button>
         </div>
         <div class="spacer"></div>
-        <div class="dv-wf-acts" id="wfActs"></div>
         <details class="dv-menu" id="sbTools">
-          <summary class="btn" title="Jupyter, Dorna Lab, the vision server">Tools<span class="dv-long"> ▾</span></summary>
+          <summary class="btn dv-act" title="Jupyter, Dorna Lab, the vision server" aria-label="Tools"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><span class="dv-blbl">Tools</span></summary>
           <div class="dv-menu-list">
-            <a id="toolJupyter" target="_blank" rel="noopener">Jupyter<span>the project's code, notebooks, Recipe.calibrate</span></a>
-            <a id="toolLab" target="_blank" rel="noopener">Dorna Lab<span>the robot: monitor, jog, alarms</span></a>
-            <a id="toolVision" target="_blank" rel="noopener">Vision server<span>cameras and detections</span></a>
+            <a id="toolJupyter" target="_blank" rel="noopener"><b>Jupyter<svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></b><span>the project's code, notebooks, Recipe.calibrate</span></a>
+            <a id="toolLab" target="_blank" rel="noopener"><b>Dorna Lab<svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></b><span>the arm: monitor, jog, alarms</span></a>
+            <a id="toolVision" target="_blank" rel="noopener"><b>Vision server<svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></b><span>cameras and detections</span></a>
           </div>
         </details>
+        <div class="dv-bar-end" id="dvBarEnd">
+          <button class="btn dv-act" id="dvFiles" title="Files: data, results, recordings" aria-label="Files"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span class="dv-blbl">Files</span></button>
+          <button class="btn dv-act" id="dvInfo" title="Info: where the project is and how it stands" aria-label="Info"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span class="dv-blbl">Info</span></button>
+          <button class="btn dv-act gh-btn" id="dvGithub" title="GitHub: save versions, push, pull, restore" aria-label="GitHub"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="dv-blbl">GitHub</span></button>
+        </div>
       </div>
 
       <iframe class="dv-frame" id="wfFrame" title="Project page"></iframe>

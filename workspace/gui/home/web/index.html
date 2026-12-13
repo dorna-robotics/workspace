@@ -57,7 +57,7 @@
   <!-- Card menu (⋯ / right-click) -->
   <div class="menu" id="cardMenu" role="menu" hidden></div>
 
-  <!-- Import -->
+  <!-- Import: a project somewhere (GitHub, a zip, this system) brought onto this page -->
   <div class="modal-overlay" id="importModal">
     <div class="modal">
       <div class="modal-head">
@@ -65,40 +65,51 @@
         <button class="btn btn-ghost btn-sm btn-icon" data-close title="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="modal-body">
-        <div class="seg seg-fill" role="tablist" id="importKinds">
-          <button class="active" data-kind="git" role="tab">GitHub link</button>
+        <div class="seg seg-fill im-kinds" role="tablist" id="importKinds">
+          <button class="active" data-kind="path" role="tab">On this system</button>
           <button data-kind="zip" role="tab">Zip file</button>
-          <button data-kind="path" role="tab">Folder on this system</button>
+          <button data-kind="git" role="tab">GitHub link</button>
         </div>
-        <div class="field" data-pane="git">
-          <label for="imUrl">Repository link</label>
+        <div class="hint im-where">The project is copied into the projects folder, unless it is in the projects folder already.</div>
+        <label class="switch im-gh" id="imGhRow" hidden><input type="checkbox" id="imGh" checked/><span>Also save it to GitHub</span></label>
+        <div class="field" data-pane="git" hidden>
+          <label for="imUrl">Link to the project on GitHub</label>
           <input class="input" id="imUrl" type="url" placeholder="https://github.com/owner/repo" autocomplete="off"/>
-          <div class="hint">Cloned into the projects folder. A private repository needs this system's read key.</div>
         </div>
         <div class="field" data-pane="zip" hidden>
-          <label for="imZipBtn">Zip of a project folder</label>
-          <div class="file-pick">
-            <button type="button" class="btn" id="imZipBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload zip</button>
-            <span class="file-pick-name" id="imZipName">No file chosen</span>
-            <input id="imZip" type="file" accept=".zip,application/zip" hidden/>
+          <div class="im-drop" id="imDrop">
+            <div class="im-drop-text">Drop a zip file here, or</div>
+            <div class="file-pick">
+              <button type="button" class="btn" id="imZipBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Choose zip file</span></button>
+              <span class="file-pick-name" id="imZipName">No file chosen</span>
+              <input id="imZip" type="file" accept=".zip,application/zip" hidden/>
+            </div>
           </div>
-          <div class="hint">The folder holding main.py and launch.yaml, zipped.</div>
+          <div class="hint">A zipped project folder: the folder that holds main.py and launch.yaml.</div>
         </div>
-        <div class="field" data-pane="path" hidden>
-          <label for="imPath">Folder on this system</label>
-          <div class="file-pick">
-            <button type="button" class="btn" id="imPathBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Browse…</button>
-            <input class="input" id="imPath" type="text" placeholder="/home/dorna/Downloads/projects/my_project" autocomplete="off"/>
+        <div class="field" data-pane="path">
+          <div class="im-found-head">
+            <label id="imFoundLbl">Projects found on this system</label>
+            <button type="button" class="btn" id="imRescan">Search again</button>
           </div>
-          <div class="fold" id="imBrowse" hidden>
-            <div class="fold-head"><button type="button" class="btn btn-icon" id="imUp" title="Up a folder" aria-label="Up a folder"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button><span class="fold-path mono" id="imHere"></span></div>
-            <div class="fold-list" id="imDirs"></div>
+          <div class="im-list" id="imFound" aria-live="polite"></div>
+          <button type="button" class="btn im-other-btn" id="imOtherBtn" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span>Another folder…</span></button>
+          <div class="im-other" id="imOther" hidden>
+            <div class="im-browse" id="imBrowseBox" hidden>
+              <div class="im-browse-head">
+                <button type="button" class="btn btn-icon" id="imUp" title="Up a folder" aria-label="Up a folder"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+                <span class="im-browse-path mono" id="imHere"></span>
+                <button type="button" class="btn" id="imPickHere" hidden>Choose this folder</button>
+              </div>
+              <div class="im-browse-list" id="imDirs"></div>
+            </div>
+            <label for="imPath">Chosen folder</label>
+            <input class="input" id="imPath" type="text" placeholder="Choose a folder above, or type where it is" autocomplete="off"/>
           </div>
-          <div class="hint">The project stays where it is — it is only added to this page.</div>
         </div>
-        <div class="field">
+        <div class="field" id="imNameField">
           <label for="imName">Name <span class="label-optional">(optional)</span></label>
-          <input class="input" id="imName" type="text" placeholder="from the folder" autocomplete="off"/>
+          <input class="input" id="imName" type="text" placeholder="The folder's name" autocomplete="off"/>
         </div>
         <div class="home-err" id="imErr" hidden></div>
       </div>
@@ -125,11 +136,34 @@
           <label for="newName">Name <span class="label-optional">(optional)</span></label>
           <input class="input" id="newName" type="text" placeholder="core500" autocomplete="off"/>
         </div>
+        <label class="switch im-gh" id="newGhRow" hidden><input type="checkbox" id="newGh" checked/><span>Also save it to GitHub</span></label>
         <div class="home-err" id="newErr" hidden></div>
       </div>
       <div class="modal-foot">
         <button class="btn" data-close>Cancel</button>
         <button class="btn btn-primary" id="newGo">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename: a person's Rename, never a stray tap -->
+  <div class="modal-overlay" id="renModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="renTitle">Rename project</h3>
+        <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="renName">New name</label>
+          <input class="input" id="renName" type="text" autocomplete="off" spellcheck="false"/>
+          <div class="hint">The folder and its GitHub repository get the new name too.</div>
+        </div>
+        <div class="home-err" id="renErr" hidden></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close>Cancel</button>
+        <button class="btn btn-primary" id="renGo">Rename</button>
       </div>
     </div>
   </div>
@@ -150,18 +184,6 @@
         <button class="btn" data-close>Cancel</button>
         <button class="btn btn-danger" id="delGo" disabled>Delete</button>
       </div>
-    </div>
-  </div>
-
-  <!-- GitHub (the Version panel, as on the project page) -->
-  <div class="modal-overlay" id="verModal">
-    <div class="modal">
-      <div class="modal-head">
-        <h3 id="verTitle">GitHub</h3>
-        <button class="btn btn-ghost btn-sm btn-icon" data-close title="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
-      </div>
-      <div class="modal-body" id="verBody"></div>
-      <div class="modal-foot" id="verFoot"></div>
     </div>
   </div>
 

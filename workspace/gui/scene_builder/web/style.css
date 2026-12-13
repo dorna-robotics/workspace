@@ -201,14 +201,12 @@ select.input { cursor: pointer; }
   gap: 16px;
 }
 
-.sb-head-title {
-  font-size: 13px; font-weight: 600; letter-spacing: -0.1px;
-  margin: 0 14px 0 6px; white-space: nowrap;
-}
-.sb-head-title .proj { color: var(--muted); font-weight: 500; }
-/* the top bar's text gives way, never past the screen */
-.sb-header #sbLoadStatus { min-width: 0; white-space: nowrap; overflow: hidden; }
 .sb-header .topbar-actions { flex: none; }
+/* the scene loading line: over the 3D view's top-left corner */
+.sb-load { position: absolute; top: var(--space-3); left: var(--space-3); z-index: 5; max-width: calc(100% - 2 * var(--space-3));
+  padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-load[hidden] { display: none; }
 /* Loading status — the orchestrator project page's "Starting…" idiom
    (spinner + muted 600-weight text), shown while a project imports. */
 .ctrl-starting {
@@ -239,7 +237,9 @@ select.input { cursor: pointer; }
 .sb-insert-btn {
   flex: 1;
   justify-content: center;
+  min-height: 44px;
 }
+#btnNew, .sb-cfg-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none; }
 
 .sb-util-row {
   display: flex;
@@ -253,11 +253,6 @@ select.input { cursor: pointer; }
   justify-content: center;
   font-weight: 600;
   font-size: 12px;
-  color: var(--muted);
-}
-.sb-save-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--surface3);
 }
 
 /* Undo/Redo — square icon buttons */
@@ -269,11 +264,6 @@ select.input { cursor: pointer; }
   justify-content: center;
   align-items: center;
   border-radius: var(--radius-sm);
-  color: var(--muted);
-}
-.sb-hist-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--surface3);
 }
 
 /* ── Properties / actions ───────────────────────────────────────────────── */
@@ -288,25 +278,18 @@ select.input { cursor: pointer; }
   padding: 7px 12px;
   justify-content: flex-start;
   border-radius: var(--radius-sm);
-  color: var(--muted);
   font-weight: 500;
 }
-.sb-actions > .btn:hover:not(:disabled) { color: var(--text); }
-.sb-actions > .btn svg { opacity: 0.65; flex-shrink: 0; }
-.sb-actions > .btn:hover svg { opacity: 1; }
+.sb-actions > .btn svg { flex-shrink: 0; }
 /* Flip row — 3 equal chips */
 .sb-actions > div .btn {
   font-size: 11px;
   padding: 5px 6px;
   justify-content: center;
   border-radius: var(--radius-sm);
-  color: var(--muted);
   font-weight: 500;
   gap: 3px;
 }
-.sb-actions > div .btn svg { opacity: 0.65; }
-.sb-actions > div .btn:hover:not(:disabled) { color: var(--text); }
-.sb-actions > div .btn:hover svg { opacity: 1; }
 
 /* ── Insert modal ───────────────────────────────────────────────────────── */
 .sb-insert-box {
@@ -503,54 +486,20 @@ select.input { cursor: pointer; }
 .sb-file-count { color: var(--muted); font-size: 10px; }
 .sb-file-del {
   flex: 0 0 auto;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
-  padding: 0 3px;
+  width: 44px;
+  height: 44px;
+  margin: -10px -8px -10px 0;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-xs);
 }
-.sb-file-del:hover { color: var(--red); }
-.sb-file-add {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--accent);
-  background: none;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
-  padding: 7px 10px;
-  cursor: pointer;
-  text-align: center;
-}
-.sb-file-add:hover { border-color: var(--accent); }
+.sb-file-del:hover:not(:disabled) { color: var(--red); }
+.sb-file-add { justify-content: center; min-height: 40px; }
 
 /* Preview-scope segmented toggle: all files vs the selected file. */
-.sb-scope-toggle {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-.sb-scope-toggle button {
-  flex: 1 1 0;
-  min-width: 0;
-  font-family: var(--mono);
-  font-size: 11px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: var(--bg);
-  color: var(--muted);
-  cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sb-scope-toggle button:hover { background: var(--surface2); }
-.sb-scope-toggle button.active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text);
-}
+/* the shared tabs (.seg), full width */
+.sb-scope-toggle.seg { display: flex; width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.sb-scope-toggle.seg > button { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ============================================================
    Viewer area
@@ -619,8 +568,8 @@ select.input { cursor: pointer; }
 
 /* ── ctrl-btn ───────────────────────────────────────────────────────────── */
 .ctrl-btn {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-sm);
   border: 1px solid rgba(255,255,255,0.09);
   background: rgba(8,14,24,0.80);
@@ -816,7 +765,7 @@ select.input { cursor: pointer; }
 .rp-speeds button {
   border: none;
   background: none;
-  color: var(--muted);
+  color: var(--text);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   padding: 3px 8px;
@@ -832,14 +781,14 @@ select.input { cursor: pointer; }
 }
 .rp-x {
   display: flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px;
-  border: none; border-radius: var(--radius-sm);
-  background: none;
-  color: var(--muted);
+  width: 32px; height: 32px;
+  border: 1px solid var(--btn-border); border-radius: var(--radius-sm);
+  background: var(--btn-bg);
+  color: var(--text);
   cursor: pointer;
   transition: color var(--motion-fast, 0.12s), background var(--motion-fast, 0.12s);
 }
-.rp-x:hover { color: var(--text); background: var(--surface2); }
+.rp-x:hover { background: var(--btn-bg-h); border-color: var(--btn-border-h); }
 /* play · prev · slider · next · time on one grid row; the chapter strip
    sits in the slider's column on the row below — same left, same
    width, no measuring. */
@@ -944,7 +893,7 @@ select.input { cursor: pointer; }
   border: none;
   border-radius: var(--radius-sm, 8px);
   background: none;
-  color: var(--muted);
+  color: var(--text);
   cursor: pointer;
   transition:
     color      var(--motion-fast, 0.12s) var(--ease, ease),
@@ -980,7 +929,7 @@ html:not([data-sbtab])     .sidebar-scroll [data-sbtab]:not([data-sbtab="scene"]
    even when the saved tab is not the markup's default) */
 html[data-sbtab="recipes"] .sb-rail button[data-tab="scene"],
 html[data-sbtab="replay"]  .sb-rail button[data-tab="scene"] {
-  color: var(--muted); background: none; font-weight: 500;
+  color: var(--text); background: none; font-weight: 500;
 }
 html[data-sbtab="scene"]   .sb-rail button[data-tab="scene"],
 html[data-sbtab="recipes"] .sb-rail button[data-tab="recipes"],

@@ -118,7 +118,7 @@ function build() {
         <button class="btn btn-ghost btn-sm btn-icon fb-close" title="Close">${svg(ICON.close, 13)}</button>
       </div>
       <div class="fb-purpose" hidden></div>
-      <div class="fb-roots" role="tablist"></div>
+      <div class="fb-roots"><div class="seg" role="tablist"></div></div>
       <div class="fb-bar">
         <div class="fb-crumbs"></div>
         <div class="spacer"></div>
@@ -262,7 +262,7 @@ export function openFileBrowser(opts = {}) {
   }
 
   // ---- folder tabs (launch.yaml folders:) ----
-  const rootsWrap = q(".fb-roots");
+  const rootsWrap = q(".fb-roots .seg");
   rootsWrap.innerHTML = "";
   let tabsSig = "";
   function renderTabs() {
@@ -276,7 +276,7 @@ export function openFileBrowser(opts = {}) {
       b.type = "button";
       b.dataset.key = f.key;
       b.setAttribute("role", "tab");
-      b.title = f.read_only ? `${f.label} — read-only` : f.label;
+      b.title = f.read_only ? `${f.label} (read-only)` : f.label;
       b.innerHTML = `<span class="fb-root-name">${f.label}</span>`;
       b.addEventListener("click", () => { root = f.key; path = ""; select(null); load(); });
       rootsWrap.appendChild(b);
@@ -287,7 +287,7 @@ export function openFileBrowser(opts = {}) {
   function syncRoots() {
     [...rootsWrap.children].forEach((b) => {
       const on = b.dataset.key === root;
-      b.classList.toggle("is-active", on);
+      b.classList.toggle("on", on);
       b.setAttribute("aria-selected", String(on));
     });
   }
@@ -395,6 +395,7 @@ export function openFileBrowser(opts = {}) {
     dl.title = e.dir ? `Download ${e.name} as a zip` : `Download ${e.name}`;
     dl.href = api(wsName, root, `?path=${encodeURIComponent(e.path)}&${e.dir ? "zip" : "download"}=1`);
     dl.setAttribute("download", e.dir ? `${e.name}.zip` : e.name);
+    dl.setAttribute("aria-label", dl.title);
     dl.innerHTML = svg(e.dir ? ICON.zip : ICON.down, 13);
     dl.addEventListener("click", (ev) => ev.stopPropagation());
     acts.appendChild(dl);
@@ -402,6 +403,7 @@ export function openFileBrowser(opts = {}) {
       const del = document.createElement("button");
       del.className = "btn btn-ghost btn-sm btn-icon fb-del";
       del.title = e.dir ? `Delete the folder ${e.name}` : `Delete ${e.name}`;
+      del.setAttribute("aria-label", del.title);
       del.innerHTML = svg(ICON.trash, 13);
       del.addEventListener("click", (ev) => { ev.stopPropagation(); remove(e.path); });
       acts.appendChild(del);

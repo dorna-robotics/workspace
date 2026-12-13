@@ -187,7 +187,7 @@ def _own(d: str) -> Optional[bool]:
     if rc:
         return False
     if os.path.realpath(top) != os.path.realpath(d):
-        raise GitError(f"This project is inside a bigger git repository ({top}) — make a copy of it "
+        raise GitError(f"This project is inside a bigger git repository ({top}). Make a copy of it "
                        "to give it a version history of its own.")
     return True
 
@@ -247,13 +247,14 @@ def summary(d: str) -> dict:
             own = _own(d)
         except GitError:
             return {"unsaved": False, "changes": 0, "ahead": 0, "linked": False, "error": "inside another repository"}
+        held = _held(d)                # waits for a person's Save to GitHub (no first version by itself)
         if not own:
-            return {"unsaved": True, "changes": 0, "ahead": 0, "linked": False}
+            return {"unsaved": True, "changes": 0, "ahead": 0, "linked": False, "held": held}
         remote = _rev(d, REF)
         changes = len(_changes(d))
         ahead = _counts(d, remote)[0] if remote else (1 if _rev(d, "HEAD") else 0)
         return {"unsaved": bool(changes or ahead or not remote), "changes": changes, "ahead": ahead,
-                "linked": bool(remote)}
+                "linked": bool(remote), "held": held}
 
 
 def state(d: str, name: str, fetch: bool = True) -> dict:
@@ -262,7 +263,8 @@ def state(d: str, name: str, fetch: bool = True) -> dict:
     with _lock(d):
         own = _own(d)
         out = {"git": own, "url": _URLS.get(name, ""), "checked": False, "changes": [],
-               "versions": [], "ahead": 0, "behind": 0, "on_github": False, "origin": ""}
+               "versions": [], "ahead": 0, "behind": 0, "on_github": False, "origin": "",
+               "held": _held(d)}
         remote = None
         if fetch:                      # GitHub out of reach: the project's own state still shows
             try:
@@ -314,6 +316,19 @@ def draft(d: str) -> str:
     lines = [f"Changed {k}: " + ", ".join(ps[:4]) + (f" and {len(ps) - 4} more" if len(ps) > 4 else "")
              for k, ps in kinds.items()]
     return "Update " + ", ".join(list(kinds)[:3]) + "\n\n" + "\n".join(f"- {l}" for l in lines)
+
+
+def _held(d: str) -> bool:
+    """Imported with "Also save it to GitHub" unticked: no version goes to GitHub by
+    itself (the hold is listed outside the project: projects.hold_github)."""
+    from gui.orchestrator.projects import github_held
+    return github_held(d)
+
+
+def _release(d: str) -> None:
+    """A person saved it: from now on it is a project like any other."""
+    from gui.orchestrator.projects import release_github
+    release_github(d)
 
 
 def _ai_marker(d: str) -> str:
@@ -395,6 +410,7 @@ def save(d: str, message: str, email: str = "", by_ai: bool = False, name: str =
         ai = by_ai or rd in _AI_PENDING or os.path.exists(_ai_marker(d))
         if ai:
             message += f"\n\nCo-authored-by: {_ai_coauthor()}"
+        _release(d)                          # a person's save: the import's hold ends (never versioned)
         _git(d, "add", "-A")
         _git(d, *_who(email), "commit", "-q", "-m", message)
         if ai:
@@ -458,6 +474,7 @@ def push(d: str, name: str) -> dict:
             raise GitError(f"push failed: {text.strip()[-300:]}")
         h = _rev(d, "HEAD")
         _git(d, "update-ref", REF, h)
+        _release(d)                          # on GitHub now: an import's hold has ended
         return {"url": repo.get("url"), "rev": h, "short": h[:7]}
 
 
@@ -466,7 +483,11 @@ def first_version(d: str, name: str, email: str = "") -> str:
     """A project GitHub has nothing for gets its first version there: saved (a
     project with no history) and pushed. A repository that already has versions is
     joined (_continue_website): the old website's alone get this system's copy on
-    top; anyone else's leave the differences for a person's Save or Pull. A project with versions of its own only has them pushed."""
+    top; anyone else's leave the differences for a person's Save or Pull. A project with versions of its own only has them pushed.
+    A project imported with "Also save it to GitHub" unticked (projects.hold_github)
+    is left alone until a person's Save to GitHub."""
+    if _held(d):
+        return "left for a person's Save to GitHub (imported without saving to GitHub)"
     with _lock(d):
         own = _own(d)
         if own and _rev(d, REF):

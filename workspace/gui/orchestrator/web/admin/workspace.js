@@ -14,13 +14,21 @@
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isBooting, canStart, isStarted, isWaiting, fmtUptime, fmtTimestamp, esc, wsViewerUrl, connectStatusWS, confirmDialog, deviceFaultGate, wireCommand, feedback, downEdge, toast, notify, unnotify, notifyHost } from "./api.js";
 import { renderKwargsForm, readKwargsForm, validateKwargsForm, loadKwargsFromFile, loadKwargsFromBench, mountScreen, frozenValues, recordChip, loadScene } from "./kwargs.js";
 import { openFileBrowser } from "./files.js";
-import { versionHistory } from "./versions.js";
 import { resetSchedule, ingestScheduleEvent, attachSchedule, showSchedule, getScheduleCounts } from "./schedule.js";
 
 const params  = new URLSearchParams(window.location.search);
 const wsName  = (params.get("name") || "").trim();
 
 if (!wsName) window.location.replace("/");
+// The full project page on its own is only for a Workspace without Developer
+// mode: where Developer mode is, this page's editing lives there (Workflow).
+// The operator screen (?pendant=1) and the pages hosted in Developer mode stay.
+if (wsName && !document.documentElement.classList.contains("hosted")
+    && !["1", "true"].includes((params.get("pendant") || "").toLowerCase())) {
+  fetch("/dev/", { method: "HEAD", cache: "no-store" })
+    .then((r) => { if (r.status !== 404) window.location.replace(`/dev/?project=${encodeURIComponent(wsName)}#workflow`); })
+    .catch(() => {});
+}
 
 let wsInfo      = null;
 let lastLogs    = "";
@@ -152,236 +160,15 @@ const _deviceModal = $("deviceModalOverlay");
 $("btnDeviceModalClose").addEventListener("click", () => closeDeviceModal());
 _deviceModal.addEventListener("click", (e) => { if (e.target === _deviceModal) closeDeviceModal(); });
 
-// ── Version panel — this project vs its GitHub remote (project_git.py) ──
-// Three views: the STATE (what the bench runs, how it compares, what is
-// local), the CONFIRM (every risk as a warning, the exact git commands it
-// will run) and DONE (what moved, what was set aside). Nothing is ever
-// disabled for the bench's state — a run in flight, local changes, no
-// access are warnings the operator confirms past; the server refuses
-// only a plan that changed since it was shown.
-//
-// TWO HOSTS, ONE PANEL: the desktop's dialog and the pendant's Version
-// page. A host is {title, body, foot, heading(view), close}; every view
-// draws into the host it was called for, so the two can never drift.
-// ``close`` is null on the page — nothing to close to, so no Close.
-const _verOverlay = $("versionModalOverlay");
-const _verApi = () => `/workspace/${encodeURIComponent(wsName)}/version`;
-function closeVersion() { _verOverlay.classList.remove("show"); }
-const VER_MODAL = {
-  title: $("versionModalTitle"), body: $("versionModalBody"), foot: $("versionModalFoot"),
-  heading: view => view === "confirm" ? "Get latest from GitHub" : `Version — ${wsName}`,
-  close: closeVersion,
-};
-const VER_PAGE = {
-  title: $("pvTitle"), body: $("pvBody"), foot: $("pvFoot"),
-  heading: view => view === "confirm" ? "Get latest from GitHub" : "Version",
-  close: null,
-};
-const _ver = new Map();      // host → the last state it showed
+// GitHub: the one dialog (github.js), the same as the project card's and
+// Developer mode's.
 
-// The Status row's pill — how this bench compares with GitHub.
-function _verStatus(v) {
-  let cls = "ok", txt = "Up to date";
-  if (!v || !v.git) { cls = "bad"; txt = "No git"; }
-  else if (v.reachable === false) { cls = "off"; txt = "Unknown — no access"; }
-  else if (v.behind) { cls = "warn"; txt = `${v.behind} behind GitHub`; }
-  else if (v.ahead || (v.changes || []).length) { cls = "warn"; txt = "Local changes"; }
-  return `<span class="pill ${cls}">${esc(txt)}</span>`;
-}
-const _verCommit = (c) => c
-  ? `<span class="ver-hash">${esc(c.hash)}</span> ${esc(c.subject)}<div class="ver-sub">${esc(c.date)}</div>` : "—";
-const _verWarn = (html, bad = false) =>
-  `<div class="ver-warn${bad ? " bad" : ""}"><span class="bang">!</span><div>${html}</div></div>`;
-// The foot's buttons. A "close" entry is the host's own Close — dropped
-// where the host has nothing to close to (the page).
-function _verFoot(h, btns) {
-  h.foot.innerHTML = "";
-  for (const [label, cls, fn] of btns) {
-    if (fn === "close" && !h.close) continue;
-    const b = document.createElement("button");
-    b.className = `btn ${cls}`.trim(); b.textContent = label;
-    b.addEventListener("click", fn === "close" ? h.close : fn);
-    h.foot.appendChild(b);
-  }
-}
-function _verBusy(h, text) {
-  h.body.innerHTML = `<div class="ver-busy">${esc(text)}</div>`;
-  h.foot.querySelectorAll("button").forEach(b => { b.disabled = true; });
-}
-function _verLocal(v) {
-  const n = (v.changes || []).length, a = v.ahead || 0;
-  if (!n && !a) return "no local changes";
-  return [n && (v.dorna ? `${n} change${n === 1 ? "" : "s"} not saved to GitHub` : `${n} uncommitted change${n === 1 ? "" : "s"}`), a && `${a} local commit${a === 1 ? "" : "s"} not on GitHub`]
-    .filter(Boolean).join(" · ");
-}
-
-function _verState(h, v) {
-  _ver.set(h, v);
-  h.title.textContent = h.heading("state");
-  if (!v.git) {
-    h.body.innerHTML = _verWarn(`This project is not a git repository: ${esc(v.error || "")}`, true);
-    _verFoot(h, [["Close", "", "close"]]);
-    return;
-  }
-  let html = `<dl class="ver-rows">
-      <dt>Status</dt><dd>${_verStatus(v)}</dd>
-      <dt>Repository</dt><dd>${esc(v.url || "— no origin remote")}</dd>
-      <dt>Branch</dt><dd>${esc(v.detached ? "— detached HEAD" : v.branch)}</dd>
-      <dt>Running</dt><dd>${_verCommit(v.head)}</dd>
-      <dt>GitHub</dt><dd>${v.remote ? _verCommit(v.remote) + (v.behind ? `<div class="ver-sub">${v.behind} newer commit${v.behind === 1 ? "" : "s"}</div>` : "") : "—"}</dd>
-      <dt>This bench</dt><dd>${esc(_verLocal(v))}</dd>
-      ${v.platform ? `<dt>Same repo</dt><dd>the workspace platform itself<div class="ver-sub">this project lives in the platform's repository</div></dd>` : ""}
-      ${(v.shared_with || []).length ? `<dt>Same repo</dt><dd>${esc(v.shared_with.join(", "))}<div class="ver-sub">updates with this project</div></dd>` : ""}
-    </dl>`;
-  if (v.reachable === false) {
-    html += _verWarn("This bench cannot reach the GitHub repository — no read key, or no network. Get latest will fail until it can.", true);
-    html += `<div class="ver-err">${esc(v.fetch_error)}</div>`;
-  }
-  if (v.dorna) html += `<div class="vh-hist"></div>`;
-  h.body.innerHTML = html;
-  versionHistory(h.body.querySelector(".vh-hist"), v.versions || [], { url: v.url,
-    blocked: v.run_active ? "A run is in progress — restore after it finishes." : "",
-    changes: (v.changes || []).length, onRestore: (pick) => _verRestore(h, pick) });
-  // A project linked through Dorna's GitHub with work here not on GitHub: Push changes
-  const local = v.dorna && ((v.changes || []).length || v.ahead);
-  _verFoot(h, [["Check again", "", () => loadVersion(h, true)],
-               ...(local ? [["Push changes…", "", () => _verPush(h, _ver.get(h))]] : []),
-               ["Get latest…", "btn-primary", () => _verConfirm(h, _ver.get(h))]]);
-}
-
-// Push changes (Dorna's GitHub only): this system's changes saved as one
-// version — the message drafted from what changed, editable — and pushed.
-const _ghApi = () => `/workspace/${encodeURIComponent(wsName)}/github`;
-async function _verPush(h, v) {
-  _verBusy(h, "Reading what changed…");
-  const n = (v.changes || []).length;
-  let msg = "";
-  if (n) {
-    try { msg = (await apiFetch(_ghApi(), { method: "POST", body: JSON.stringify({ cmd: "draft" }) })).message || ""; }
-    catch { msg = ""; }
-  }
-  h.title.textContent = "Push changes to GitHub";
-  let html = "";
-  if (n) html += `<div class="ver-label">${n} change${n === 1 ? "" : "s"} on this system</div>`
-    + `<div class="ver-sub">${esc(v.changes.slice(0, 8).join(", "))}${n > 8 ? ` … +${n - 8}` : ""}</div>`
-    + `<div class="ver-label">Version message</div>`
-    + `<textarea class="input kw-textarea" id="verPushMsg" rows="6" style="width:100%">${esc(msg)}</textarea>`;
-  if (v.ahead) html += `<div class="ver-sub">${v.ahead} saved version${v.ahead === 1 ? "" : "s"} not on GitHub yet go too.</div>`;
-  if (v.behind) html += _verWarn(`GitHub has ${v.behind} newer change${v.behind === 1 ? "" : "s"} — the push will be refused until they're brought in (Get latest). The version is still saved here.`, true);
-  if (v.run_active) html += _verWarn("A run is active — pushing only records the files; the run isn't touched.");
-  html += `<div class="ver-sub">Git-ignored data stays on this system: records, uploads, calibration, scene/bench.j2.</div>`;
-  h.body.innerHTML = html;
-  _verFoot(h, [["Cancel", "", () => _verState(h, _ver.get(h))], ["Push", "btn-primary", async () => {
-    const message = n ? (h.body.querySelector("#verPushMsg")?.value || "").trim() : "";
-    if (n && !message) { h.body.querySelector("#verPushMsg")?.focus(); return; }
-    _verBusy(h, "Pushing to GitHub…");
-    let r, err = "";
-    try {
-      r = await apiFetch(_ghApi(), { method: "POST", body: JSON.stringify(n ? { cmd: "save", message } : { cmd: "push" }) });
-      err = r.push_error || "";
-    } catch (e) { err = String(e.message || e); }
-    window.dispatchEvent(new Event("github-changed"));
-    let out = err ? _verWarn(`Not pushed: ${esc(err)}`, true)
-                  : `<div class="ver-ok"><span class="tick">✓</span><div>Pushed <span class="ver-hash">${esc((r.github || r).short || "")}</span> to GitHub</div></div>`;
-    h.body.innerHTML = out;
-    _verFoot(h, [["Check again", "btn-primary", () => loadVersion(h, true)]]);
-  }]]);
-}
-
-// Restore (Dorna's GitHub only): an earlier version's files, as a new version on
-// top (github.py restore), then pushed — the history keeps every version.
-async function _verRestore(h, pick) {
-  _verBusy(h, "Restoring…");
-  let r, err = "";
-  try { r = await apiFetch(_ghApi(), { method: "POST", body: JSON.stringify({ cmd: "restore", rev: pick.rev }) }); }
-  catch (e) { err = String(e.message || e); }
-  window.dispatchEvent(new Event("github-changed"));
-  let html = err ? _verWarn(`Not restored: ${esc(err)}`, true)
-    : `<div class="ver-ok"><span class="tick">✓</span><div>Restored <span class="ver-hash">${esc(r.restored)}</span>, saved as <span class="ver-hash">${esc(r.short)}</span></div></div>`;
-  if (r && r.saved_first) html += `<div class="ver-sub">The changes that weren't saved are the version <span class="ver-hash">${esc(r.saved_first)}</span>.</div>`;
-  if (r && r.push_error) html += _verWarn(`Not on GitHub yet: ${esc(r.push_error)}`, true);
-  if (r && r.launched) html += _verWarn("Relaunch the project to use the restored files — the running project still has the old ones loaded.");
-  h.body.innerHTML = html;
-  _verFoot(h, [["Close", "", "close"], ["Check again", "btn-primary", () => loadVersion(h, true)]]);
-}
-
-function _verConfirm(h, v) {
-  h.title.textContent = h.heading("confirm");
-  let html = `<div class="ver-sub">${esc(wsName)}, branch <b>${esc(v.branch)}</b>: `
-    + `<span class="ver-hash">${esc(v.head && v.head.hash)}</span> → <span class="ver-hash">${esc(v.remote ? v.remote.hash : "?")}</span></div>`;
-  if (v.platform) html += _verWarn("This project lives inside the WORKSPACE PLATFORM's own repository — Get latest resets the whole platform to GitHub's, not just this project. Platform updates also need the upgrade step (pip install -e .) and a restart of the orchestrator.", true);
-  if (v.run_active) html += _verWarn("A run is active — updating the code under it can crash the run.", true);
-  else if (v.launched) html += _verWarn("The project is launched — it keeps running the old code until you relaunch it.");
-  if (v.reachable === false) html += _verWarn(`GitHub cannot be reached — this will fail: ${esc(v.fetch_error)}`, true);
-  const n = (v.changes || []).length;
-  if (v.dorna) {           // linked through Dorna's GitHub: the safe pull, never a reset
-    if (n) html += _verWarn(`${n} change${n === 1 ? "" : "s"} not saved to GitHub — kept as they are. If GitHub changed the same files, nothing changes and they are named.`
-      + `<div class="ver-sub">${esc(v.changes.slice(0, 6).join(", "))}${n > 6 ? ` … +${n - 6}` : ""}</div>`);
-    if (v.ahead) html += _verWarn(`${v.ahead} saved version${v.ahead === 1 ? "" : "s"} not on GitHub yet — combined with GitHub's changes.`);
-  } else {
-  if (n) html += _verWarn(`${n} uncommitted change${n === 1 ? "" : "s"} — set aside with <code>git stash</code>.`
-    + `<div class="ver-sub">${esc(v.changes.slice(0, 6).join(", "))}${n > 6 ? ` … +${n - 6}` : ""} · bring back with <code>git stash pop</code></div>`);
-  if (v.ahead) html += _verWarn(`${v.ahead} local commit${v.ahead === 1 ? "" : "s"} not on GitHub — kept on branch <code>backup/${esc(v.stamp)}</code>.`
-    + `<div class="ver-sub">${(v.local_commits || []).slice(0, 4).map(c => esc(`${c.hash} ${c.subject}`)).join("<br>")}</div>`);
-  }
-  if ((v.shared_with || []).length) html += _verWarn(`The same repository holds ${esc(v.shared_with.join(", "))} — they update too.`);
-  if (v.plan_error) html += _verWarn(`Cannot update: ${esc(v.plan_error)}`, true);
-  else html += `<div class="ver-label">Will run, in this order</div>
-    <ul class="ver-cmds sh">${v.plan.map(c => `<li>${esc(c)}</li>`).join("")}</ul>`;
-  html += `<div class="ver-sub">Git-ignored data is not touched: records, uploads, calibration, scene/bench.j2.</div>`;
-  h.body.innerHTML = html;
-  const risky = v.platform || v.run_active || v.launched || (n && !v.dorna) || (v.ahead && !v.dorna) || v.reachable === false || v.plan_error;
-  _verFoot(h, [["Cancel", "", () => _verState(h, _ver.get(h))], ["Get latest", risky ? "btn-warn" : "btn-primary", () => _verRun(h, v)]]);
-}
-
-async function _verRun(h, v) {
-  _verBusy(h, "Getting the latest from GitHub…");
-  try {
-    const r = await apiFetch(_verApi(), { method: "POST", body: JSON.stringify({ confirmed: v.plan, stamp: v.stamp }) });
-    _verDone(h, r);
-  } catch (e) {
-    h.body.innerHTML = _verWarn(`Get latest failed — nothing after the failing step ran.`, true)
-      + `<div class="ver-err">${esc(String(e))}</div>`;
-    _verFoot(h, [["Close", "", "close"], ["Check again", "btn-primary", () => loadVersion(h, true)]]);
-  }
-}
-
-function _verDone(h, r) {
-  h.title.textContent = h.heading("done");
-  let html = `<div class="ver-ok"><span class="tick">✓</span><div>Updated `
-    + `<span class="ver-hash">${esc(r.from && r.from.hash)}</span> → <span class="ver-hash">${esc(r.to && r.to.hash)}</span>`
-    + ` <span class="ver-sub">${esc(r.to ? r.to.subject : "")}</span></div></div>`;
-  if (r.launched) html += _verWarn("Relaunch the project to use the new code — the running project still has the old code loaded.");
-  if (r.stash || r.backup) {
-    html += `<div class="ver-label">Set aside</div><ul class="ver-cmds">`
-      + (r.stash ? `<li>git stash list   # ${esc(r.stash)}</li>` : "")
-      + (r.backup ? `<li>git log ${esc(r.backup)}</li>` : "") + `</ul>`;
-  }
-  html += `<dl class="ver-rows"><dt>Status</dt><dd>${_verStatus(r.version)}</dd></dl>`;
-  html += `<div class="ver-label">Ran</div><ul class="ver-cmds sh">${(r.ran || []).map(c => `<li>${esc(c)}</li>`).join("")}</ul>`;
-  h.body.innerHTML = html;
-  _ver.set(h, r.version);
-  // The dialog closes; the page has nothing to close, so it offers the
-  // fresh state instead.
-  _verFoot(h, h.close ? [["Close", "btn-primary", "close"]]
-                      : [["Check again", "btn-primary", () => loadVersion(h, true)]]);
-}
-
-async function loadVersion(h, fetchRemote = true) {
-  _verBusy(h, fetchRemote ? "Checking with GitHub…" : "Reading the repository…");
-  try {
-    _verState(h, await apiFetch(`${_verApi()}?fetch=${fetchRemote ? 1 : 0}`));
-  } catch (e) {
-    h.body.innerHTML = _verWarn(esc(String(e)), true);
-    _verFoot(h, [["Close", "", "close"], ["Check again", "btn-primary", () => loadVersion(h, true)]]);
-  }
-}
 $("pmToParams").addEventListener("click", () => {
   document.querySelector('.pendant-tab[data-ptab="params"]')?.click();
 });
-$("btnVersion").addEventListener("click", () => { _verOverlay.classList.add("show"); loadVersion(VER_MODAL, true); });
-$("btnVersionModalClose").addEventListener("click", closeVersion);
-_verOverlay.addEventListener("click", (e) => { if (e.target === _verOverlay) closeVersion(); });
+$("pmGoLaunch").addEventListener("click", () => {
+  document.querySelector('.pendant-tab[data-ptab="params"]')?.click();
+});
 
 // One global ESC handler closes whichever modal is currently open.
 // Cheaper and more consistent than per-modal keydown handlers (which
@@ -394,7 +181,6 @@ document.addEventListener("keydown", (e) => {
     "deviceModalOverlay",
     "opActionsModalOverlay",
     "scheduleModalOverlay",
-    "versionModalOverlay",
   ];
   for (const id of _MODAL_IDS) {
     const m = document.getElementById(id);
@@ -759,11 +545,11 @@ function updateStatusUI(st) {
   if (st?.uptime_s != null) {
     _uptimeBase = Number(st.uptime_s);
     _uptimeAt   = isInRun ? performance.now() : null;
-    uptimeVal.textContent = fmtUptime(_uptimeBase) || "—";
+    uptimeVal.textContent = fmtUptime(_uptimeBase) || "Not started";
   } else {
     _uptimeBase = null;
     _uptimeAt = null;
-    uptimeVal.textContent = "—";
+    uptimeVal.textContent = "Not started";
   }
   // Track previous state so we can detect transitions (e.g. reload
   // run params when going NOT_LAUNCHED → IDLE after a fresh Launch).
@@ -773,7 +559,7 @@ function updateStatusUI(st) {
   _lastState = state;
   // Main and Parameters: before the run the pendant opens on Parameters
   // (set up, launch), once it is up on Main (the project's screen). A
-  // section the operator chose — View, Devices, Version — stays put. Only
+  // section the operator chose (View, Devices) stays put. Only
   // NOT_LAUNCHED counts as "before": a run's status blinking OFFLINE /
   // UNKNOWN must not throw the operator off Main.
   const nowLaunched = isLaunched(state);
@@ -788,7 +574,7 @@ function updateStatusUI(st) {
     renderPendantParams(true);
     _applyPendantTab();
   }
-  startedVal.textContent = fmtTimestamp(st?.started_at) || "—";
+  startedVal.textContent = fmtTimestamp(st?.started_at) || "Not started";
 
   if (st?.last_error) {
     lastErrRow.style.display = "";
@@ -2575,8 +2361,8 @@ function _simSwitch(id) {
   const on = _simDevs.get(id);
   // simulated with no address to reach it: it can't go real until one is set
   const why = on && _missing.get(id);
-  const tip = why ? `Can't switch to real: ${why}` : "Simulation — saved to the project's scene";
-  return `${why && window.parent?.__dvOpenSettings ? `<button class="btn btn-sm btn-ghost" data-noconn-set="${escAttr(id)}" title="${escAttr(why)}">Set connection</button>` : ""}<label class="switch switch-sm sim-sw${why ? " locked" : ""}" title="${escAttr(tip)}"><span>${on ? "Sim" : "Real"}</span>
+  const tip = why ? `Can't switch to real: ${why}` : "Simulation, saved to the project's scene";
+  return `${why && window.parent?.__dvOpenSettings ? `<button class="btn" data-noconn-set="${escAttr(id)}" title="${escAttr(why)}">Set connection</button>` : ""}<label class="switch sim-sw${why ? " locked" : ""}" title="${escAttr(tip)}"><span>${on ? "Sim" : "Real"}</span>
     <input type="checkbox" data-sim="${escAttr(id)}" ${on ? "checked" : ""} ${_simBusy.has(id) || why ? "disabled" : ""} aria-label="Simulate ${escAttr(id)}"/></label>`;
 }
 
@@ -3778,7 +3564,7 @@ setInterval(() => {
   if (_uptimeBase != null && _uptimeAt != null) {
     const elapsed = (performance.now() - _uptimeAt) / 1000;
     const live = _uptimeBase + elapsed;
-    const str = fmtUptime(live) || "—";
+    const str = fmtUptime(live) || "";
     if (str === _lastUptimeStr) return;
     _lastUptimeStr = str;
     uptimeVal.textContent = str;
@@ -3787,7 +3573,7 @@ setInterval(() => {
     if (_pendantMode) {
       const ptv = document.getElementById("pendantTimerValue");
       if (ptv && ptv.parentElement.style.display !== "none") {
-        ptv.textContent = str === "—" ? "0:00" : str;
+        ptv.textContent = str || "0:00";
       }
     }
   }
@@ -4059,6 +3845,7 @@ const pendantOverlay = $("pendantOverlay");
 // "3d" (the live viewer, repositioned over the pane — one iframe,
 // one WebGL context, zero reloads). Persisted per browser.
 let _pendantTab = localStorage.getItem("pendant_tab") || "project";
+if (_pendantTab === "version") _pendantTab = "project";     // the old Version section: GitHub is its own dialog now
 
 function _positionPendant3d() {
   const pane = $("pendant3dPane");
@@ -4076,13 +3863,11 @@ function _positionPendant3d() {
 // agree because nothing else writes their display. Whatever changes
 // what a pane holds — a screen mounting, the fallback widgets, a launch
 // — calls this afterwards instead of showing the pane itself.
-let _versionShown = false;     // the Version section is up (load once per opening)
 function _applyPendantTab() {
   const launched = isLaunched(_lastState);
   const is3d = _pendantTab === "3d";
   const isDevices = _pendantTab === "devices";
   const isParams = _pendantTab === "params";
-  const isVersion = _pendantTab === "version";
   document.querySelectorAll(".pendant-tab").forEach(t => {
     const on = t.dataset.ptab === _pendantTab;
     t.classList.toggle("active", on);
@@ -4092,7 +3877,6 @@ function _applyPendantTab() {
   const pane = $("pendant3dPane");
   const dev = $("pendantDevicesPane");
   const pp  = $("pendantParamsPane");
-  const ver = $("pendantVersionPane");
   // Project screens mount into a SHADOW root — check both trees.
   const hasScreen = !!(hmi && (hmi.childElementCount || hmi.shadowRoot?.querySelector(":not(slot)")));
   // Main is the project's own screen — before launch mounted from its
@@ -4100,22 +3884,18 @@ function _applyPendantTab() {
   // without one shows a note before launch; once up, the frame's ACTIVE
   // ROUTINE panel below. Parameters is the run setup before launch and,
   // frozen, what the run was started with after.
-  const isMain = !is3d && !isDevices && !isParams && !isVersion;
+  const isMain = !is3d && !isDevices && !isParams;
   if (pp) pp.style.display = isParams ? "" : "none";
   if (hmi) hmi.style.display = (isMain && hasScreen) ? "" : "none";
   const idle = $("pendantMainIdle");
   if (idle) idle.style.display = (isMain && !hasScreen && !launched) ? "" : "none";
+  const go = $("pendantGoLaunch");
+  if (go) go.style.display = (isMain && hasScreen && !launched && !isBooting(_lastState)) ? "" : "none";
   if (pane) pane.style.display = is3d ? "" : "none";
   if (dev) dev.style.display = isDevices ? "" : "none";
   // The Devices tab asks for facts only while it is on screen.
   const dvUp = _pendantMode && isDevices;
   if (dvUp !== _dvShown) { _dvShown = dvUp; dvVisible(dvUp); }
-  if (ver) ver.style.display = isVersion ? "" : "none";
-  // Version checks GitHub each time the section is OPENED (as the
-  // desktop's dialog does on open) — not on every call of this.
-  const versionUp = isVersion && _pendantMode;
-  if (versionUp && !_versionShown) loadVersion(VER_PAGE, true);
-  _versionShown = versionUp;
   const hero = $("pendantHero");
   if (hero) hero.style.display = (launched && isMain && heroWanted()) ? "" : "none";
   // The 3D tab IS the desktop viewer area, chips and all.
@@ -4247,7 +4027,7 @@ function updatePendantUI() {
   }
 
   // Run elapsed time — same behaviour as the sidebar's "Up" field
-  // (workspace.js line ~349): always visible, shows "—" when there's
+  // (workspace.js line ~349): always visible, empty when there's
   // no uptime data, ticks live while running, freezes on the final
   // value when the run ends.
   const timerEl = $("pendantTimer");
@@ -4257,9 +4037,9 @@ function updatePendantUI() {
       const live = _uptimeAt != null
         ? _uptimeBase + (performance.now() - _uptimeAt) / 1000
         : _uptimeBase;
-      $("pendantTimerValue").textContent = fmtUptime(live) || "—";
+      $("pendantTimerValue").textContent = fmtUptime(live) || "";
     } else {
-      $("pendantTimerValue").textContent = "—";
+      $("pendantTimerValue").textContent = "";
     }
   }
 
@@ -4435,7 +4215,7 @@ function updatePendantUI() {
   $("pendantStart").disabled   = !canStart(state);
   $("pendantStart").classList.toggle("start-hint", _startHint);
   $("pendantStart").title      = !launched
-    ? "Set the run parameters on the Main tab, then Set & Launch"
+    ? "Not launched. Set the run parameters on Parameters, then Set & Launch."
     : isBooting(state) ? "Starting…" : "";
   $("pendantPause").disabled   = !active;
   // Park needs an in-flight workflow — see the sidebar comment above.
@@ -4486,9 +4266,14 @@ document.querySelectorAll(".pendant-btn[data-cmd]").forEach(btn => {
 
 
 $("btnPendant").addEventListener("click", () => togglePendant(true));
-// Back (the chevron) is a link to the orchestrator; the monitor is the
-// one way to this workspace's desktop view.
-$("pendantDesktop").addEventListener("click", () => togglePendant(false));
+// The operator screen's burger: the same menu as every page's, over the screen.
+{
+  const ov = document.querySelector(".app-nav-overlay");
+  const shut = () => document.documentElement.classList.remove("pendant-drawer");
+  $("pendantBurger")?.addEventListener("click", () => document.documentElement.classList.toggle("pendant-drawer"));
+  ov?.addEventListener("click", shut);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
+}
 document.querySelectorAll(".viewer-tab").forEach(t => {
   t.addEventListener("click", () => {
     _viewerTab = t.dataset.vtab;

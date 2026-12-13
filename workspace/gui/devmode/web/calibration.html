@@ -142,7 +142,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .actions .btn-lg { min-width: 150px; justify-content: center; }
 .spin.on-fill { border-color: var(--accent-dim); border-top-color: var(--surface); }
 .details { margin-top: var(--space-4); }
-.details summary { cursor: pointer; color: var(--muted); font-size: var(--text-sm); }
+.details summary { min-height: 44px; list-style: none; }
+.details summary::-webkit-details-marker { display: none; }
 .details pre { margin: var(--space-2) 0 0; font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); white-space: pre-wrap; }
 
 .side .panel { padding: var(--space-4); }
@@ -858,7 +859,7 @@ function renderCard() {
                 : s.kind === "prepare" || s.kind === "home" || s.kind === "lift" ? `<button class="btn btn-lg" id="btnSkip">Skip</button>` : ""}
       ${cur > 0 ? `<div class="spacer"></div><button class="btn btn-lg" id="btnBackStep">Back</button>` : ""}
     </div>
-    ${details ? `<details class="details"><summary>Engineer details</summary><pre>${esc(details)}</pre></details>` : ""}`;
+    ${details ? `<details class="details"><summary class="btn">Engineer details</summary><pre>${esc(details)}</pre></details>` : ""}`;
   /* checklist gating for "Clear the bench" */
   const checks = $$("[data-check]", card);
   const gate = () => { const left = checks.filter(c => !c.classList.contains("ticked")).length;

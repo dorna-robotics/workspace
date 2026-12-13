@@ -8,6 +8,8 @@
 import { apiFetch, esc, stateVariant, stateLabel, isLaunched, wireCommand, toast, notify, unnotify } from "/orchestrator/api.js";
 import { openFlowchart, closeFlowchart, preloadFlowchart } from "/dev/flow.js";
 import { openCameraWindow } from "/dev/camwin.js";
+import { openFileBrowser } from "/orchestrator/files.js";
+import { openGithub } from "/orchestrator/github.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -19,6 +21,7 @@ const TABS = ["scene", "workflow", "hmi", "calibration"];
 let info = null;          // /info
 let status = {};          // orchestrator status
 let tab = null;
+let sceneSnap = null;     // the scene as last loaded or saved (the Launch question, Save's dot)
 
 function banner(html, bad = false) {
   const b = $("#dvBanner");
@@ -206,6 +209,7 @@ window.addEventListener("resize", placeView);
 // stale builder copy saved back would undo them.
 async function loadScene() {
   const frame = $("#sbFrame");
+  sceneSnap = null;                    // a fresh load: its scene is the saved one
   try {
     await fetch("/scene-builder/api/reset", { method: "POST" });
     await loadInfo();
@@ -299,11 +303,13 @@ $("#sbParams").onclick = () => sbSel && openParams(sbSel.name, true);
 $("#sbBuild").onclick = () => buildComponent(null);
 $("#sbEditPart").onclick = () => sbSel && buildComponent(sbSel.type);
 
-$("#sbSave").onclick = async () => {
+$("#sbSave").onclick = () => saveScene();
+// true when the scene files hold the builder's scene afterwards
+async function saveScene() {
   const w = $("#sbFrame").contentWindow;
-  if (!w || !w.__sbConfigByFile) return;
+  if (!w || !w.__sbConfigByFile) return false;
   const btn = $("#sbSave");
-  if (!w.__projectBundle || w.__importBusy !== false) return;
+  if (!w.__projectBundle || w.__importBusy !== false) return false;
   btn.disabled = true;
   try {
     const files = w.__sbConfigByFile();
@@ -313,18 +319,21 @@ $("#sbSave").onclick = async () => {
     if (r.added.length) parts.push(`added ${r.added.length}`);
     if (r.changed.length) parts.push(`changed ${r.changed.length}`);
     if (r.removed.length) parts.push(`removed ${r.removed.length}`);
-    const what = parts.length ? `Saved to ${r.files.join(", ")}: ${parts.join(", ")}.` : "Nothing to save — the files already match.";
+    const what = parts.length ? `Saved to ${r.files.join(", ")}: ${parts.join(", ")}.` : "Nothing to save. The files already match.";
     const skip = r.skipped.length ? ` Not saved, because the scene file computes them with a template (edit the file itself): ${r.skipped.join(", ")}.` : "";
     banner(esc(what + skip) + (r.relaunch && parts.length ? " Relaunch the project to use it." : ""));
+    sceneMark();
     saveThumb();
     loadInfo();
+    return true;
   } catch (e) {
-    banner(`Save failed: ${esc(e.message)} <button class="btn btn-sm" id="sbReload">Reload the Scene builder</button>`, true);
+    banner(`Save failed: ${esc(e.message)} <button class="btn" id="sbReload">Reload the Scene builder</button>`, true);
     $("#sbReload")?.addEventListener("click", () => { banner(""); loadScene(); });
+    return false;
   } finally {
     btn.disabled = false;
   }
-};
+}
 
 // The component builder (compbuilder.js, loaded on first use — it brings
 // three.js): a dialog over the Scene tab. A saved part is registered with
@@ -866,10 +875,10 @@ function relayBuilder(w) {
   }
   const ls = w.document.getElementById("sbLoadStatus");       // "Importing scene n/N"
   if (ls) new MutationObserver(() => {
-    const t = ls.style.display === "none" ? "" : ls.textContent.trim();
-    if (t) notify({ id: "sbload", level: "info", label: "Scene", text: t });
-    else { unnotify("sbload"); syncFrame(); }       // a finished load puts the builder back on Scene: Recipes / Replay stay
-  }).observe(ls, { attributes: true, childList: true, subtree: true, characterData: true });
+    const t = ls.hidden || ls.style.display === "none" ? "" : ls.textContent.trim();
+    // the builder shows it over its own 3D view (never in the top bar); done: back to Scene
+    if (!t) { syncFrame(); setTimeout(sceneMark, 300); }       // a finished load puts the builder back on Scene: Recipes / Replay stay
+  }).observe(ls, { attributes: true, attributeFilter: ["hidden", "style"], childList: true, subtree: true, characterData: true });
 }
 
 let wfMsg = null, wfKey = "";
@@ -878,7 +887,6 @@ function relayWorkflow() {
   // embedded, the project page's messages go to its head row's line, and that row is
   // hidden here (two bars at most): they show in this page's top bar instead
   watchLine(d?.getElementById("deskHeadMsg") || d?.getElementById("deskMsg"), (m) => { wfMsg = m; showWfMsg(); });
-  wfActions(d);
 }
 const onProjectPage = () => tab === "workflow" && !wv;
 // To the project page; false when it couldn't go (an unsaved flowchart kept open).
@@ -887,23 +895,100 @@ async function goProjectPage() {
   await setView("");
   return onProjectPage();
 }
-// The project page's Info and Files buttons, at the right of the bar on every
-// tab (its own head row is hidden here): a tap opens the project page and
-// presses the page's own button, so its window opens where it belongs.
-function wfActions(d) {
-  const box = $("#wfActs");
-  box.innerHTML = "";
-  for (const id of ["btnVersion", "btnFiles"]) {
-    const src = d?.getElementById(id);
-    if (!src) continue;
-    const b = document.createElement("button");
-    b.className = "btn btn-icon";
-    b.title = src.title; b.setAttribute("aria-label", src.title.split(" —")[0]);
-    b.innerHTML = src.innerHTML;
-    b.onclick = async () => { if (await goProjectPage()) $("#wfFrame").contentDocument?.getElementById(id)?.click(); };
-    box.appendChild(b);
-  }
+// ── the bar's right end: Files, Info, GitHub, the same on every tab ─
+// The project page's own windows, opened here, over whichever tab is up.
+$("#dvFiles").onclick = () => openFileBrowser({ wsName: PROJECT, mode: "browse", toast, title: `Files of ${PROJECT}` });
+$("#dvGithub").onclick = () => openGithub(PROJECT);       // logged out: the dialog's 401 says so
+$("#dvInfo").onclick = openInfo;
+// GitHub's dot while the project has changes not saved to GitHub (as on its card)
+async function ghDot() {
+  let s = null;
+  try { s = (await apiFetch("/github_summary"))?.[PROJECT]; } catch (_) {}
+  const b = $("#dvGithub"), what = !s?.unsaved ? "" : s.linked ? "changes not saved to GitHub" : "not on GitHub yet";
+  b.classList.toggle("gh-unsaved", !!what);
+  b.title = `GitHub: save versions, push, pull, restore${what ? `. Now: ${what}.` : ""}`;
 }
+window.addEventListener("github-changed", ghDot);
+
+// Info: where the project is and how it stands (the project page's Status, as a window)
+let infoOv = null;
+function openInfo() {
+  if (!infoOv) {
+    infoOv = document.createElement("div");
+    infoOv.className = "modal-overlay";
+    infoOv.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="dvInfoTitle">
+        <div class="modal-head"><h3 id="dvInfoTitle"></h3>
+          <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+        <div class="modal-body"><div class="set-group" id="dvInfoRows"></div></div></div>`;
+    document.body.appendChild(infoOv);
+    const shut = () => infoOv.classList.remove("show");
+    infoOv.addEventListener("click", (e) => { if (e.target === infoOv || e.target.closest("[data-close]")) shut(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && infoOv.classList.contains("show")) shut(); });
+  }
+  renderInfo();
+  infoOv.classList.add("show");
+  setTimeout(() => infoOv.querySelector("[data-close]")?.focus(), 50);
+}
+function renderInfo() {
+  if (!infoOv) return;
+  const o = status._orch || {}, s = status.state || "NOT_LAUNCHED";
+  const at = (t) => t ? new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  const row = (t, d) => d ? `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${esc(t)}</div><div class="set-row-d dv-info-d">${esc(String(d))}</div></div></div>` : "";
+  $("#dvInfoTitle").textContent = `About ${info?.label || PROJECT}`;
+  $("#dvInfoRows").innerHTML = [
+    row("State", stateLabel(s) + (o.boot?.started_at && isLaunched(s) ? `, launched ${at(o.boot.started_at)}` : "")),
+    row("Folder", info?.dir),
+    row("Program", info?.main),
+    row("Scene files", (info?.scene_files || []).map((f) => typeof f === "string" ? f : f.name || f.path).filter(Boolean).join(", ")),
+    row("Components", info ? `${info.components.length} in the scene, ${info.own_types.length} made for this project` : ""),
+    row("Run log", o.log),
+  ].join("");
+}
+
+// ── Launch: the bar's left end, the one place Developer mode launches ─
+// Running it (Start, Pause, Park, Kill) is the operator screen's.
+// Launched, the same slot is the way to the operator screen (Start, Pause, Park, Kill).
+function setLaunch(s) {
+  const b = $("#dvLaunch"), op = $("#dvOpScreen"), up = isLaunched(s), booting = (status._orch?.boot?.phase === "starting");
+  b.hidden = up && !booting;
+  op.hidden = !b.hidden;
+  op.href = `/orchestrator/workspace.html?name=${encodeURIComponent(PROJECT)}&pendant=1`;
+  b.disabled = booting || s === "UNKNOWN";
+  b.querySelector("span").textContent = booting ? "Launching…" : "Launch";
+  b.title = "Launch the project, so it can run from the operator screen";
+  b.setAttribute("aria-label", b.querySelector("span").textContent);
+}
+// The scene as last loaded or saved: Launch asks first when the builder holds edits not saved.
+// (sceneSnap is declared at the top: loadScene clears it)
+function sceneNow() {
+  try {
+    const w = $("#sbFrame").contentWindow;
+    if (!w?.__sbConfigByFile || !w.__projectBundle || w.__importBusy !== false) return null;
+    return JSON.stringify(w.__sbConfigByFile());
+  } catch (_) { return null; }
+}
+const sceneMark = () => { sceneSnap = sceneNow(); sceneDot(); };
+function sceneUnsaved() { const n = sceneNow(); return n != null && sceneSnap != null && n !== sceneSnap; }
+function sceneDot() {
+  if (sceneSnap == null) { sceneSnap = sceneNow(); return; }      // loaded since: that is the saved scene
+  const u = sceneUnsaved(), b = $("#sbSave");
+  b.classList.toggle("dv-unsaved", u);
+  if (!b.disabled) b.title = u ? "The scene has changes not saved to the project. Write them into its scene files."
+    : "Write the builder's scene into the project's scene files";
+}
+setInterval(() => { if (tab === "scene" && !document.hidden) sceneDot(); }, 2000);
+wireCommand($("#dvLaunch"), "launch", async () => {
+  if (sceneUnsaved()) {
+    const ok = await window.confirmDialog?.({ title: "Save the scene first?", icon: "warning", variant: "primary",
+      message: "The scene has changes not saved to the project. Launch runs the saved scene files.",
+      confirm: "Save and launch", cancel: "Cancel" });
+    if (!ok) return;
+    if (!(await saveScene())) return;
+  }
+  await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/cmd`, { method: "POST", body: JSON.stringify({ cmd: "launch" }) });
+  await pollStatus();
+});
+
 function showWfMsg() {
   const here = onProjectPage();
   const m = wfMsg && (here || wfMsg.urgent || wfMsg.level === "warn") ? wfMsg : null;
@@ -980,6 +1065,8 @@ async function pollStatus() {
   pill.className = `pill ${stateVariant(s)}`;
   pill.title = stateLabel(s);                 // a narrow bar shows the dot only
   pill.innerHTML = `<span class="dot ${stateVariant(s)}"></span><span>${esc(stateLabel(s))}</span>`;
+  setLaunch(s);
+  if (infoOv?.classList.contains("show")) renderInfo();
 }
 
 async function boot() {
@@ -995,9 +1082,45 @@ async function boot() {
   }
   await pollStatus();
   setInterval(pollStatus, 2000);
+  ghDot();
+  setInterval(ghDot, 30000);
   loadWorkflowPage();
   let t = location.hash.slice(1);
   if (!TABS.includes(t)) { try { t = localStorage.getItem("dv_tab"); } catch (_) {} }
   showTab(t);
 }
 boot();
+
+// ── the bar fits by measuring, not by a fixed width ──────────────────
+// Each step (dev.css data-fit) gives a little room: the long words, the state
+// pill's word, the words of Tools/Files/Info/GitHub, of Launch/Reload/Open,
+// the tabs' padding. Only the steps needed are taken; the project's name
+// shortens only when the bar is full even then.
+const FIT_STEPS = 5;
+let fitQueued = false;
+function fitBar() {
+  fitQueued = false;
+  const bar = $("#dvBar");
+  if (!bar || !bar.clientWidth) return;
+  bar.classList.add("dv-measure");
+  const pr = parseFloat(getComputedStyle(bar).paddingRight) || 0;
+  const need = () => {                 // the content's own width (fractions too), the spacer closed
+    const b = bar.getBoundingClientRect(), last = [...bar.children].filter((c) => c.offsetParent).pop();
+    return last ? last.getBoundingClientRect().right + pr - b.left <= b.width : true;
+  };
+  let lv = 0;
+  for (; lv <= FIT_STEPS; lv++) {
+    bar.dataset.fit = Array.from({ length: lv }, (_, i) => String(i + 1)).join(" ");
+    if (need()) break;
+  }
+  bar.classList.remove("dv-measure");
+}
+function queueFit() { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitBar); } }
+{
+  const bar = $("#dvBar");
+  new ResizeObserver(queueFit).observe(bar);
+  new MutationObserver((ms) => { if (ms.some((m) => m.target !== bar)) queueFit(); })
+    .observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  new MutationObserver(queueFit).observe($("#dvMain"), { attributes: true, attributeFilter: ["data-tab", "data-wv"] });
+  document.fonts?.ready?.then(queueFit);
+}

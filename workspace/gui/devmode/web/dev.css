@@ -12,13 +12,13 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 
 /* The rail: Scene · Workflow · HMI · Calibration — the scene builder's
    rail grammar (muted at rest, surface on hover, accent when active) */
-.dv-rail { flex: 0 0 80px; width: 80px; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-2);
+.dv-rail { flex: 0 0 80px; width: 80px; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-1);
   border-right: 1px solid var(--border2); background: var(--surface); box-sizing: border-box; }
 .dv-rail button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1);
   min-height: 56px; padding: var(--space-2) 0; border: none; border-radius: var(--radius-sm); background: none;
-  color: var(--muted); font: inherit; cursor: pointer;
+  color: var(--text); font: inherit; cursor: pointer;
   transition: color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease); }
-.dv-rail button span { font-size: 11px; font-weight: 500; }
+.dv-rail button span { font-size: 11px; font-weight: 500; max-width: 100%; }
 .dv-rail button:hover { color: var(--text); background: var(--surface2); }
 .dv-rail button:focus-visible { outline: none; box-shadow: var(--glow); }
 .dv-rail button.on { color: var(--accent); background: var(--accent-dim); }
@@ -63,7 +63,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .dv-bar { height: 64px; box-sizing: border-box; padding-block: 0; }
 .dv-tools { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex: 0 1 auto; }
 .dv-tools > .btn, .dv-tools > .seg, .dv-tools > .pill { flex: none; }
-.dv-wf-acts .btn-icon { width: 44px; }
 .dv-sep { width: 1px; align-self: stretch; background: var(--border2); margin: 0 var(--space-2); }
 .dv-sel { max-width: 340px; min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dv-toolbar > .btn, .dv-toolbar > .dv-menu, .dv-toolbar > .seg { flex: none; }
@@ -184,6 +183,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .dv-grow { flex: 1; min-width: 160px; }
 .dv-port { width: 110px; }
 .dv-lbl { font-size: var(--text-sm); font-weight: 600; color: var(--muted); min-height: 44px; display: inline-flex; align-items: center; }
+/* a button's word in the bar: the button's own colour and weight (.dv-lbl is a form label) */
+.dv-blbl { color: inherit; font-weight: inherit; }
 .dv-sec { display: flex; flex-direction: column; gap: var(--space-3); border-top: 1px solid var(--border2); padding-top: var(--space-2); }
 .dv-sec > .dv-grp { margin-bottom: 0; }
 .dv-note { font-size: var(--text-sm); color: var(--muted); line-height: 1.45; padding: var(--space-3) var(--space-4); background: var(--surface2); border-radius: var(--radius-sm); }
@@ -315,7 +316,8 @@ button.dv-dev:focus-visible { outline: none; box-shadow: var(--glow); }
 .cb-caps { margin-bottom: var(--space-1); }
 .cb-del { flex: none; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--muted); cursor: pointer; }
-button.cb-del:hover { background: var(--surface3); color: var(--red); }
+button.cb-del { width: 44px; height: 44px; border: 1px solid var(--btn-border); color: var(--text); }
+button.cb-del:hover { background: var(--btn-bg-h); border-color: var(--btn-border-h); color: var(--red); }
 button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow: var(--glow); }
 .cb-disc { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text); font: 600 var(--text-sm) var(--font); cursor: pointer; }
@@ -354,32 +356,48 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-camwin .hint { font-size: var(--text-sm); color: var(--muted); line-height: 1.4; }
 
 /* the project at the start of the open tab's bar (dev.js placeHead) */
-.dv-proj { display: flex; align-items: center; gap: var(--space-2); flex: none; }
-.dv-proj-name { font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 220px; }
+.dv-proj { display: flex; align-items: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; }
+.dv-proj-name { font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 6em; max-width: 320px; flex: 0 1 auto; }
 .dv-proj > .pill, .dv-proj > .dv-run { flex: none; }
-.dv-wf-acts { display: flex; gap: var(--space-1); flex: none; }
+/* the right end, the same on every tab: Tools, then Files, Info, GitHub.
+   Icon and word; on a narrower bar the icon alone (title and aria-label name it) */
+.dv-bar-end { display: flex; gap: var(--space-2); flex: none; }
+.dv-bar .dv-act, .dv-bar .dv-act-launch { flex: none; gap: var(--space-2); }
+.dv-bar .dv-act > svg, .dv-bar .dv-act-launch > svg, .dv-bar .dv-act-n > svg { display: inline-block !important; flex: none; }
+.dv-bar .dv-act-n { flex: none; gap: var(--space-2); }
+.dv-menu-list a b { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 500; }
+.dv-menu-list a b .ext-ic { color: var(--muted); }
+.dv-info-d { font-family: var(--mono); overflow-wrap: anywhere; }
 /* The bar keeps every control at every width; what gives way, in order:
    the selection line, the long labels (New component → New), the state
    pill's word (its dot and colour stay; hover names it), the icons, and on
    a portrait tablet the view switch becomes a dropdown. */
-.dv-select { display: none; min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface2);
-  color: var(--text); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
-[data-theme="light"] .dv-select { background: rgba(0,0,0,0.04); }
+.dv-select { display: none !important; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--btn-border); border-radius: var(--radius-sm); background: var(--btn-bg);
+  box-shadow: var(--btn-shadow); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
 .dv-select:focus-visible { outline: none; box-shadow: var(--glow); }
-@container (max-width: 1300px) {
-  .dv-long { display: none; }
-  .dv-bar .seg > button { padding: 0 var(--space-3); }
-}
-@container (max-width: 1100px) {
-  .dv-proj > .pill > span:not(.dot) { display: none; }
-  .dv-proj > .pill { padding-inline: var(--space-2); }
-  .dv-proj-name { max-width: 160px; }
-  .dv-bar .btn:not(.btn-icon) { padding-inline: var(--space-3); }
-}
-@container (max-width: 860px) {
-  #wfSeg { display: none; }
-  .dv-select { display: block; }
-  .dv-proj-name { max-width: 110px; }
-  .dv-bar .btn:not(.btn-icon) { padding-inline: 10px; }
-  .dv-bar, .dv-tools, .dv-run { gap: 6px; }
-}
+/* What gives way is measured, not a fixed width (dev.js fitBar): data-fit
+   lists the steps the bar needed to fit, in this order. */
+.dv-bar[data-fit~="1"] .dv-long { display: none; }
+.dv-bar[data-fit~="1"] .seg > button { padding: 0 var(--space-3); }
+.dv-bar[data-fit~="2"] .dv-proj > .pill > span:not(.dot) { display: none; }
+.dv-bar[data-fit~="2"] .dv-proj > .pill { padding-inline: var(--space-2); }
+.dv-bar[data-fit~="2"] .btn:not(.btn-icon) { padding-inline: var(--space-3); }
+.dv-bar[data-fit~="3"] .dv-act { width: 44px; padding-inline: 0; justify-content: center; }
+.dv-bar[data-fit~="3"] .dv-act .dv-blbl { display: none; }
+.dv-bar[data-fit~="4"] .btn:not(.btn-icon) { padding-inline: 10px; }
+.dv-bar[data-fit~="4"], .dv-bar[data-fit~="4"] .dv-tools, .dv-bar[data-fit~="4"] .dv-bar-end { gap: 6px; }
+.dv-bar[data-fit~="4"] .dv-act-n, .dv-bar[data-fit~="4"] .dv-act-launch { width: 44px; padding-inline: 0 !important; justify-content: center; }
+.dv-bar[data-fit~="4"] .dv-act-n .dv-blbl, .dv-bar[data-fit~="4"] .dv-act-launch .dv-blbl { display: none; }
+.dv-bar[data-fit~="5"] .seg > button { padding: 0 var(--space-2); }
+/* still too long: the open tab's tools scroll sideways, the tabs stay tabs */
+.dv-bar[data-fit~="5"] .dv-tools { flex-shrink: 0; overflow-x: auto; scrollbar-width: none; }
+.dv-bar[data-fit~="5"] .dv-proj-name { min-width: 4em; }
+/* while measuring: the name at its own width, nothing shrinks */
+.dv-bar.dv-measure .dv-proj-name { flex: none; max-width: 320px; }
+.dv-bar.dv-measure .dv-proj, .dv-bar.dv-measure .dv-tools { flex-shrink: 0; }
+.dv-bar.dv-measure .spacer { flex: 0 0 0; }
+
+/* Save (Scene): a dot while the builder holds changes not saved to the project */
+#sbSave { position: relative; }
+#sbSave.dv-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
