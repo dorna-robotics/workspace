@@ -198,3 +198,10 @@ html:not([data-theme="light"]) :is(.im-drop) .btn:not(.btn-primary):not(.btn-dan
 .fb-go { color: var(--muted); font-size: 20px; padding-right: var(--space-2); }
 .fb-empty { padding: var(--space-5) var(--space-3); color: var(--muted); font-size: var(--text-md); }
 #pickModal .fb-bar { gap: var(--space-3); }
+
+/* Import and New project: big, tablet-sized windows; Import keeps one height
+   while its tabs switch, so the window doesn't jump */
+#importModal > .modal, #newModal > .modal { width: min(1000px, calc(100vw - 40px)); }
+#importModal > .modal { min-height: min(640px, calc(100dvh - 40px)); }
+#importModal > .modal > .modal-body { flex: 1 1 auto; }
+#newModal .chassis-opt { min-height: 112px; align-content: center; gap: var(--space-1); }
