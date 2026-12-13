@@ -297,7 +297,6 @@ function pushMenus() {
 function onSelect({ name, type }) {
   sbSel = name ? { name, type } : null;
   const menu = !!name && hasMenu(name);
-  $("#sbSel").textContent = !name ? "" : `${name} · ${type || "component"}` + (menu ? "" : " · no settings");
   $("#sbParams").hidden = !menu;
   // selecting (in the 3D view or the list) only selects: a part's settings open from
   // its settings button in the side list (sb-menu) or the bar's button, never by themselves
