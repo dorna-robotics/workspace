@@ -536,7 +536,7 @@ def _where(d: str, pdir: str, homes: Dict[str, str]) -> str:
 
 def system_projects(orch) -> Dict:
     """``{projects: [{name, path, where, ok, why}], cut}``: folders with a main.py
-    that aren't on the page, the importable ones first. ``why`` says in words
+    in the projects folder that aren't on the page, the importable ones first. ``why`` says in words
     what keeps one from being a project; ``cut``: the search stopped early."""
     pdir = os.path.realpath(projects_dir())
     registered, inside = set(), []
@@ -556,13 +556,7 @@ def system_projects(orch) -> Dict:
     skip = {os.path.realpath(REPO_ROOT), os.path.realpath(data_path("trash"))}
     budget = {"dirs": _SCAN_MAX_DIRS, "until": time.monotonic() + _SCAN_MAX_S, "cut": False}
     found: List[str] = []
-    _scan(pdir, 2, skip, found, budget)
-    skip.add(pdir)                                        # searched: not again under its home
-    for home in sorted(homes):
-        _scan(home, 3, skip, found, budget)
-    for drives in ("/media", "/mnt"):
-        if os.path.isdir(drives):
-            _scan(drives, 4 if drives == "/media" else 3, skip, found, budget)
+    _scan(pdir, 2, skip, found, budget)                   # the projects folder only: anything else is Browse…
     out, seen = [], set()
     for d in found:
         if d in seen or d in registered or any(_inside(d, r) for r in inside) or _inside(d, REPO_ROOT):

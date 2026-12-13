@@ -89,23 +89,18 @@
           <div class="hint">A zipped project folder: the folder that holds main.py and launch.yaml.</div>
         </div>
         <div class="field" data-pane="path">
-          <div class="im-found-head">
-            <label id="imFoundLbl">Projects found on this system</label>
-            <button type="button" class="btn" id="imRescan">Search again</button>
-          </div>
-          <div class="im-list" id="imFound" aria-live="polite"></div>
-          <button type="button" class="btn im-other-btn" id="imOtherBtn" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span>Another folder…</span></button>
-          <div class="im-other" id="imOther" hidden>
-            <label for="imPath">Folder on this system</label>
-            <div class="file-pick">
-              <button type="button" class="btn" id="imPathBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Browse…</button>
-              <input class="input" id="imPath" type="text" placeholder="/home/dorna/Downloads/projects/my_project" autocomplete="off"/>
+          <label id="imPickLbl">Project</label>
+          <div class="vh-row im-pick-row">
+            <div class="vh-dd" id="imDd">
+              <button type="button" class="vh-btn" id="imDdBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="imPickLbl">
+                <span class="vh-txt"><span class="vh-t" id="imDdT">Looking in the projects folder…</span><span class="vh-m" id="imDdM"></span></span>
+                <span class="vh-chev"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span></button>
+              <ul class="vh-menu" id="imDdMenu" role="listbox" hidden></ul>
             </div>
-            <div class="fold" id="imBrowse" hidden>
-              <div class="fold-head"><button type="button" class="btn btn-icon" id="imUp" title="Up a folder" aria-label="Up a folder"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button><span class="fold-path mono" id="imHere"></span></div>
-              <div class="fold-list" id="imDirs"></div>
-            </div>
+            <button type="button" class="btn" id="imBrowseBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Browse…</button>
           </div>
+          <input type="hidden" id="imPath"/>
+          <div class="hint">The projects in the projects folder that aren't on this page. To import a project from anywhere else on this system, find its folder with Browse.</div>
         </div>
         <div class="field" id="imNameField">
           <label for="imName">Name <span class="label-optional">(optional)</span></label>
@@ -142,6 +137,29 @@
       <div class="modal-foot">
         <button class="btn" data-close>Cancel</button>
         <button class="btn btn-primary" id="newGo">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Browse: any folder on this system, laid out like the Files window -->
+  <div class="modal-overlay fb-overlay" id="pickModal">
+    <div class="modal modal-wide fb-modal">
+      <div class="modal-head">
+        <h3 class="fb-title">Choose a project folder</h3>
+        <div class="spacer"></div>
+        <button class="btn btn-ghost btn-sm btn-icon" data-close title="Close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div class="fb-purpose">A project folder holds main.py and launch.yaml. Open folders until you reach it, then choose it.</div>
+      <div class="fb-bar">
+        <button class="btn btn-sm" id="pickUp" title="Up a folder"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg> Up</button>
+        <div class="fb-crumbs" id="pickCrumbs"></div>
+      </div>
+      <div class="fb-body"><div class="fb-list" id="pickList" role="listbox"></div></div>
+      <div class="modal-foot fb-foot">
+        <div class="fb-where" id="pickWhere"></div>
+        <div class="spacer"></div>
+        <button class="btn" data-close>Cancel</button>
+        <button class="btn btn-primary" id="pickUse" disabled>Choose this folder</button>
       </div>
     </div>
   </div>

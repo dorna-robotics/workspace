@@ -179,50 +179,22 @@
 .im-drop-text { font-size: var(--text-md); color: var(--text); }
 .im-drop .file-pick { justify-content: center; max-width: 100%; }
 .im-drop .file-pick-name { color: var(--text); }
-/* On this system: the projects found, each with its Import button */
-.im-found-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-/* every project found shows: the list grows with them, the dialog's body scrolls */
-.im-list { border: 1px solid var(--border2); border-radius: var(--radius-md); }
-.im-row { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border2); }
-.im-row:first-child { border-top: 0; }
-.im-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.im-row-name { font-weight: 600; font-size: var(--text-md); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.im-row-where { font-size: var(--text-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.im-row-why { font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
-.im-row .btn { flex: none; min-width: 96px; }
-.im-row.bad { background: var(--surface2); }
-.im-row.bad .im-row-name { font-weight: 500; }
-.im-state { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-5) var(--space-4); font-size: var(--text-md); color: var(--text); }
-.im-state .btn { margin-left: auto; }
-.im-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border2); border-top-color: var(--accent); animation: imSpin 0.8s linear infinite; flex: none; }
-@keyframes imSpin { to { transform: rotate(360deg); } }
-.im-other-btn { align-self: flex-start; }
-.im-other { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
-.im-other[hidden] { display: none; }
-/* Another folder: browse this system's folders */
-.fold { border: 1px solid var(--border2); border-radius: var(--radius-md); overflow: hidden; }
-.fold[hidden] { display: none; }
-.fold-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border2); background: var(--surface2); }
-.fold-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--muted); direction: rtl; text-align: left; }
-.fold-list { max-height: 300px; overflow-y: auto; }
-.fold-row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-4);
-  border-top: 1px solid var(--border2); font: 500 var(--text-md) var(--font); color: var(--text); cursor: pointer; }
-.fold-row:first-child { border-top: 0; }
-.fold-row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fold-row:hover { background: var(--surface2); }
-.fold-row:focus-visible { outline: none; box-shadow: inset var(--glow); }
-.fold-go { color: var(--muted); font-size: 18px; }
-.fold-empty { padding: var(--space-4); color: var(--muted); font-size: var(--text-md); }
 /* dark: these sit on surface2 (the .btn's own fill), lift them one step so they read */
-html:not([data-theme="light"]) :is(.im-drop, .fold-head, .im-row.bad) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
-html:not([data-theme="light"]) :is(.im-drop, .fold-head, .im-row.bad) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
-@media (max-width: 640px) {
-  .im-row { flex-wrap: wrap; }
-  .im-row .btn { width: 100%; }
-}
+html:not([data-theme="light"]) :is(.im-drop) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
+html:not([data-theme="light"]) :is(.im-drop) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
 /* .field / .btn set display, which beats the UA's [hidden] rule */
 #importModal [hidden] { display: none !important; }
 
 /* GitHub link: what importing does to the person's own repository */
 .im-note { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm);
   background: var(--accent-dim); color: var(--text); font-size: var(--text-md); line-height: 1.45; }
+
+/* Import > On this system: the projects folder's projects (the version
+   history's dropdown) and Browse… (a window laid out like the Files window) */
+.im-pick-row .vh-dd { flex: 1; }
+.vh-item.dis { cursor: default; opacity: 0.6; }
+.vh-item.dis:hover, .vh-item.dis:focus { background: none; }
+.im-fb-row { grid-template-columns: 22px 1fr auto; min-height: 52px; }
+.fb-go { color: var(--muted); font-size: 20px; padding-right: var(--space-2); }
+.fb-empty { padding: var(--space-5) var(--space-3); color: var(--muted); font-size: var(--text-md); }
+#pickModal .fb-bar { gap: var(--space-3); }

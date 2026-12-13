@@ -342,21 +342,16 @@ async function busy(btn, label, fn) {
   try { return await fn(); } finally { btn.disabled = false; btn.textContent = was; }
 }
 
-// Import: the person's project is somewhere (GitHub, a zip, this system); it
-// comes onto this page. "On this system" lists the project folders found
-// (/home/api/found); "Another folder…" browses for anything not found.
+// Import: the person's project is somewhere (this system, a zip, GitHub); it
+// comes onto this page. "On this system": a dropdown of the projects in the
+// projects folder not on the page yet (/home/api/found), and Browse… for a
+// folder anywhere else, in a window laid out like the Files window.
 let importKind = "path";
 let imFoundLoaded = false;
-function imPathMode() { return importKind === "path" && !$("imOther").hidden; }
+let imFound = [];           // the projects folder's projects not on the page
+let imOther = null;         // a folder chosen with Browse…: {name, path}
 function imSync() {
-  // the dialog's Import button and Name: for a link, a zip or a folder chosen
-  // by hand; a found project has its own Import button in its row
-  const listOnly = importKind === "path" && !imPathMode();
-  $("imGo").hidden = listOnly;
-  $("imNameField").hidden = listOnly;
   $("imGhRow").hidden = !loggedIn;
-  $("imGh").nextElementSibling.textContent = importKind === "path" && !imPathMode()
-    ? "Also save it to GitHub (each Import below)" : "Also save it to GitHub";
 }
 function setImportKind(k) {
   importKind = k;
@@ -371,77 +366,131 @@ function setImportKind(k) {
 }
 $("importKinds").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setImportKind(b.dataset.kind); });
 function openImport() {
-  imFoundLoaded = false;                      // a drive plugged in since: search again
+  imFoundLoaded = false;                      // the folder may have changed since
   setImportKind(importKind);
   showModal("importModal");
-  setTimeout(() => { const f = importKind === "git" ? $("imUrl") : importKind === "zip" ? $("imZipBtn") : null; if (f) f.focus(); }, 50);
+  setTimeout(() => { const f = importKind === "git" ? $("imUrl") : importKind === "zip" ? $("imZipBtn") : $("imDdBtn"); if (f) f.focus(); }, 50);
 }
 
-// On this system: the project folders found that aren't on this page
-const IM_SPIN = `<span class="im-spin" aria-hidden="true"></span>`;
-async function loadFound() {
-  imFoundLoaded = true;
-  const box = $("imFound");
-  box.innerHTML = `<div class="im-state">${IM_SPIN}<span>Looking for projects on this system…</span></div>`;
-  $("imRescan").disabled = true;
-  let r;
-  try {
-    r = await home("/found");
-  } catch (e) {
-    imFoundLoaded = false;
-    box.innerHTML = `<div class="im-state"><span>Couldn't look for projects on this system. Press Search again, or choose the folder with Another folder.</span></div>`;
-    return;
-  } finally { $("imRescan").disabled = false; }
-  const rows = r.projects || [];
-  const okN = rows.filter((p) => p.ok).length;
-  $("imFoundLbl").textContent = rows.length ? `Projects found on this system: ${okN}${okN !== rows.length ? ` (and ${rows.length - okN} that can't be imported)` : ""}` : "Projects found on this system";
-  if (!rows.length) {
-    box.innerHTML = `<div class="im-state"><span>No other projects found on this system.</span></div>`;
-    return;
+// the dropdown: the same one as the version history's
+const IM_TICK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
+function imPick(path) {
+  $("imPath").value = path || "";
+  const p = imOther && imOther.path === path ? imOther : imFound.find((x) => x.path === path);
+  if (p) {
+    $("imDdT").textContent = p.name;
+    $("imDdM").textContent = p === imOther ? p.path : p.where;
+    $("imName").placeholder = p.name;
+  } else {
+    $("imDdT").textContent = imFound.some((x) => x.ok) ? "Choose a project" : "No new projects in the projects folder";
+    $("imDdM").textContent = imFound.some((x) => x.ok) ? "" : "Press Browse… to choose a folder elsewhere";
+    $("imName").placeholder = "The folder's name";
   }
-  box.innerHTML = rows.map((p, i) => `
-    <div class="im-row${p.ok ? "" : " bad"}">
-      <div class="im-row-text">
-        <span class="im-row-name">${esc(p.name)}</span>
-        <span class="im-row-where" title="${esc(p.path)}">${esc(p.where)}${/^Drive\b/.test(p.where || "") ? ". Copies it from the drive" : ""}</span>
-        ${p.ok ? "" : `<span class="im-row-why">${esc(p.why)}</span>`}
-      </div>
-      ${p.ok ? `<button type="button" class="btn" data-found="${i}">Import</button>` : `<span class="pill warn">Can't import</span>`}
-    </div>`).join("") + (r.cut ? `<div class="im-state"><span>The search stopped early. If yours isn't listed, use Another folder.</span></div>` : "");
-  box.querySelectorAll("[data-found]").forEach((b) => b.onclick = () => {
-    const p = rows[Number(b.dataset.found)];
-    busy(b, "Importing…", () => imImport(() => home("/import/path", { method: "POST", body: JSON.stringify({ path: p.path, save_to_github: imGhWanted() }) })));
+  imMenu();
+}
+function imMenu() {
+  const cur = $("imPath").value;
+  const rows = (imOther ? [{ ...imOther, ok: true, where: imOther.path, other: true }] : []).concat(imFound);
+  $("imDdMenu").innerHTML = rows.length ? rows.map((p) => `<li role="option" class="vh-item${p.path === cur ? " on" : ""}${p.ok ? "" : " dis"}" data-path="${esc(p.path)}"
+      aria-selected="${p.path === cur}" aria-disabled="${!p.ok}" tabindex="-1">
+      <span class="vh-tick">${p.path === cur ? IM_TICK : ""}</span>
+      <span class="vh-txt"><span class="vh-t">${esc(p.name)}</span><span class="vh-m">${esc(p.ok ? p.where : p.why)}</span></span>
+      ${p.other ? `<span class="pill info">Browsed</span>` : p.ok ? "" : `<span class="pill warn">Can't import</span>`}</li>`).join("")
+    : `<li class="vh-item dis" aria-disabled="true"><span class="vh-txt"><span class="vh-m">No other projects in the projects folder.</span></span></li>`;
+}
+{
+  const dd = $("imDd"), btn = $("imDdBtn"), menu = $("imDdMenu");
+  const items = () => [...menu.querySelectorAll(".vh-item:not(.dis)")];
+  const outside = (e) => { if (!dd.contains(e.target)) shut(); };
+  function shut(focus) {
+    menu.hidden = true; btn.setAttribute("aria-expanded", "false"); dd.classList.remove("open");
+    document.removeEventListener("pointerdown", outside, true);
+    if (focus) btn.focus();
+  }
+  function open() {
+    menu.hidden = false; btn.setAttribute("aria-expanded", "true"); dd.classList.add("open");
+    document.addEventListener("pointerdown", outside, true);
+    const on = menu.querySelector(".on") || items()[0];
+    if (on) { on.scrollIntoView({ block: "nearest" }); on.focus(); }
+  }
+  btn.addEventListener("click", () => (menu.hidden ? open() : shut()));
+  btn.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } });
+  menu.addEventListener("click", (e) => {
+    const li = e.target.closest(".vh-item");
+    if (!li || li.classList.contains("dis")) return;
+    shut(true); showErr("imErr", ""); imPick(li.dataset.path);
+  });
+  menu.addEventListener("keydown", (e) => {
+    const it = items(), i = it.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(true); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); it[Math.min(it.length - 1, i + 1)]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); it[Math.max(0, i - 1)]?.focus(); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); document.activeElement?.click(); }
   });
 }
-$("imRescan").onclick = loadFound;
+async function loadFound() {
+  imFoundLoaded = true;
+  $("imDdBtn").disabled = true;
+  $("imDdT").textContent = "Looking in the projects folder…"; $("imDdM").textContent = "";
+  try {
+    imFound = (await home("/found")).projects || [];
+  } catch (e) {
+    imFoundLoaded = false; imFound = [];
+    showErr("imErr", `Couldn't look in the projects folder. ${String(e.message || e)}`);
+  } finally { $("imDdBtn").disabled = false; }
+  const keep = $("imPath").value;
+  imPick(imFound.some((x) => x.ok && x.path === keep) || (imOther && imOther.path === keep) ? keep : "");
+}
 
-// Another folder…: browse this system's folders (/home/api/browse)
-$("imOtherBtn").onclick = () => {
-  const open = $("imOther").hidden;
-  $("imOther").hidden = !open;
-  $("imOtherBtn").setAttribute("aria-expanded", open ? "true" : "false");
-  if (open) browse($("imPath").value.trim());
-  imSync();
-};
-// the folder: Browse lists this system's folders (/home/api/browse); a project
-// folder is picked with a tap, any other opens
-async function browse(path) {
+// Browse…: any folder on this system (/home/api/browse), laid out like the Files window
+const PICK_FOLDER = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>`;
+let pickHere = null, pickSel = null;
+async function pickOpen(path) {
   let r;
   try { r = await home(`/browse?path=${enc(path || "")}`); } catch (e) { toast(String(e.message || e), "bad"); return; }
-  $("imBrowse").hidden = false;
-  $("imHere").textContent = `\u200E${r.path}\u200E`;   // rtl keeps the end in view; the marks keep the slashes in place
-  $("imHere").title = r.path;
-  $("imUp").disabled = !r.parent;
-  $("imUp").onclick = () => browse(r.parent);
-  const box = $("imDirs");
-  box.innerHTML = r.dirs.length ? "" : `<div class="fold-empty">No folders here.</div>`;
-  if (r.project) box.insertAdjacentHTML("afterbegin", `<button type="button" class="fold-row" data-pick="${esc(r.path)}"><span>This folder</span><span class="pill ok">Project</span></button>`);
-  for (const d of r.dirs) box.insertAdjacentHTML("beforeend",
-    `<button type="button" class="fold-row" ${d.project ? `data-pick="${esc(d.path)}"` : `data-open="${esc(d.path)}"`}><span>${esc(d.name)}</span>${d.project ? `<span class="pill ok">Project</span>` : `<span class="fold-go">›</span>`}</button>`);
-  box.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => browse(b.dataset.open));
-  box.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { $("imPath").value = b.dataset.pick; $("imBrowse").hidden = true; });
+  pickHere = r; pickSel = r.project ? { name: r.path.split("/").pop(), path: r.path } : null;
+  $("pickUp").disabled = !r.parent;
+  const crumbs = $("pickCrumbs"), parts = r.path.split("/").filter(Boolean);
+  crumbs.innerHTML = "";
+  parts.forEach((part, i) => {
+    const last = i === parts.length - 1, target = "/" + parts.slice(0, i + 1).join("/");
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "fb-crumb" + (last ? " is-last" : ""); b.textContent = part;
+    if (!last) b.onclick = () => pickOpen(target);
+    crumbs.appendChild(b);
+    if (!last) crumbs.insertAdjacentHTML("beforeend", '<span class="fb-sep">/</span>');
+  });
+  const list = $("pickList");
+  list.innerHTML = r.dirs.length ? "" : `<div class="fb-empty">No folders here.</div>`;
+  for (const d of r.dirs) {
+    const row = document.createElement("div");
+    row.className = "fb-row im-fb-row"; row.setAttribute("role", "option"); row.dataset.path = d.path;
+    row.innerHTML = `<span class="fb-ic is-dir">${PICK_FOLDER}</span><span class="fb-name">${esc(d.name)}</span>`
+      + (d.project ? `<span class="pill ok">Project</span>` : `<span class="fb-go" aria-hidden="true">›</span>`);
+    row.onclick = () => {
+      if (!d.project) { pickOpen(d.path); return; }
+      pickSel = { name: d.name, path: d.path }; pickSync();
+    };
+    row.ondblclick = () => { if (d.project) { pickSel = { name: d.name, path: d.path }; pickUse(); } };
+    list.appendChild(row);
+  }
+  pickSync();
 }
-$("imPathBtn").onclick = () => $("imBrowse").hidden ? browse($("imPath").value.trim()) : ($("imBrowse").hidden = true);
+function pickSync() {
+  document.querySelectorAll("#pickList .fb-row").forEach((x) => x.classList.toggle("is-selected", !!pickSel && x.dataset.path === pickSel.path));
+  $("pickUse").disabled = !pickSel;
+  $("pickUse").textContent = pickSel ? `Choose ${pickSel.name}` : "Choose this folder";
+  $("pickWhere").innerHTML = `<span class="fb-path">${esc(pickSel ? pickSel.path : pickHere?.path || "")}</span>`;
+}
+function pickUse() {
+  if (!pickSel) return;
+  imOther = imFound.some((x) => x.path === pickSel.path) ? null : { ...pickSel };
+  hideModal("pickModal"); showErr("imErr", "");
+  imPick(pickSel.path);
+}
+$("pickUp").onclick = () => pickHere?.parent && pickOpen(pickHere.parent);
+$("pickUse").onclick = pickUse;
+$("imBrowseBtn").onclick = () => { showModal("pickModal"); pickOpen(imOther?.path ? imOther.path.replace(/\/[^/]+$/, "") : ""); };
 
 // Zip: one file picker; the whole area also takes a dropped zip
 function imSetZip(f) {
@@ -471,7 +520,7 @@ async function imImport(send) {
     hideModal("importModal");
     ["imUrl", "imPath", "imName"].forEach((id) => { $(id).value = ""; });
     $("imZip").value = ""; imSetZip(null);
-    $("imOther").hidden = true; $("imOtherBtn").setAttribute("aria-expanded", "false");
+    imOther = null; imFoundLoaded = false;
     const names = (r.added || []).map((a) => a.name).join(", ");
     toast(`Imported ${names}. ` + (gh ? "Its first version is being saved to GitHub."
       : loggedIn ? "It is not on GitHub until you press Save to GitHub." : ""), "ok");
@@ -497,7 +546,7 @@ $("imGo").addEventListener("click", () => busy($("imGo"), "Importing…", async 
     return imImport(() => home("/import/git", { method: "POST", body: JSON.stringify({ url, name, save_to_github }) }));
   }
   const path = $("imPath").value.trim();
-  if (!path) { showErr("imErr", "Choose a folder first."); return; }
+  if (!path) { showErr("imErr", "Choose a project from the list, or press Browse… to find its folder."); return; }
   return imImport(() => home("/import/path", { method: "POST", body: JSON.stringify({ path, name, save_to_github }) }));
 }));
 
