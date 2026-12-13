@@ -119,6 +119,224 @@ class RouteError(RuntimeError):
     project, not in a search."""
 
 
+class Asked:
+    """A world that notes what it is asked. ``fact in world`` — the one
+    question pre() and the DSL's expressions put to a state — is noted
+    with its answer; so is "is it empty?". Anything that needs the whole
+    world (iterating it, its length, comparing or combining it) still
+    answers correctly, from the real state, and marks the result as one
+    that cannot be told by single facts (``whole``).
+
+    ``note`` adds facts an answer rests on without asking them one by
+    one — a declared expression's own account of what fixes its value
+    (``Expr.why``); ``changes`` is the memo's count of how often each
+    fact has changed, for that account to choose by."""
+
+    __slots__ = ("real", "reads", "nonempty", "whole", "changes")
+
+    def __init__(self, real: State, changes: Optional[dict] = None):
+        self.real = real
+        self.reads: dict = {}                 # fact -> was it there
+        self.nonempty: Optional[bool] = None  # bool(world), if asked
+        self.whole = False
+        self.changes = changes
+
+    def __contains__(self, fact) -> bool:
+        r = fact in self.real
+        self.reads[fact] = r
+        return r
+
+    def note(self, facts) -> None:
+        real, reads = self.real, self.reads
+        for fact in facts:
+            reads[fact] = fact in real
+
+    def __bool__(self) -> bool:
+        r = self.nonempty = bool(self.real)
+        return r
+
+    def _all(self) -> State:
+        self.whole = True
+        return self.real
+
+    def __iter__(self):
+        return iter(self._all())
+
+    def __len__(self) -> int:
+        return len(self._all())
+
+    def __hash__(self) -> int:
+        return hash(self._all())
+
+    def __repr__(self) -> str:
+        return f"Asked({self.real!r})"
+
+    def __getattr__(self, name):
+        # union(), issubset(), copy() … — the real state's, on the whole world
+        return getattr(self._all(), name)
+
+
+def _whole_op(name: str):
+    def op(self, other):
+        other = other._all() if isinstance(other, Asked) else other
+        return getattr(self._all(), name)(other)
+    op.__name__ = name
+    return op
+
+
+for _name in ("__eq__", "__ne__", "__le__", "__lt__", "__ge__", "__gt__",
+              "__or__", "__and__", "__sub__", "__xor__",
+              "__ror__", "__rand__", "__rsub__", "__rxor__"):
+    setattr(Asked, _name, _whole_op(_name))
+
+
+class FactMemo:
+    """Answers remembered by the facts they depended on.
+
+    A ``pre()`` is a function of the world, but it only ever ASKS about
+    a few facts. :meth:`get` runs it on a world that notes those
+    questions (:class:`Asked`) and keeps the answer with them: on any
+    later world where the same facts are there / not there as before,
+    it would ask the same questions, get the same answers and return
+    the same thing — so the kept answer is returned without running it.
+    Nothing about the project is assumed: declared expressions and
+    computed conditions are treated alike, by what they ask. One that
+    looked at the whole world (iterated it, took its length) is simply
+    run every time.
+
+    One planner call's lifetime: the functions must depend on nothing
+    else that changes meanwhile (the window's objects, the run's
+    parameters are fixed while a plan is made). ``keep`` answers per
+    key, most recently used first — one per distinct set of questions;
+    ``keep=0`` remembers nothing (every call runs the function on the
+    plain state — the reference the memo is checked against).
+
+    THE HEAD. A planner asks mostly about one world that moves a few
+    facts at a time (the plan so far). :meth:`move` names that world:
+    the memo sees which facts differ from the last one and drops, from
+    the answers standing for the head, only those that asked about one
+    of them. Every other answer stands for the new head with no check
+    at all — a step costs what it changed, not the size of the batch.
+    Questions about any other world are answered by comparing the facts.
+
+    DERIVED ANSWERS. :meth:`over` remembers, for the head, something
+    worked out from ``get`` answers alone ("this unit's next step": the
+    first step whose pre holds). It stands exactly while every answer
+    it used stands, and falls with the first of them.
+    """
+
+    _NONEMPTY = object()                    # the index entry for "is the world empty?"
+    _MISSING = object()
+
+    def __init__(self, keep: int = 8):
+        self._keep = keep
+        self._kept: dict = {}               # key -> [(reads, nonempty, value), ...] most recent first
+        self._head: Optional[State] = None  # the world the planner is at
+        self._stands: dict = {}             # key -> the answer that stands for the head
+        self._askers: dict = {}             # fact -> the keys whose standing answer asked about it
+        self._changes: dict = {}            # fact -> times it changed as the head moved
+        self._derived: dict = {}            # key -> a derived answer standing for the head
+        self._users: dict = {}              # get key -> the derived keys that used its answer
+        self._using: Optional[list] = None  # the get keys of the derived answer being worked out
+        self._sound = True                  # … and whether it may stand
+
+    def move(self, state: State) -> None:
+        """The planner's world is now ``state``."""
+        old = self._head
+        self._head = state
+        if old is None:
+            return
+        changed = list(old ^ state)
+        if bool(old) is not bool(state):
+            changed.append(self._NONEMPTY)
+        stands, askers, users, derived, changes = (
+            self._stands, self._askers, self._users, self._derived, self._changes)
+        for fact in changed:
+            changes[fact] = changes.get(fact, 0) + 1
+            for key in askers.pop(fact, ()):
+                if stands.pop(key, None) is not None:
+                    for d in users.pop(key, ()):
+                        derived.pop(d, None)
+
+    def _stand(self, key, answer) -> None:
+        self._stands[key] = answer
+        askers = self._askers
+        for fact, _ in answer[0]:
+            asked = askers.get(fact)
+            if asked is None:
+                askers[fact] = {key}
+            else:
+                asked.add(key)
+        if answer[1] is not None:
+            askers.setdefault(self._NONEMPTY, set()).add(key)
+
+    def get(self, key, state: State, fn, *args):
+        """``fn(world, *args)`` for ``state`` — remembered under ``key``."""
+        if not self._keep:
+            return fn(state, *args)
+        at_head = state is self._head
+        if self._using is not None:
+            self._using.append(key)
+            if not at_head:
+                self._sound = False
+        if at_head:
+            answer = self._stands.get(key)
+            if answer is not None:
+                return answer[2]
+        kept = self._kept.get(key)
+        if kept is not None:
+            for i, answer in enumerate(kept):
+                reads, nonempty, value = answer
+                for fact, was in reads:
+                    if (fact in state) is not was:
+                        break
+                else:
+                    if nonempty is None or bool(state) is nonempty:
+                        if i:
+                            kept.insert(0, kept.pop(i))
+                        if at_head:
+                            self._stand(key, answer)
+                        return value
+        world = Asked(state, self._changes)
+        value = fn(world, *args)
+        if world.whole:
+            self._sound = False             # nothing to stand on: a derived answer using it cannot stand either
+            return value
+        if kept is None:
+            kept = self._kept[key] = []
+        answer = (tuple(world.reads.items()), world.nonempty, value)
+        kept.insert(0, answer)
+        del kept[self._keep:]
+        if at_head:
+            self._stand(key, answer)
+        return value
+
+    def over(self, key, state: State, fn, *args):
+        """``fn(state, *args)``, which asks the world only through
+        :meth:`get` on that same ``state`` — remembered for the head."""
+        if not self._keep or state is not self._head:
+            return fn(state, *args)
+        value = self._derived.get(key, self._MISSING)
+        if value is not self._MISSING:
+            return value
+        self._using, self._sound = [], True
+        try:
+            value = fn(state, *args)
+            used, sound = self._using, self._sound
+        finally:
+            self._using = None
+        if sound:
+            self._derived[key] = value
+            users = self._users
+            for k in used:
+                u = users.get(k)
+                if u is None:
+                    users[k] = {key}
+                else:
+                    u.add(key)
+        return value
+
+
 def _bindings_for(t: Template, state: State, unit: Any) -> Iterable[Tuple[Any, ...]]:
     """The template's candidate bindings for one unit: ``()`` for the
     itemless unit (``None``), else every binding whose first parameter

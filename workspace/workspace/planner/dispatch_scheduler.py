@@ -91,7 +91,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from workspace.planner.plan_scheduler import ActionMeta, _resources
-from workspace.planner.route import RouteError, Step, Template
+from workspace.planner.route import FactMemo, RouteError, Step, Template
 
 TOOL_RESOURCE = "robot"
 
@@ -225,18 +225,44 @@ def dispatch(
             return [p for p in per.get(None, ()) if not p]
         return per.get(unit, ())
 
+    # Every pre() here is asked through the memo (route.FactMemo): an answer
+    # is kept with the facts it rests on and reused on any world where those
+    # are unchanged. One start changes a handful of facts, so nearly every
+    # question the next pass asks — each step's pre, each unit's next step —
+    # was already answered: the memo is told each time the projected world
+    # moves (memo.move) and re-asks only what that touched. Without it the
+    # scheduler evaluated every route step's pre for every unit at every
+    # event (1.1 M pre() calls for 700 steps: 97% of its time).
+    memo = FactMemo()
+    memo.move(proj)                        # the projected world is the one asked about most
+    by_name = {t.name: t for t in templates}
+    # A unit's next step rests on pre() answers alone when every template's
+    # bindings are fixed for this call; a state-dependent param_iter is asked
+    # afresh each time.
+    fixed_bindings = all(t.static_params for t in templates)
+
+    def pre_of(t, params, st_):
+        """``t.pre`` for ``params`` in the world ``st_``."""
+        try:
+            return memo.get((t.name, params), st_, t.pre, params)
+        except RouteError:
+            raise
+        except Exception as ex:
+            raise RouteError(f"{t.name}{params}: pre() raised {type(ex).__name__}: {ex}") from ex
+
+    def _scan(st_, unit):
+        for t in templates:
+            for params in bindings(t, st_, unit):
+                if pre_of(t, params, st_):
+                    return t.ground(params)
+        return None
+
     def next_step(st_, unit):
         """route._next_step: the first route step that applies to ``unit``
         in ``st_``."""
-        for t in templates:
-            for params in bindings(t, st_, unit):
-                try:
-                    ok = t.pre(st_, params)
-                except Exception as ex:
-                    raise RouteError(f"{t.name}{params}: pre() raised {type(ex).__name__}: {ex}") from ex
-                if ok:
-                    return t.ground(params)
-        return None
+        if fixed_bindings:
+            return memo.over(unit, st_, _scan, unit)
+        return _scan(st_, unit)
 
     def progress(st_, unit):
         """route._progress: the highest route index whose effects already
@@ -337,18 +363,27 @@ def dispatch(
     def _res_of(name):
         rs = [r for r in _rs(name) if r != tool_resource]
         return tuple(rs) if name in device_steps else (tool_resource,)
+    # … and, with them, each unit's next route step after a given one: the
+    # next template that binds to it (None at the end of its route).
     suffix: Dict[Any, List[Dict[str, float]]] = {}
+    after: Dict[Any, List[Optional[str]]] = {}
     for unit in units:
         acc: Dict[str, float] = {}
         rows: List[Dict[str, float]] = [dict()] * (len(templates) + 1)
+        nxt_name: Optional[str] = None
+        nxts: List[Optional[str]] = [None] * len(templates)
         for j in range(len(templates) - 1, -1, -1):
             t = templates[j]
-            if meta.get(t.name) and bindings(t, settled, unit):
-                acc = dict(acc)
-                for r in _res_of(t.name):
-                    acc[r] = acc.get(r, 0.0) + float(meta[t.name].duration)
+            nxts[j] = nxt_name
+            if bindings(t, settled, unit):
+                nxt_name = t.name
+                if meta.get(t.name):
+                    acc = dict(acc)
+                    for r in _res_of(t.name):
+                        acc[r] = acc.get(r, 0.0) + float(meta[t.name].duration)
             rows[j] = acc
         suffix[unit] = rows
+        after[unit] = nxts
 
     def work_left():
         tot: Dict[str, float] = {}
@@ -387,11 +422,8 @@ def dispatch(
             return None
         if (step.name, step.params) in running:
             return None
-        try:
-            if not step.pre(settled):          # its enabling step hasn't finished yet
-                return None
-        except Exception as ex:
-            raise RouteError(f"{step!r}: pre() raised {type(ex).__name__}: {ex}") from ex
+        if not pre_of(by_name[step.name], step.params, settled):   # its enabling step hasn't finished yet
+            return None
         if step.name not in meta:
             return None
         if any(res_free.get(r, 0.0) > now + 1e-9 for r in _rs(step.name)):
@@ -428,6 +460,7 @@ def dispatch(
         if nxt == proj:
             raise _no_change(step, unit)
         proj = nxt
+        memo.move(proj)
         running.add((step.name, step.params))
         try:
             raw = step.params[m.item_arg_index]
@@ -442,8 +475,7 @@ def dispatch(
     def candidate(item_pos, unit, step, left):
         i = index.get(step.name, 0)
         m = meta[step.name]
-        after_step = next_step(_fs(step.eff(proj)), unit)     # the item's actual next step
-        nxt = after_step.name if after_step is not None else None
+        nxt = after[unit][i]                   # the unit's next route step
         feeds = nxt in device_steps
         robot_left = left.get(tool_resource, 0.0)
         swap_s = float(m.tool_swap_duration) if (m.tool_required and m.tool != tool) else 0.0
@@ -460,7 +492,8 @@ def dispatch(
         world or taken a station), undoes nothing running, and no hold-and-wait."""
         if unit_free.get(unit, 0.0) > now + 1e-9:
             return False
-        if not (step.pre(proj) and step.pre(settled)):
+        t = by_name[step.name]
+        if not (pre_of(t, step.params, proj) and pre_of(t, step.params, settled)):
             return False
         if any(res_free.get(r, 0.0) > now + 1e-9 for r in _rs(step.name)):
             return False

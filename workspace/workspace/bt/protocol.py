@@ -51,7 +51,7 @@ from workspace.bt.dsl import (
 )
 from workspace.bt.phase import CycleStep, Phase
 from workspace.planner.plan_scheduler import ActionMeta
-from workspace.planner.route import State, Template
+from workspace.planner.route import Asked, State, Template
 
 
 log = logging.getLogger(__name__)
@@ -355,6 +355,12 @@ def _make_template(name: str, instance: Action) -> Template:
         if isinstance(expr, Fact):
             return expr.as_tuple() in state
         if isinstance(expr, Expr):
+            if type(state) is Asked:
+                # Asked by a memo (route.FactMemo): the facts that alone fix
+                # the value, not every fact the evaluation happened to pass.
+                value, facts = expr.why(state.real, state.changes)
+                state.note(facts)
+                return value
             return expr.evaluate(state)
         raise TypeError(
             f"{instance.__class__.__name__}.pre() must return Fact, Expr, or bool "

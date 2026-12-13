@@ -312,6 +312,46 @@ class Expr:
         # "fact" — handled by _FactExpr subclass.
         raise AssertionError(f"unknown expr op: {self.op!r}")
 
+    def why(self, state: FrozenSet[Tuple[Any, ...]],
+            changes: Optional[Dict[Tuple[Any, ...], int]] = None) -> Tuple[bool, Tuple[Tuple[Any, ...], ...]]:
+        """The value, and facts that alone fix it: while each of them is
+        there / not there as now, the expression has this value whatever
+        else changes. What a memo keeps an answer by (planner/route.py
+        ``FactMemo``).
+
+        An ``and`` that is false needs ONE false term for that, an ``or``
+        that is true one true term — any of them will do, and the choice
+        only decides how long the answer lasts: the term whose facts have
+        changed least so far (``changes``: fact -> times it changed), the
+        later term on a tie. So "every item is through" stays answered by
+        an item still far from it, not by the next one to arrive, and a
+        step waiting on its own item's fact is not re-asked each time the
+        hand changes."""
+        op = self.op
+        if op == "and" or op == "or":
+            forcing = (op == "or")          # the value one term alone can force
+            best = None
+            every: List[Tuple[Any, ...]] = []
+            for a in self.args:
+                v, facts = a.why(state, changes)
+                if v is forcing:
+                    rank = max((changes.get(f, 0) for f in facts), default=0) if changes else 0
+                    if best is None or rank <= best[0]:
+                        best = (rank, facts)
+                elif best is None:
+                    every.extend(facts)
+            if best is not None:
+                return forcing, best[1]
+            return (not forcing), tuple(every)
+        if op == "not":
+            v, facts = self.args[0].why(state, changes)
+            return (not v), facts
+        if op == "true":
+            return True, ()
+        if op == "false":
+            return False, ()
+        raise AssertionError(f"unknown expr op: {self.op!r}")
+
 
 class _FactExpr(Expr):
     """Expr wrapping a single Fact — evaluates to fact-in-state."""
@@ -324,6 +364,10 @@ class _FactExpr(Expr):
 
     def evaluate(self, state: FrozenSet[Tuple[Any, ...]]) -> bool:
         return self.fact.as_tuple() in state
+
+    def why(self, state, changes=None):
+        fact = self.fact.as_tuple()
+        return (fact in state), (fact,)
 
 
 def _ensure_expr(x: Any) -> Expr:
