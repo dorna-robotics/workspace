@@ -191,16 +191,15 @@ html.nav-expanded .app-nav ~ .launch-card {
 }
 .burger-btn:hover { background: var(--surface2); color: var(--text); }
 
-/* ── Mobile / Touch ────────────────────────────────────────────────────── */
-@media (max-width: 1024px) and (hover: none), (max-width: 768px) {
-  .app-nav { width: 0 !important; border-right: none; }
-  .app-nav.mobile-open { width: 220px !important; border-right: 1px solid var(--border2); }
-  .app-nav.mobile-open .app-nav-link span { opacity: 1 !important; width: auto !important; }
-  .app-nav.mobile-open .app-nav-collapse { opacity: 1; width: 28px; pointer-events: auto; }
-  .app-nav ~ * { margin-left: 0 !important; }
-  .burger-btn { display: flex !important; }
-  .app-nav-collapse { display: none; }
-}
+/* ── The menu: a burger on every page, at every width ─────────────────────
+   The sidebar is a drawer the burger opens (and the overlay, Escape or a
+   link closes), so every page's top bar and left edge are the same. */
+.app-nav { width: 0 !important; border-right: none; }
+.app-nav.mobile-open { width: 220px !important; border-right: 1px solid var(--border2); }
+.app-nav.mobile-open .app-nav-link span { opacity: 1 !important; width: auto !important; }
+.app-nav ~ * { margin-left: 0 !important; }
+.burger-btn { display: flex !important; }
+.app-nav-collapse { display: none !important; }
 
 /* A page shown inside Developer mode (the scene builder's ?devmode=1, the
    project page's ?embed=1 / ?hosted=1): the host page has the sidebar. */
