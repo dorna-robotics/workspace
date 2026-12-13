@@ -713,16 +713,18 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   font: inherit; font-size: var(--text-lg); font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--surface2);            /* the .btn's fill: Pause and Replan look as they do everywhere */
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: background var(--motion-fast) var(--ease),
               box-shadow var(--motion-fast) var(--ease),
               opacity var(--motion-fast) var(--ease);
 }
-.pendant-btn:disabled { cursor: default; opacity: 0.45; }
-.pendant-btn:hover:not(:disabled) { background: var(--surface2); }
+.pendant-btn:disabled { cursor: not-allowed; opacity: 0.3; }   /* as a disabled .btn */
+.pendant-btn:hover:not(:disabled) { background: var(--surface3); }
+[data-theme="light"] .pendant-btn { background: rgba(0,0,0,0.07); }
+[data-theme="light"] .pendant-btn:hover:not(:disabled) { background: rgba(0,0,0,0.11); }
 /* The run controls wear the SAME colours on every surface — the
    project card, the workspace sidebar (.btn variants) and these
    pendant tiles: Start/Resume = accent (.btn-primary), Pause and
@@ -731,6 +733,8 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
    .pendant-btn:disabled — as a disabled .btn does (design-system §3.3). */
 .pendant-start { background: var(--accent); border-color: transparent; color: #fff; }
 .pendant-start:hover:not(:disabled) { background: var(--accent-h); }
+[data-theme="light"] .pendant-start { background: var(--accent); }
+[data-theme="light"] .pendant-start:hover:not(:disabled) { background: var(--accent-h); }
 .pendant-park { background: #ff7a3f; border-color: transparent; color: #fff; }
 .pendant-park:hover:not(:disabled) { background: #ff6a2a; }
 [data-theme="light"] .pendant-park { background: #d8651e; }
