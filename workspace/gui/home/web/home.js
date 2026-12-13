@@ -9,6 +9,7 @@
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isWaiting, fmtUptime, esc,
          connectStatusWS, getToken } from "/orchestrator/api.js";
 import { toast } from "/vendor/messages.js";
+import { versionHistory } from "/orchestrator/versions.js";
 
 const $ = (id) => document.getElementById(id);
 const grid = $("grid");
@@ -303,6 +304,7 @@ function startRename(el) {
         el.dataset.name = r.name;
         cardHtml.delete(p.name);
         if (r.folder_kept_why) toast(`Renamed — the folder keeps its name: ${r.folder_kept_why}.`, "info");
+        if (r.github_kept_why) toast(`Renamed here. GitHub keeps the old name: ${r.github_kept_why}.`, "warn");
         editing = null;
         await loadProjects();
         await refreshStatuses();
@@ -508,38 +510,51 @@ function ghButton(p) {
 }
 setInterval(loadGhSummary, 30000);
 
+// a repository as a link: owner/name and the open-outside icon (git@ and .git forms too)
+function extLink(u) {
+  if (!u) return "—";
+  const m = String(u).match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/);
+  const href = m ? `https://github.com/${m[1]}` : u, text = m ? m[1] : u;
+  return `<a href="${esc(href)}" target="_blank" rel="noopener" class="ext-link"><span>${esc(text)}</span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>`;
+}
 function ghRender() {
   const g = gh, n = (g.changes || []).length;
   $("verTitle").textContent = `${verName} on GitHub`;
-  const link = g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.url.replace("https://github.com/", ""))} ↗</a>` : "—";
+  const link = extLink(g.url);
   let line, btn = "";
   if (g.github_error) line = `GitHub can't be reached: ${g.github_error}`;
   else if (!g.git) line = "Not on GitHub yet — its first version goes there by itself in a minute or so.";
   else if (g.behind) {
     line = `GitHub has ${plural(g.behind, "newer change")}, made outside this system.`;
-    btn = `<button class="btn btn-primary" data-gh="pull">${ghBusy === "pull" ? "Pulling…" : "Pull"}</button>`;
+    btn = `<button class="btn" data-gh="pull">${ghBusy === "pull" ? "Pulling…" : "Pull"}</button>`;
   } else if (g.ahead || (!g.on_github && g.head)) {
     line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
-    btn = `<button class="btn btn-primary" data-gh="push">${ghBusy === "push" ? "Pushing…" : "Push"}</button>`;
+    btn = `<button class="btn" data-gh="push">${ghBusy === "push" ? "Pushing…" : "Push"}</button>`;
   } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
+  // every row: what, where it stands, its one button (the same plain button; disabled
+  // when there's nothing to do) — no row looks more important than the others
+  if (!btn) btn = `<button class="btn" data-gh="pull" disabled>Pull</button>`;
   // the same rows as Settings (account.css): a title, a line, its one button
   const row = (t, d, b = "") => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div><div class="set-row-d">${d}</div></div>${b}</div>`;
-  const shown = (t) => t === "This robot's copy" ? "This system's copy" : t;   // an old automatic title, as it reads now
-  const vers = (g.versions || []).map((v) => row(esc(shown(v.title)), `${esc(v.author)} · ${ago(v.at)} · <span class="ver-hash">${esc(v.short)}</span>`)).join("");
   const saved = n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet.";
   $("verBody").innerHTML = `
     <div class="set-group">
       ${row("Repository", link, `<button class="btn" data-gh="check" title="Look on GitHub for changes made outside this system">${ghBusy === "check" ? "Checking…" : "Check"}</button>`)}
-      ${row("On this system", saved, `<button class="btn${btn ? "" : " btn-primary"}" data-gh="save"${n || !g.git ? "" : " disabled"}>Save to GitHub</button>`)}
+      ${row("Saved on this system", saved, `<button class="btn" data-gh="save"${n || !g.git ? "" : " disabled"}>Save to GitHub</button>`)}
       ${row("On GitHub", esc(line), btn)}
-      ${g.origin ? row("Imported from", esc(g.origin), `<button class="btn" data-gh="latest">Get latest…</button>`) : ""}
+      ${g.origin ? row("Imported from", `${extLink(g.origin)}`, `<button class="btn" data-gh="latest">Get latest</button>`) : ""}
     </div>
     ${g.behind && g.ahead ? `<div class="ver-sub">Pull merges them with this project's own versions; then push the result.</div>` : ""}
     ${g.behind && g.launched ? vWarn("The project is launched. After a pull it keeps the old files until you relaunch it.") : ""}
     ${ghConflicts ? vWarn(ghConflicts.unsaved
       ? `GitHub changed ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")}, which also ${ghConflicts.files.length === 1 ? "has" : "have"} unsaved changes here. Nothing was changed. Save to GitHub, then pull again.`
       : `GitHub and this project changed the same lines in ${ghConflicts.files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ")}. Nothing was changed. Edit one side so they agree, then pull again.`, true) : ""}
-    ${vers ? `<div class="set-sec"><div class="set-sec-l">Saved versions</div><div class="set-group">${vers}</div></div>` : ""}`;
+    <div class="vh-hist" id="ghHist"></div>`;
+  // the operator screen's own version history (orchestrator versions.js): pick one, Restore
+  versionHistory($("ghHist"), g.versions || [], { url: g.url,
+    busy: ghBusy.startsWith("restore:") ? ghBusy.slice(8) : ghBusy,
+    blocked: g.run_active ? "A run is in progress. Restore after it finishes." : "",
+    changes: n, onRestore: (v) => ghAct("restore:" + v.rev, () => ghRestore(v)) });
   const acts = { check: () => ghAct("check", () => ghLoad(true)), save: ghSave, push: () => ghAct("push", ghPush), pull: () => ghAct("pull", ghPull), latest: originLatest };
   $("verBody").querySelectorAll("[data-gh]").forEach((b) => b.addEventListener("click", acts[b.dataset.gh]));
   vFoot([]);
@@ -548,6 +563,12 @@ async function ghAct(what, fn) {
   if (ghBusy) return;
   ghBusy = what; ghRender();
   try { await fn(); } catch (e) { toast(String(e.message || e), "bad"); } finally { ghBusy = ""; await ghLoad(false); }
+}
+async function ghRestore(v) {
+  const r = await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "restore", rev: v.rev }) });
+  ghConflicts = null;
+  toast(r.push_error ? `Restored here as ${r.short}, but not on GitHub yet: ${r.push_error}`
+    : `Restored ${r.restored}${r.launched ? ". Relaunch the project to use it" : ""}`, r.push_error ? "bad" : "ok");
 }
 async function ghPush() {
   await home(ghApi(), { method: "POST", body: JSON.stringify({ cmd: "push" }) });
@@ -596,7 +617,7 @@ function ghLoggedOut() {
 const verApi = () => `/workspace/${enc(verName)}/version`;
 const vCommit = (c) => c ? `<span class="ver-hash">${esc(c.hash)}</span> ${esc(c.subject)}` : "?";
 async function originLatest() {
-  vBusy(`Checking ${gh.origin}…`);
+  vBusy("Checking the repository it was imported from…");
   try {
     const v = await apiFetch(`${verApi()}?fetch=1`);
     if (v.reachable === false) {

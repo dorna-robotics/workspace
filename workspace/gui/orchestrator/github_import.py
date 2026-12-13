@@ -54,6 +54,16 @@ _LINK = re.compile(r"^(?:https?://(?:www\.)?github\.com/|git@github\.com:|ssh://
                    r"([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?(?:[#?].*)?$")
 
 
+
+# The account's code in its repositories' names — the twin of the account server's
+# builder/github_sync.py account_code (same salt, same answer; never change either).
+_CODE_SALT = b"dorna-builder/repository-code/v1:"
+
+
+def account_code(account: str) -> str:
+    import base64, hashlib
+    return base64.b32encode(hashlib.sha256(_CODE_SALT + str(account).encode()).digest()).decode().lower()[:8]
+
 def parse(link: str) -> Tuple[str, str]:
     m = _LINK.match((link or "").strip())
     if not m or m.group(2) in (".", ".."):
@@ -170,8 +180,11 @@ def import_project(orch, link: str, name: str = "", label: str = "") -> Dict:
     from gui.orchestrator import projects as P
     owner, repo = parse(link)
     acct = (account.status() or {}).get("account") or ""
-    prefix = re.sub(r"[^A-Za-z0-9._-]", "-", f"{acct}_") if acct else ""
-    dorna = owner.lower() == DORNA_ORG and prefix and repo.startswith(prefix)
+    # Dorna's repositories are <code>_<project> (older ones <account>_<project>)
+    prefixes = [p for p in ((account_code(acct) + "_") if acct else "",
+                            re.sub(r"[^A-Za-z0-9._-]", "-", f"{acct}_") if acct else "") if p]
+    prefix = next((p for p in prefixes if repo.startswith(p)), "")
+    dorna = owner.lower() == DORNA_ORG and bool(prefix)
     if owner.lower() == DORNA_ORG and not dorna:
         raise ValueError("That repository is in Dorna's organization but not this system's account — "
                          "log in to the account it belongs to.")

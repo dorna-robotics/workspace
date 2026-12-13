@@ -637,6 +637,13 @@ def rename_project(orch, name: str, new: str) -> Dict:
     if new in orch.workspaces:
         raise ProjectError(f"A project named {new} already exists.")
     ws = orch.workspaces[name]
+    # GitHub first: a name GitHub already has stops the rename before anything moves.
+    # Any other GitHub trouble only means GitHub keeps the old name (said in the answer).
+    from . import github as G
+    try:
+        gh_kept = G.rename_repo(name, new)
+    except G.GitError as ex:
+        raise ProjectError(str(ex))
     why = folder_owned(orch, name)
     moved_from = moved_to = None
     main_py = ws.path_to_file
@@ -658,7 +665,8 @@ def rename_project(orch, name: str, new: str) -> Dict:
             os.rename(moved_to, moved_from)
         raise
     return {"status": "ok", "name": new, "folder_renamed": bool(moved_to),
-            "path_to_file": main_py, "folder_kept_why": "" if moved_to else (why or "")}
+            "path_to_file": main_py, "folder_kept_why": "" if moved_to else (why or ""),
+            "github_kept_why": gh_kept}
 
 
 @locked

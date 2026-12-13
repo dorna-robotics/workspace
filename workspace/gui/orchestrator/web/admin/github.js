@@ -85,25 +85,25 @@ function failed(e, retry) {
 function render() {
   const g = gh, n = (g.changes || []).length;
   titleEl.textContent = `GitHub — ${name}`;
-  const link = g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.url.replace("https://github.com/", ""))} ↗</a>` : "—";
+  const link = g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener" class="ext-link"><span>${esc(g.url.replace("https://github.com/", ""))}</span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>` : "—";
   let line, act = "";
   if (g.github_error) line = `GitHub can't be reached: ${g.github_error}`;
   else if (!g.git) line = "Not on GitHub yet — its first version goes there by itself in a minute or so.";
   else if (g.behind) {
     line = `GitHub has ${plural(g.behind, "newer change")}, made outside this system. Nothing changes here until you pull.`;
     act = g.run_active
-      ? `<button class="btn btn-primary" disabled title="A run is in progress — pull after it finishes">Pull</button>`
-      : `<button class="btn btn-primary" data-gh="pull">${busy === "pull" ? "Pulling…" : "Pull"}</button>`;
+      ? `<button class="btn" disabled title="A run is in progress — pull after it finishes">Pull</button>`
+      : `<button class="btn" data-gh="pull">${busy === "pull" ? "Pulling…" : "Pull"}</button>`;
     if (g.ahead || n) line += " This system has changes too — Dorna AI can combine both and push.";
   } else if (g.ahead || (!g.on_github && g.head)) {
     line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
-    act = `<button class="btn btn-primary" data-gh="push">${busy === "push" ? "Pushing…" : "Push"}</button>`;
+    act = `<button class="btn" data-gh="push">${busy === "push" ? "Pushing…" : "Push"}</button>`;
   } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
   const files = (fs) => fs.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
   body.innerHTML = `
     <div class="gh-row"><span>${link}</span><button class="btn btn-ghost" data-gh="check" title="Look on GitHub for changes made outside this system">${busy === "check" ? "Checking…" : "Check"}</button></div>
     <div class="gh-row"><span>${n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet."}</span>
-      <button class="btn${act ? "" : " btn-primary"}" data-gh="save"${n || !g.git ? "" : " disabled"}>Save to GitHub</button></div>
+      <button class="btn" data-gh="save"${n || !g.git ? "" : " disabled"}>Save to GitHub</button></div>
     <div class="gh-row"><span>${esc(line)}</span>${act}</div>
     ${(g.behind && (g.ahead || n)) || conflicts ? `<div class="gh-row gh-ask"><span>Changes made on different systems? Dorna AI brings GitHub's in, combines any edits that overlap (asking you where they truly disagree) and pushes — after you approve.</span><button class="btn" data-gh="ask">Ask Dorna AI</button></div>` : ""}
     ${g.behind && g.launched ? warn("The project is launched — after a pull it keeps the old files until you relaunch it.") : ""}

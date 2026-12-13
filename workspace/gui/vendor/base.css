@@ -877,3 +877,7 @@ html.theme-switching *::after {
 .msg-ask-ai::before { content: "✦"; margin-right: var(--space-2); }
 html:not(.ai-ready) .msg-ask-ai { display: none; }
 html:not(.ai-ready) .msg-acts:not(:has(.btn:not(.msg-ask-ai))) { display: none; }
+
+/* a link that opens another site: its words, then the open-outside icon, apart */
+.ext-link { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ext-link .ext-ic { flex: none; opacity: .8; }

@@ -35,7 +35,7 @@ export function versionHistory(el, versions, opts = {}) {
       <span class="vh-txt"><span class="vh-t">${esc(verText(v).title)}</span><span class="vh-m">${meta(v)}</span></span>
       ${i === 0 ? `<span class="pill">Latest</span>` : ""}</li>`;
   const link = opts.url && /^https:\/\/github\.com\//.test(opts.url)
-    ? `<a class="vh-gh" href="${esc(opts.url)}/commit/${esc(pick.rev)}" target="_blank" rel="noopener">View on GitHub ↗</a>` : "";
+    ? `<a class="vh-gh ext-link" href="${esc(opts.url)}/commit/${esc(pick.rev)}" target="_blank" rel="noopener"><span>View on GitHub</span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>` : "";
   const act = latest ? `<span class="pill">Latest</span>`
     : `<button type="button" class="btn${opts.blocked ? "" : " btn-primary"} vh-restore"${opts.busy || opts.blocked ? " disabled" : ""}${opts.blocked ? ` title="${esc(opts.blocked)}"` : ""}>${opts.busy === pick.rev ? "Restoring…" : "Restore"}</button>`;
   el.innerHTML = `<div class="vh-head"><span class="ver-label">Version history</span><span class="vh-count">${versions.length} version${versions.length === 1 ? "" : "s"}</span>${link}</div>

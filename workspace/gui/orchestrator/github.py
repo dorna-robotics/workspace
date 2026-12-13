@@ -116,6 +116,32 @@ def _repo(name: str) -> dict:
     return j
 
 
+def rename_repo(old: str, new: str) -> str:
+    """The project's GitHub repository follows its rename. Returns "" when done (or there's
+    nothing on GitHub to rename), else why GitHub keeps the old name — the rename itself
+    still goes ahead. Raises GitError only when GitHub already has a project called `new`."""
+    from gui.account import account
+    from gui.account.client import _http
+    tok = account.token()
+    if not tok:
+        return ""
+    try:
+        code, j = _http("POST", "/s/device/api/github/rename", {"from": old, "to": new}, token=tok,
+                        timeout=TOKEN_TIMEOUT_S)
+    except OSError:
+        return "the Dorna account server can't be reached"
+    except Exception as ex:                 # noqa: BLE001 — never in the way of the rename
+        return str(ex)[:200] or "GitHub didn't answer"
+    if code == 409:
+        raise GitError((j or {}).get("error") or f"GitHub already has a project named {new}.")
+    if code == 200:
+        _URLS.pop(old, None)
+        return ""
+    if code == 404:                         # an older account server: no rename there
+        return "the account server can't rename GitHub projects yet"
+    return ((j or {}).get("error") if isinstance(j, dict) else "") or f"the account server answered {code}"
+
+
 class _Auth:
     """The token as git's extra header, and the scrubber for what git says."""
 
