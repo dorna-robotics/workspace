@@ -53,12 +53,12 @@ up), asks the ROUTE what each item may do next and picks one:
                       its devices run while the robot does the rest
                    6. soonest device run — the least robot work left before
                       the device run ahead of the item can start, its whole
-                      bank's (a bank of one runs before a bank of four)
+                      group's (a group of one runs before a group of four)
                    7. furthest along the route
                    8. item order, then route order (deterministic)
                  "Work left" on a resource is the summed durations of the
                  route steps every unit still has ahead on it; a device run
-                 that serves several items (a shake runs its whole bank) is
+                 that serves several items (a shake runs its whole group) is
                  one run, counted once — the route says which items share
                  it: after the step for one, its effects already hold for
                  the others. Feeding any device ahead of a tool swap (the
@@ -85,7 +85,7 @@ per route:
                  hand, a seat) — robot or device — walks its item forward
                  alone on the projected world; stuck before it gives the
                  capacity back, and a capacity is all it is missing, it
-                 waits. Stuck on anything else (a bank still filling) is
+                 waits. Stuck on anything else (a group still filling) is
                  fine. "All it is missing" is asked, not remembered: the
                  item's steps say which facts they looked for and did not
                  find, the capacity facts among them are put in the world,
@@ -95,15 +95,15 @@ per route:
                  already taken when planning starts. The walk is the item's
                  route at most; a pre()/eff() that raises is the route's
                  error.
-                 A bank is one waiting party. An item that sits on a seat
-                 waiting for a run it shares (its bank still filling) has
+                 A group is one waiting party. An item that sits on a seat
+                 waiting for a run it shares (its group still filling) has
                  the items sharing that run walk forward too. If one of
                  them is missing only a capacity, every unit walks (the
                  route's own order): the holder may be about to give it
-                 back — a seat beside a bank that is running is loaded
+                 back — a seat beside a group that is running is loaded
                  ahead — or it is waiting, in its turn, on this item. Then
-                 the bank cannot get on: the same hold-and-wait, one item
-                 removed, and the step waits. So two half-loaded banks on
+                 the group cannot get on: the same hold-and-wait, one item
+                 removed, and the step waits. So two half-loaded groups on
                  one device, each holding the seats the other needs, never
                  happen.
     stuck        if nothing can start and nothing runs, the route's own
@@ -450,17 +450,17 @@ def dispatch(
         except Exception as ex:
             raise RouteError(f"{step!r}: eff() raised {type(ex).__name__}: {ex}") from ex
 
-    def bank(sim, unit, i):
+    def group_walk(sim, unit, i):
         """``unit`` (last step: route index ``i``) can do nothing in ``sim``
         and holds a capacity. If it waits for a device run it shares, the
         units sharing that run walk forward (the route's order, the run's
         itemless steps with them) until it can move or none of them can.
         If one of them is then missing only a capacity, every unit walks:
-        whoever holds that capacity may be about to give it back (a bank
+        whoever holds that capacity may be about to give it back (a group
         being unloaded) — or is waiting, in its turn, on this one.
         Returns ``(world, what)``: "moves" — it can, in ``world``; "held up"
         — it cannot even when every unit has done all it can; "waits" — its
-        bank is stuck on something that is not a capacity."""
+        group is stuck on something that is not a capacity."""
         d = run_ahead[unit][i + 1]
         mates = [u for u in sharers[(templates[d].name, unit)] if u != unit] if d is not None else []
         if not mates:
@@ -492,14 +492,14 @@ def dispatch(
         forward alone from the world it leaves, at most its route's length,
         until the capacity is back. Where it can do nothing:
           - only a capacity is missing: a hold-and-wait — no
-          - it waits for a run it shares (a bank still filling): the items
-            sharing the run walk too (``bank``). One of them missing a
+          - it waits for a run it shares (a group still filling): the items
+            sharing the run walk too (``group_walk``). One of them missing a
             capacity that nobody is about to give back is the same
             hold-and-wait, one item removed — no
           - anything else is fine.
         The capacity back is not the end of it when the item took another on
         the way and sits on it (picked: the hand is back once it is on the
-        seat): the bank is asked there too."""
+        seat): the group is asked there too."""
         if unit is None or not caps:
             return True
         sim = effect(step, proj)
@@ -516,7 +516,7 @@ def dispatch(
             if nxt is None:
                 if not back and held_up(sim, unit):
                     return False
-                world, what = bank(sim, unit, index[last.name])
+                world, what = group_walk(sim, unit, index[last.name])
                 if back or what != "moves":
                     return what != "held up"
                 sim = world
@@ -547,7 +547,7 @@ def dispatch(
         return tuple(rs) if name in device_steps else (tool_resource,)
     #
     # One run of a device step can serve several items (a shake runs its
-    # whole bank, whichever item it is started for). The route says which:
+    # whole group, whichever item it is started for). The route says which:
     # after the step for one unit its effects already hold for the others —
     # the test ``progress`` reads a unit's position by. ``sharers`` gives the
     # units of a (step, unit)'s run; its seconds are work left once, under
