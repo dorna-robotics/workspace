@@ -1,4 +1,4 @@
-"""Dispatch rules — hold, running, tool, again, stuck — on toy routes.
+"""Dispatch rules — hold, running, tool, again, stuck, look ahead, shared runs — on toy routes.
 
     cd ~/Downloads/workspace/workspace && sudo python3 -m workspace.tests.dispatch_rules
 
@@ -12,6 +12,11 @@ that only one rule keeps right:
   - tool: a station step that declares a tool keeps the robot for the swap
   - again: a step that changes nothing while its pre() holds is named
   - stuck: a route that cannot reach the goal is named, not looped on
+  - look ahead: the tool swap for a step that waits on a running device ends
+    as the step can start; the robot waits for a step that sets a device
+    running only when no whole step fits in the wait
+  - shared runs: a device run that serves a whole bank is one run of work,
+    not one per item
 """
 import sys
 from workspace.planner.dispatch_scheduler import dispatch, DispatchStall
@@ -25,9 +30,9 @@ def ok(l, c, x=""):
 
 ITEMS = [0, 1]
 FACTS = {}          # step name -> params -> (needs, needs absent, adds, removes)
-def T(name, pre, add=lambda p: (), rem=lambda p: (), reads=lambda p: ((), ())):
+def T(name, pre, add=lambda p: (), rem=lambda p: (), reads=lambda p: ((), ()), only=None):
     FACTS[name] = lambda p: (set(reads(p)[0]), set(reads(p)[1]), set(add(p)), set(rem(p)))
-    return Template(name=name, param_iter=lambda s: [(i,) for i in ITEMS], pre=pre,
+    return Template(name=name, param_iter=lambda s: [(i,) for i in ITEMS if only is None or i in only], pre=pre,
                     eff=lambda s, p: (frozenset(s) - set(rem(p))) | set(add(p)), static_params=True)
 def step_facts(step, state):
     pp, pn, a, r = FACTS[step.name](step.params)
@@ -121,6 +126,59 @@ try:
 except DispatchStall as ex:
     named = str(ex)
 ok("stuck: a route that cannot reach the goal is named", "cannot reach the goal" in named, named[:80])
+
+# look ahead, the tool swap: prime runs on the pump for 20 s; dose needs it done
+# and the tip in the hand (a 10 s swap). The swap is made during the prime.
+ITEMS = [0]
+meta = {"prime": ActionMeta(duration=20, resource="pump"),
+        "dose": ActionMeta(duration=5, resource="robot", tool="tip", tool_required=True, tool_swap_duration=10)}
+templates = [
+    T("prime", lambda s, p: ("primed", p[0]) not in s, add=lambda p: [("primed", p[0])]),
+    T("dose", lambda s, p: ("primed", p[0]) in s and ("dosed", p[0]) not in s, add=lambda p: [("dosed", p[0])]),
+]
+res = dispatch(templates, frozenset(), lambda s: ("dosed", 0) in s, ITEMS, meta, step_facts=step_facts,
+               initial_tool="gripper")
+ok("look ahead: the tool swap ends as the step it is for can start",
+   [(a, b, c) for a, b, c, d in res[2]] == [(10, "gripper", "tip")] and starts(res)["dose(0)"] == 20,
+   f"{res[2]} {starts(res)}")
+
+# look ahead, the wait: item 0 soaks 12 s, then move(0) puts it on the spinner
+# (12 s). Items 1 and 2 have a sort of 8 s each. At 0 a whole sort fits before
+# the soak ends: it goes. At 8 the next sort would end at 16, after move(0)
+# could have started (12): the robot waits 4 s and the spinner starts at 17,
+# not 21.
+ITEMS = [0, 1, 2]
+meta = {"soak": ActionMeta(duration=12, resource="bath"), "move": ActionMeta(duration=5, resource="robot"),
+        "spin": ActionMeta(duration=12, resource="spinner"), "sort": ActionMeta(duration=8, resource="robot")}
+templates = [
+    T("soak", lambda s, p: ("soaked", p[0]) not in s, add=lambda p: [("soaked", p[0])], only=[0]),
+    T("move", lambda s, p: ("soaked", p[0]) in s and ("moved", p[0]) not in s, add=lambda p: [("moved", p[0])], only=[0]),
+    T("spin", lambda s, p: ("moved", p[0]) in s and ("spun", p[0]) not in s, add=lambda p: [("spun", p[0])], only=[0]),
+    T("sort", lambda s, p: ("sorted", p[0]) not in s, add=lambda p: [("sorted", p[0])], only=[1, 2]),
+]
+t = starts(dispatch(templates, frozenset(), lambda s: ("spun", 0) in s and ("sorted", 1) in s and ("sorted", 2) in s,
+                    ITEMS, meta, step_facts=step_facts))
+ok("look ahead: a whole step that fits in the wait goes first; a short wait sets the device running",
+   (t["sort(1)"], t["move(0)"], t["spin(0)"], t["sort(2)"]) == (0, 12, 17, 17), str(t))
+
+# shared runs, counted once: prep (tool A) -> load (tool B) -> one shake for
+# the bank of three. The shake is 40 s of device work, not 120: the robot has
+# more left than the shaker, so it finishes the preps before changing tool —
+# two swaps, not six.
+bank = lambda i: [0, 1, 2]
+meta = {"prep": ActionMeta(duration=5, resource="robot", tool="A", tool_required=True, tool_swap_duration=10),
+        "load": ActionMeta(duration=15, resource="robot", tool="B", tool_required=True, tool_swap_duration=10),
+        "shake": ActionMeta(duration=40, resource="shaker")}
+templates = [
+    T("prep", lambda s, p: ("prepped", p[0]) not in s, add=lambda p: [("prepped", p[0])]),
+    T("load", lambda s, p: ("prepped", p[0]) in s and ("loaded", p[0]) not in s, add=lambda p: [("loaded", p[0])]),
+    T("shake", lambda s, p: all(("loaded", j) in s for j in bank(p[0])) and ("shaken", p[0]) not in s,
+      add=lambda p: [("shaken", j) for j in bank(p[0])]),
+]
+shaken = lambda s: all(("shaken", i) in s for i in ITEMS)
+res = dispatch(templates, frozenset(), shaken, ITEMS, meta, step_facts=step_facts)
+ok("shared runs: a run for a whole bank is one run of work left (the preps are not cut by tool swaps)",
+   len(res[2]) == 2 and len(res[0]) == 7, f"{res[2]} {starts(res)}")
 
 print(f"\n{'ALL PASS' if not FAILS else str(len(FAILS)) + ' FAILED'}")
 sys.exit(1 if FAILS else 0)

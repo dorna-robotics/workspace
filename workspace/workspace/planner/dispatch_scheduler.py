@@ -19,6 +19,20 @@ up), asks the ROUTE what each item may do next and picks one:
     devices      steps that do not use the tool-holding resource (a shake,
                  a rest, a vortex run) start the moment they are allowed:
                  they compete for nothing the robot needs.
+    look ahead   the robot does not choose only among what can start now.
+                 A step that holds in the projected world and waits only on
+                 steps that are running (a shake about to end, a prime) is
+                 certain to be able to start, at a known moment: it is a
+                 candidate too, with its wait. Holding the robot for it is
+                 allowed only when it can start before the quickest of all
+                 the candidates would be done — a longer wait is time in
+                 which a whole step fits, so that step goes first and the
+                 question is asked again after it (the conflict window of
+                 an active schedule, Giffler & Thompson). The wait is never
+                 a number someone tunes. When the robot is held, the tool
+                 swap the step needs is placed to end as the step can start
+                 (during the prime, not after it); the robot wakes then, and
+                 everything is asked afresh.
     the robot    among its candidates, the RANKING picks — a key over a
                  Candidate (below), lowest first (``time``):
                    1. works at the bottleneck — the step holds a station
@@ -28,21 +42,38 @@ up), asks the ROUTE what each item may do next and picks one:
                    2. feeds the bottleneck — the item's next route step is
                       a device step, and that device has at least as much
                       work left as the robot
-                   3. setup — the tool swap seconds it needs first (0: none)
+                   3. robot time spent on nothing before it starts — the
+                      tool swap, and the wait for a step that cannot start
+                      yet (the swap runs during the wait: the longer of the
+                      two). For a step that feeds a device the wait is not
+                      counted: a device set running is worth it
                    4. feeds a device — the item's next route step is a
                       device step (the load before a shake)
-                   5. furthest along the route
-                   6. item order, then route order (deterministic)
+                   5. most device time still ahead on the item's route —
+                      its devices run while the robot does the rest
+                   6. furthest along the route
+                   7. item order, then route order (deterministic)
                  "Work left" on a resource is the summed durations of the
-                 route steps every unit still has ahead on it. Feeding any
-                 device ahead of a tool swap (the ranking up to 2026-10)
-                 lost most where devices are few and short: a device only
-                 jumps the swap when it is the bottleneck. Measured against
-                 the exact optimum (CP-SAT) on 425 random instances: a
-                 station step first ALWAYS (not only at the bottleneck) lost
-                 3% on average, and so did making the robot wait for one;
-                 a liquid-change flag, "serves a device", "same step as last"
-                 and "shorter first" changed nothing or lost.
+                 route steps every unit still has ahead on it; a device run
+                 that serves several items (a shake runs its whole bank) is
+                 one run, counted once — the route says which items share
+                 it: after the step for one, its effects already hold for
+                 the others. Feeding any device ahead of a tool swap (the
+                 ranking up to 2026-10) lost most where devices are few and
+                 short: a device only jumps the swap when it is the
+                 bottleneck. Measured against the exact optimum (CP-SAT) on
+                 random instances — single-item devices and stations, and
+                 group devices with seats: a station step first ALWAYS (not
+                 only at the bottleneck) lost 3% on average, and so did
+                 making the robot wait for one; feeding a device before the
+                 idle seconds, "soonest device" ahead of them, a liquid-
+                 change flag, "serves a device", "same step as last" and
+                 "shorter first" changed nothing or lost. "The bank closest
+                 to starting its device first" as a tie-break won on group
+                 devices (optimal in 58% of instances, from 47%) and is NOT
+                 in: it fills a second bank beside one that waits for a
+                 late item, and the hold rule does not yet see that two
+                 half-loaded banks on one device wait on each other.
 
 The scheduler and its ranking are one built-in thing, the platform's like
 motion planning: no project replaces either (launch.yaml names no
@@ -128,24 +159,38 @@ _FINISH_LIMIT = 200000
 
 @dataclass(frozen=True)
 class Candidate:
-    """One robot step the ranking may pick now."""
+    """One robot step the ranking may pick: one that can start now, or one
+    that is certain to be able to in ``wait_s`` seconds (it only waits on
+    steps that are running, whose ends are known)."""
     step: Step                 # the grounded step (name, params)
     item: Any                  # its item (None: a run-level step)
     item_pos: int              # the item's place in the batch
     index: int                 # its place in the route (higher = further along)
     duration: float            # seconds, the action's estimate
     swap_s: float              # tool swap seconds it needs first (0: none)
-    finish: float              # when it would end if started now
+    finish: float              # when it would end if the robot took it now
     feeds_device: bool         # the item's next step is a device's (load before a shake)
     feeds_bottleneck: bool = False   # feeds a device with at least the robot's work left
     at_bottleneck: bool = False      # holds a station (besides the robot) with at least the robot's work left
+    wait_s: float = 0.0              # seconds until it can start (0: now)
+    device_ahead_s: float = 0.0      # device seconds still ahead on the item's route, after this step
 
 
 def time(c: Candidate):
     """The ranking: keep the bottleneck busy (work at it, then load it), then
-    the least setup, keep devices fed, finish items."""
-    return (not c.at_bottleneck, not c.feeds_bottleneck, c.swap_s, not c.feeds_device, -c.index,
-            c.item_pos, c.index)
+    the least robot time spent on nothing before the step starts, keep
+    devices fed, the item with the most device time still ahead, finish
+    items.
+
+    Time spent on nothing is the tool swap and the wait for a step that
+    cannot start yet; the swap runs during the wait, so it is the longer of
+    the two. For a step that feeds a device the wait is not counted: a
+    device set running is worth a short wait, and the wait is short — the
+    look-ahead only offers a step that can start before any other could be
+    done."""
+    idle_s = c.swap_s if c.feeds_device else max(c.swap_s, c.wait_s)
+    return (not c.at_bottleneck, not c.feeds_bottleneck, idle_s, not c.feeds_device,
+            -c.device_ahead_s, -c.index, c.item_pos, c.index)
 
 
 def resolve(launch: Dict[str, Any], project_dir=None):
@@ -271,6 +316,13 @@ def dispatch(
             return memo.over(unit, st_, _scan, unit)
         return _scan(st_, unit)
 
+    def effects_hold(t, st_, params):
+        """Do the step's effects already hold in ``st_``? (It is behind.)"""
+        try:
+            return t.eff(st_, params) == st_
+        except Exception:
+            return False
+
     def progress(st_, unit):
         """route._progress: the highest route index whose effects already
         hold for the unit — where a replan from an observed world finds it."""
@@ -279,11 +331,8 @@ def dispatch(
         best = -1
         for i, t in enumerate(templates):
             for params in bindings(t, st_, unit):
-                try:
-                    if t.eff(st_, params) == st_:
-                        best = i
-                except Exception:
-                    pass
+                if effects_hold(t, st_, params):
+                    best = i
                 break
         return best
 
@@ -325,30 +374,45 @@ def dispatch(
             steps.append((unit, st))
         return steps
 
-    def held_up(st_, unit):
-        """Nothing of ``unit`` applies in ``st_``: is a capacity all it is
-        missing? Its steps are asked what they looked for and did not find
-        (route.Asked); the capacity facts among those are put in the world
-        and the steps asked again, until one applies (yes) or none names
-        another (no)."""
-        world = st_
+    def _held_up(world, unit):
+        asking = isinstance(world, Asked)      # the memo's world: it notes what the answer rests on
+        real = world.real if asking else world
+        put: set = set()                       # the capacity facts put in the world so far
         while True:
+            there = real | put if put else real
             missing = set()
             for t in templates:
-                for params in bindings(t, world, unit):
-                    asked = Asked(world)
+                for params in bindings(t, there, unit):
+                    asked = Asked(there)
                     try:
                         applies = t.pre(asked, params)
                     except RouteError:
                         raise
                     except Exception as ex:
                         raise RouteError(f"{t.name}{params}: pre() raised {type(ex).__name__}: {ex}") from ex
+                    if asking:                 # a fact put in was not asked of the world: the rest was
+                        world.note(f for f in asked.reads if f not in put)
+                        if asked.nonempty is not None:
+                            bool(world)
+                        if asked.whole:
+                            world.whole = True
                     if applies:
                         return True
                     missing.update(f for f, was in asked.reads.items() if not was and f[0] in caps)
             if not missing:
                 return False
-            world = world | missing
+            put |= missing
+
+    def held_up(st_, unit):
+        """Nothing of ``unit`` applies in ``st_``: is a capacity all it is
+        missing? Its steps are asked what they looked for and did not find
+        (route.Asked); the capacity facts among those are put in the world
+        and the steps asked again, until one applies (yes) or none names
+        another (no). Remembered like a pre(), by the facts it asked about:
+        the same question comes back at every event an item waits through."""
+        if fixed_bindings:
+            return memo.get(("held up", unit), st_, _held_up, unit)
+        return _held_up(st_, unit)
 
     def hold_ok(step, unit):
         """hold: may ``step`` take the capacity it takes? Its item walks
@@ -394,27 +458,63 @@ def dispatch(
     def _res_of(name):
         rs = [r for r in _rs(name) if r != tool_resource]
         return tuple(rs) if name in device_steps else (tool_resource,)
+    #
+    # One run of a device step can serve several items (a shake runs its
+    # whole bank, whichever item it is started for). The route says which:
+    # after the step for one unit its effects already hold for the others —
+    # the test ``progress`` reads a unit's position by. ``sharers`` gives the
+    # units of a (step, unit)'s run; its seconds are work left once, under
+    # the first of them.
+    sharers: Dict[Tuple[str, Any], List[Any]] = {}
+    for t in templates:
+        if t.name not in device_steps:
+            continue
+        runs: List[Tuple[State, List[Any]]] = []
+        for unit in units:
+            for params in bindings(t, settled, unit):
+                run = next((members for world, members in runs if effects_hold(t, world, params)), None)
+                if run is None:
+                    run = [unit]
+                    try:
+                        runs.append((_fs(t.eff(settled, params)), run))
+                    except Exception:
+                        pass                    # not a step to be run from this world: a run of its own
+                else:
+                    run.append(unit)
+                sharers[(t.name, unit)] = run
+                break
     # … and, with them, each unit's next route step after a given one: the
-    # next template that binds to it (None at the end of its route).
+    # next template that binds to it (None at the end of its route), and the
+    # device seconds ahead on its own route (a shared run is ahead of every
+    # item in it).
     suffix: Dict[Any, List[Dict[str, float]]] = {}
     after: Dict[Any, List[Optional[str]]] = {}
+    device_ahead: Dict[Any, List[float]] = {}
     for unit in units:
         acc: Dict[str, float] = {}
         rows: List[Dict[str, float]] = [dict()] * (len(templates) + 1)
         nxt_name: Optional[str] = None
         nxts: List[Optional[str]] = [None] * len(templates)
+        ahead = 0.0
+        aheads: List[float] = [ahead] * (len(templates) + 1)
         for j in range(len(templates) - 1, -1, -1):
             t = templates[j]
             nxts[j] = nxt_name
             if bindings(t, settled, unit):
                 nxt_name = t.name
                 if meta.get(t.name):
-                    acc = dict(acc)
-                    for r in _res_of(t.name):
-                        acc[r] = acc.get(r, 0.0) + float(meta[t.name].duration)
+                    dur = float(meta[t.name].duration)
+                    if t.name in device_steps:
+                        ahead += dur
+                    if t.name not in device_steps or sharers[(t.name, unit)][0] == unit:
+                        acc = dict(acc)
+                        for r in _res_of(t.name):
+                            acc[r] = acc.get(r, 0.0) + dur
             rows[j] = acc
+            aheads[j] = ahead
         suffix[unit] = rows
         after[unit] = nxts
+        device_ahead[unit] = aheads
 
     def work_left():
         tot: Dict[str, float] = {}
@@ -429,7 +529,7 @@ def dispatch(
     res_free: Dict[str, float] = {}
     unit_free: Dict[Any, float] = {}
     inflight: List[Tuple[float, int, Step]] = []   # heap of (end, seq, step)
-    reads: Dict[int, Tuple[set, set]] = {}          # running step seq -> (facts it needs, facts it needs absent)
+    reads: Dict[int, Tuple[set, set, float]] = {}   # running step seq -> (facts it needs, facts it needs absent, its end)
     running: set = set()                            # (name, params) started and not finished
     tool = initial_tool
     now = 0.0
@@ -459,13 +559,15 @@ def dispatch(
             return None
         return step
 
-    def undoes_running(step):
+    def undoes_running(step, at=None):
         """Would this step undo a fact a running step needs? (build_ordering's
-        consumer-before-undoer edge: the tree would hold it anyway.)"""
+        consumer-before-undoer edge: the tree would hold it anyway.) ``at``:
+        asked for a start at that later moment — the steps still running then."""
         if not reads:
             return False
         f = step_facts(step, proj)
-        return any((f["removed"] & need) or (f["added"] & absent) for need, absent in reads.values())
+        return any((f["removed"] & need) or (f["added"] & absent)
+                   for need, absent, end in reads.values() if at is None or end > at + 1e-9)
 
     def start(step, unit):
         nonlocal proj, tool, seq
@@ -483,8 +585,10 @@ def dispatch(
             res_free[tool_resource] = max(res_free.get(tool_resource, 0.0), end)
         unit_free[unit] = end
         unit_pos[unit] = index.get(step.name, 0) + 1
+        for u in sharers.get((step.name, unit), ()):    # the run is behind every unit it serves
+            unit_pos[u] = max(unit_pos[u], unit_pos[unit])
         f = step_facts(step, proj)
-        reads[seq] = (set(f["pre_pos"]), set(f["pre_neg"]))
+        reads[seq] = (set(f["pre_pos"]), set(f["pre_neg"]), end)
         nxt = _fs(step.eff(proj))
         if nxt == proj:
             raise _no_change(step, unit)
@@ -501,16 +605,18 @@ def dispatch(
         heapq.heappush(inflight, (end, seq, step))
         seq += 1
 
-    def candidate(item_pos, unit, step, left):
+    def candidate(item_pos, unit, step, left, at):
         i = index.get(step.name, 0)
         m = meta[step.name]
         nxt = after[unit][i]                   # the unit's next route step
         feeds = nxt in device_steps
         robot_left = left.get(tool_resource, 0.0)
         swap_s = float(m.tool_swap_duration) if (m.tool_required and m.tool != tool) else 0.0
+        wait_s = max(0.0, at - now)
         return Candidate(
             step=step, item=unit, item_pos=item_pos, index=i, duration=float(m.duration), swap_s=swap_s,
-            finish=now + swap_s + max(1, int(m.duration)),
+            finish=now + max(swap_s, wait_s) + max(1, int(m.duration)), wait_s=wait_s,
+            device_ahead_s=device_ahead[unit][min(i + 1, len(templates))],
             feeds_device=feeds,
             feeds_bottleneck=feeds and max((left.get(r, 0.0) for r in _res_of(nxt)), default=0.0) >= robot_left,
             at_bottleneck=max((left.get(r, 0.0) for r in _rs(step.name) if r != tool_resource),
@@ -528,6 +634,45 @@ def dispatch(
             return False
         return not undoes_running(step) and hold_ok(step, unit)
 
+    def coming(unit, worlds):
+        """look ahead: the unit's next robot step when it cannot start yet but
+        is certain to — it holds in the projected world and waits only on
+        steps that are running — and the moment it can: ``(step, time)``.
+        ``worlds``: the settled world after each running step's end, in order."""
+        step = next_step(proj, unit)
+        if step is None or step.name not in meta or step.name in device_steps:
+            return None
+        if (step.name, step.params) in running:
+            return None
+        at = max([now, unit_free.get(unit, 0.0)]
+                 + [res_free.get(r, 0.0) for r in _rs(step.name) if r != tool_resource])
+        t = by_name[step.name]
+        w = settled
+        for end, world in worlds:
+            if end > at + 1e-9:
+                if pre_of(t, step.params, w):
+                    break
+                at = end
+            w = world
+        else:
+            if not pre_of(t, step.params, w):
+                return None
+        return (step, at) if at > now + 1e-9 else None
+
+    def comes(step, unit, at):
+        """May the robot hold itself for ``step``, due at ``at``? The checks a
+        start makes that do not depend on the wait: nothing still running then
+        is undone, and no hold-and-wait."""
+        return not undoes_running(step, at) and hold_ok(step, unit)
+
+    def swap_for(step):
+        """The robot changes to ``step``'s tool now, ahead of the step."""
+        nonlocal tool
+        m = meta[step.name]
+        swaps.append((now, tool, m.tool, m.tool_swap_duration))
+        tool = m.tool
+        res_free[tool_resource] = now + m.tool_swap_duration
+
     guard = 0
     while True:
         guard += 1
@@ -536,6 +681,7 @@ def dispatch(
         settle_until(now)
         done_starting = goal(proj)
         started = False
+        wake = None
         if not done_starting:
             # one pass over the units: devices start at once (they take
             # nothing the robot needs); the robot's candidates are ranked
@@ -551,13 +697,43 @@ def dispatch(
                         started = True
                 elif robot_free:
                     cands.append((pos, unit, st))
-            if robot_free and cands:
+            later = []
+            if robot_free:
+                # look ahead: with the steps that can start now, those certain
+                # to be able to soon. One is worth holding the robot for only
+                # if it can start before the quickest of them all would be
+                # done — a longer wait is time in which a whole step fits.
+                if inflight:
+                    worlds, w = [], settled
+                    for end, _, st in sorted(inflight):
+                        w = _fs(st.eff(w))
+                        worlds.append((end, w))
+                    ready_now = {unit for _, unit, _ in cands}
+                    for pos, unit in enumerate(units):
+                        if unit not in ready_now:
+                            c = coming(unit, worlds)
+                            if c is not None:
+                                later.append((pos, unit, c[0], c[1]))
+            if robot_free and (cands or later):
                 left = work_left()
-                ranked = sorted((candidate(pos, unit, st, left) for pos, unit, st in cands), key=key_of)
+                pool = [candidate(pos, unit, st, left, now) for pos, unit, st in cands]
+                pool += [candidate(pos, unit, st, left, at) for pos, unit, st, at in later]
+                quickest = min(c.finish for c in pool)
+                ranked = sorted((c for c in pool
+                                 if not c.wait_s or now + max(c.swap_s, c.wait_s) < quickest - 1e-9), key=key_of)
                 for c in ranked:
-                    if startable(c.step, c.item):
-                        start(c.step, c.item)
-                        started = True
+                    if not c.wait_s:
+                        if startable(c.step, c.item):
+                            start(c.step, c.item)
+                            started = True
+                            break
+                    elif comes(c.step, c.item, now + c.wait_s):
+                        # the robot is held for it: its swap ends as it can start
+                        if c.swap_s and c.swap_s >= c.wait_s - 1e-9:
+                            swap_for(c.step)
+                            started = True
+                        else:
+                            wake = now + c.wait_s - c.swap_s
                         break
         if started:
             continue
@@ -567,6 +743,8 @@ def dispatch(
         nxt_times = [e for e, _, _ in inflight]
         nxt_times += [t for t in res_free.values() if t > now + 1e-9]
         nxt_times += [t for t in unit_free.values() if t > now + 1e-9]
+        if wake is not None:
+            nxt_times.append(wake)
         future = [t for t in nxt_times if t > now + 1e-9]
         if not future:
             if goal(proj):
