@@ -16,7 +16,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
   border-right: 1px solid var(--border2); background: var(--surface); box-sizing: border-box; }
 .dv-rail button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1);
   min-height: 56px; padding: var(--space-2) 0; border: none; border-radius: var(--radius-sm); background: none;
-  color: var(--text); font: inherit; cursor: pointer;
+  color: var(--muted); font: inherit; cursor: pointer;
   transition: color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease); }
 .dv-rail button span { font-size: 11px; font-weight: 500; max-width: 100%; }
 .dv-rail button:hover { color: var(--text); background: var(--surface2); }
@@ -258,7 +258,7 @@ button.dv-dev:focus-visible { outline: none; box-shadow: var(--glow); }
 .cb-drop { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 64px; text-align: center; color: var(--muted); pointer-events: none; }
 .cb-ctrl { position: absolute; top: var(--space-4); right: var(--space-4); z-index: 5; display: flex; flex-direction: column; gap: var(--space-2); }
 .cb-ctrl button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; cursor: pointer;
-  border-radius: var(--radius-md); border: 1px solid var(--border2); background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-md); border: 1px solid var(--border2); background: var(--surface); color: var(--muted); box-shadow: var(--shadow-sm);
   transition: color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease); }
 .cb-ctrl button:hover { color: var(--text); background: var(--surface3); }
 .cb-ctrl button.on { color: var(--accent); border-color: var(--accent); }

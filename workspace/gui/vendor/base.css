@@ -204,7 +204,7 @@ a:hover { color: var(--accent-h); }
 [data-theme="light"] .btn-warn { background: #d8651e; color: #fff; }
 [data-theme="light"] .btn-warn:hover:not(:disabled) { background: #c4541a; }
 
-.btn-ghost { background: transparent; color: var(--text); }
+.btn-ghost { background: transparent; color: var(--muted); }
 .btn-ghost:hover:not(:disabled) { background: var(--surface2); color: var(--text); }
 
 /* Size variants — all in the .btn family share ``--radius-sm`` so a
@@ -248,7 +248,7 @@ a:hover { color: var(--accent-h); }
 [data-theme="light"] .btn-primary:hover:not(:disabled) { background: var(--accent-h); }
 [data-theme="light"] .btn-danger  { background: rgba(215,0,21,0.08); color: var(--red); }
 [data-theme="light"] .btn-danger:hover:not(:disabled) { background: rgba(215,0,21,0.14); }
-[data-theme="light"] .btn-ghost   { background: transparent; color: var(--text); }
+[data-theme="light"] .btn-ghost   { background: transparent; color: var(--muted); }
 [data-theme="light"] .btn-ghost:hover:not(:disabled) { background: rgba(0,0,0,0.04); color: var(--text); }
 [data-theme="light"] .btn.active  { background: var(--accent-dim); color: var(--accent); }
 [data-theme="light"] .btn-warn    { background: #d8651e; color: #fff; }
@@ -268,7 +268,7 @@ a:hover { color: var(--accent-h); }
    Schedule): a sunken track, the chosen one raised. 44 px tall. */
 .seg { display: inline-flex; gap: var(--space-1); padding: var(--space-1); background: var(--surface2); border-radius: var(--radius-sm); flex: none; }
 .seg > button { min-height: 36px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-xs); background: transparent;
-  color: var(--text); font: 600 var(--text-md) var(--font); cursor: pointer; white-space: nowrap;
+  color: var(--muted); font: 600 var(--text-md) var(--font); cursor: pointer; white-space: nowrap;
   transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
 .seg > button:hover { color: var(--text); }
 .seg > button:focus-visible { outline: none; box-shadow: var(--glow); }
@@ -539,7 +539,7 @@ a:hover { color: var(--accent-h); }
 .msg-head { display: flex; align-items: center; gap: var(--space-3); min-height: 28px; }
 .msg-x {
   margin-left: auto; width: 32px; height: 32px; border-radius: 50%; border: none; background: none;
-  color: var(--text); font-size: 20px; line-height: 1; cursor: pointer;
+  color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer;
 }
 .msg-x:hover { background: var(--surface2); color: var(--text); }
 .msg-title { margin: var(--space-3) 0 0; font-size: var(--text-xl); font-weight: 700; line-height: 1.3; }
