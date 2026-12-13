@@ -532,6 +532,13 @@ def run_protocol(
     # a launch.yaml naming a project optimizer or scheduler file is refused.
     _dispatch = str(scheduler).lower() == "dispatch" or str(scheduler).endswith(".py")
     if _dispatch:
+        if phases:
+            log.warning(
+                "Launcher: scheduler=dispatch runs the whole route at once — the "
+                "declared phases (%s) are not barriers here. A barrier the process "
+                "needs (every item through X before any starts Y) is that step's own "
+                "pre(); or set scheduler: cpsat to run by phases.",
+                " -> ".join(ph.name for ph in phases))
         phases = []
         from workspace.planner.dispatch_scheduler import resolve as _resolve_scheduler
         _proj = getattr(workspace, "project_dir", None)
@@ -805,13 +812,14 @@ def run_protocol(
         With the dispatch scheduler: the whole route, run by the chooser —
         its plan comes back here and its timing goes to build_schedule."""
         if _dispatch:
-            from workspace.bt.dsl import _CAPACITY_PREDICATE_NAMES
+            from workspace.bt.dsl import _CAPACITY_PREDICATE_NAMES, _walk_plan_metas
             templates = protocol.templates(ctx, protocol.candidates(None, all_phases=True))
             items = (ctx.meta["objects"].get(slice_dim, []) if slice_dim else [])
             plan, sched, swaps, _tool = _dispatch_fn(
                 templates, state, _planning_goal, list(items), meta,
                 initial_tool=ctx.meta.get("current_tool"),
-                capacity_names=sorted(_CAPACITY_PREDICATE_NAMES), optimizer=_ranking)
+                capacity_names=sorted(_CAPACITY_PREDICATE_NAMES), optimizer=_ranking,
+                step_facts=lambda st, s: _walk_plan_metas([st], protocol, s, ctx)[0])
             _dispatched["schedule"] = (sched, swaps)
             return plan
         cur = _frozen_phase["cur"] if slicing_active else None

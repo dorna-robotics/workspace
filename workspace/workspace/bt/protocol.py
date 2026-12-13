@@ -381,7 +381,9 @@ def _make_template(name: str, instance: Action) -> Template:
                 s.discard(f.as_tuple())
         return frozenset(s)
 
-    return Template(name=name, param_iter=param_iter_fn, pre=pre_fn, eff=eff_fn)
+    static = type(instance).param_iter is Action.param_iter
+    return Template(name=name, param_iter=param_iter_fn, pre=pre_fn, eff=eff_fn,
+                    static_params=static)
 
 
 def load_route(module: Any, *, project: str = "") -> Protocol:

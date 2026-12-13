@@ -264,6 +264,10 @@ def _replay_loaded(A, kwargs, *, show=False, event=False, launch=None, project_n
         scheduler = scheduler.lower()
     # no phases: --flat, or the dispatch scheduler (it needs none — as the launcher)
     flat = bool(launch.get("_flat")) or scheduler == "dispatch"
+    if scheduler == "dispatch" and protocol.phases:
+        print(f"[replay] scheduler=dispatch: the declared phases "
+              f"({' -> '.join(ph.name for ph in protocol.phases)}) are not barriers here — "
+              f"a barrier the process needs is that step's own pre()")
     phases = [] if flat else list(protocol.phases)
     item_done = spec.get("item_done")
     slice_dim = launch.get("slice_dim") or (next(iter(objects)) if len(objects) == 1 else None)
@@ -372,7 +376,8 @@ def _replay_loaded(A, kwargs, *, show=False, event=False, launch=None, project_n
             try:
                 res, out, swaps, tool_after = dispatch(
                     templates, fstate, goal, list(window), meta, initial_tool=tool_now,
-                    capacity_names=sorted(_dsl._CAPACITY_PREDICATE_NAMES), optimizer=ranking)
+                    capacity_names=sorted(_dsl._CAPACITY_PREDICATE_NAMES), optimizer=ranking,
+                    step_facts=lambda st, s: _dsl._walk_plan_metas([st], protocol, s, ctx)[0])
             except RouteError as ex:
                 failures.append(f"{name or 'tail'} window {list(window)}: {ex}")
                 break

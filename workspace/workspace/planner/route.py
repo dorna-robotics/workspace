@@ -49,7 +49,7 @@ reported at replay, never a search on the bench.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 
@@ -74,8 +74,8 @@ class Step:
 
     name: str
     params: Tuple[Any, ...]
-    pre: Callable[[State], bool]
-    eff: Callable[[State], State]
+    pre: Callable[[State], bool] = field(compare=False)
+    eff: Callable[[State], State] = field(compare=False)
 
     def __repr__(self) -> str:
         if self.params:
@@ -98,6 +98,10 @@ class Template:
     param_iter: Callable[[State], Iterable[Tuple[Any, ...]]]
     pre: Callable[[State, Tuple[Any, ...]], bool]
     eff: Callable[[State, Tuple[Any, ...]], State]
+    # True when param_iter is the default (the window's objects): its
+    # bindings do not depend on the state, so a scheduler may enumerate
+    # them once per window. False: enumerate on the world asked about.
+    static_params: bool = False
 
     def ground(self, params: Tuple[Any, ...]) -> Step:
         p = tuple(params)
