@@ -73,19 +73,19 @@
   width: 44px; height: 44px;
   display: inline-grid; place-items: center;
   border: none; border-radius: var(--radius-sm);
-  background: var(--surface2); color: var(--text); cursor: pointer;
+  background: var(--surface2); color: var(--muted); cursor: pointer;
   text-decoration: none;
   transition: background var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
 }
 /* the same fill as a .btn (base.css), so the card's buttons read as buttons */
 [data-theme="light"] .ic-btn { background: rgba(0,0,0,0.07); }
-.ic-btn:hover { background: var(--surface3); }
-[data-theme="light"] .ic-btn:hover { background: rgba(0,0,0,0.11); }
+.ic-btn:hover { background: var(--surface3); color: var(--text); }
+[data-theme="light"] .ic-btn:hover { background: rgba(0,0,0,0.11); color: var(--text); }
 .ic-btn:active { transform: scale(0.94); }
 .ic-btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .ic-btn[hidden] { display: none; }
 /* Edit (Developer mode): its word beside the icon, so it is not guesswork on a tablet */
-.ic-btn.ic-txt { width: auto; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); font: 600 var(--text-md) var(--font); }
+.ic-btn.ic-txt { width: auto; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); font: 500 var(--text-md) var(--font); }
 /* the GitHub button: a dot while the project has changes not saved to GitHub (the title says so) */
 .gh-btn { position: relative; }
 .gh-btn.gh-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;

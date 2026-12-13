@@ -169,7 +169,7 @@ a:hover { color: var(--accent-h); }
   border-radius: var(--radius-sm);
   border: none;
   background: var(--surface2);
-  color: var(--text);
+  color: var(--muted);                    /* the lighter grey, as tabs and icon buttons; hover darkens */
   font-family: var(--font);
   font-size: var(--text-md);
   font-weight: 500;
@@ -185,7 +185,7 @@ a:hover { color: var(--accent-h); }
   user-select: none;
   letter-spacing: -0.01em;
 }
-.btn:hover:not(:disabled) { background: var(--surface3); }
+.btn:hover:not(:disabled) { background: var(--surface3); color: var(--text); }
 .btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 .btn:disabled { opacity: 0.3; cursor: not-allowed; }
@@ -242,8 +242,8 @@ a:hover { color: var(--accent-h); }
 .btn.active { background: var(--accent-dim); color: var(--accent); }
 
 /* Button light overrides */
-[data-theme="light"] .btn       { background: rgba(0,0,0,0.07); color: var(--text); }
-[data-theme="light"] .btn:hover:not(:disabled) { background: rgba(0,0,0,0.11); }
+[data-theme="light"] .btn       { background: rgba(0,0,0,0.07); color: var(--muted); }
+[data-theme="light"] .btn:hover:not(:disabled) { background: rgba(0,0,0,0.11); color: var(--text); }
 [data-theme="light"] .btn-primary { background: var(--accent); color: #fff; }
 [data-theme="light"] .btn-primary:hover:not(:disabled) { background: var(--accent-h); }
 [data-theme="light"] .btn-danger  { background: rgba(215,0,21,0.08); color: var(--red); }
@@ -885,3 +885,10 @@ html:not(.ai-ready) .msg-acts:not(:has(.btn:not(.msg-ask-ai))) { display: none; 
 /* .btn sets display, which beats the browser's own [hidden] rule */
 .btn[hidden] { display: none !important; }
 .pill.info { background: var(--accent-dim); color: var(--accent); }
+
+/* A plain .btn darkens its grey text on hover; the coloured ones keep
+   their own text colour (these beat .btn:hover's) */
+.btn.btn-primary:hover:not(:disabled), [data-theme] .btn.btn-primary:hover:not(:disabled),
+.btn.btn-warn:hover:not(:disabled), [data-theme] .btn.btn-warn:hover:not(:disabled) { color: #fff; }
+.btn.btn-danger:hover:not(:disabled), [data-theme] .btn.btn-danger:hover:not(:disabled) { color: var(--red); }
+.btn.active:hover:not(:disabled), [data-theme] .btn.active:hover:not(:disabled) { color: var(--accent); }
