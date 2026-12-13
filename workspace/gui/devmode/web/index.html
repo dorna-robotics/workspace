@@ -79,14 +79,11 @@
       <!-- One bar for every tab, in one order, so nothing moves when the tab
            changes: the project (name, state, Launch) on the left, the open
            tab's own tools in the middle, Tools, Files and GitHub on the
-           right. Running the project (Launch, Start, Pause, Park, Replan, Kill) is here. -->
+           right. Running the project (Launch, Start, Pause, Park, Replan, Kill) is in the Workflow tab's tools. -->
       <div class="dv-toolbar dv-bar" id="dvBar">
         <div class="dv-proj" id="dvHead">
           <span class="dv-proj-name" id="dvProject"></span>
           <span class="pill off" id="dvState"><span class="dot"></span><span></span></span>
-          <!-- running the project, here so Workflow can be watched while it runs:
-               Launch (its parameters first), then Start, Pause, Park, Replan, Kill -->
-          <div class="dv-run" id="dvRun"></div>
         </div>
         <div class="dv-sep"></div>
         <div class="dv-tools" data-for="scene">
@@ -108,6 +105,9 @@
           <button data-wv="recipes" title="The project's recipes (recipes.j2): pick one to pose the arm at its reference">Recipes</button>
           <button data-wv="replay" title="Play back a recorded run in the 3D view">Replay</button>
         </div>
+          <!-- running the project, beside the Workflow it runs:
+               Launch (its parameters first), then Start, Pause, Park, Replan, Kill -->
+          <div class="dv-run" id="dvRun"></div>
         </div>
         <div class="dv-tools" data-for="hmi">
           <div class="seg" id="hmiSeg" role="tablist" aria-label="Operator screen">

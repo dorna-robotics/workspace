@@ -394,9 +394,12 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-bar[data-fit~="4"] .dv-act-n, .dv-bar[data-fit~="4"] .dv-act-launch { width: 44px; padding-inline: 0 !important; justify-content: center; }
 .dv-bar[data-fit~="4"] .dv-act-n .dv-blbl, .dv-bar[data-fit~="4"] .dv-act-launch .dv-blbl { display: none; }
 .dv-bar[data-fit~="5"] .seg > button { padding: 0 var(--space-2); }
-/* still too long: the open tab's tools scroll sideways, the tabs stay tabs */
-.dv-bar[data-fit~="5"] .dv-tools { flex-shrink: 0; overflow-x: auto; scrollbar-width: none; }
-.dv-bar[data-fit~="5"] .dv-proj-name { min-width: 4em; }
+/* a portrait tablet: Workflow's view switch becomes a dropdown */
+.dv-bar[data-fit~="6"] #wfSeg { display: none; }
+.dv-bar[data-fit~="6"] #wfSel { display: inline-block !important; }
+.dv-bar[data-fit~="6"] .dv-proj-name { min-width: 4em; }
+/* still too long: the open tab's tools scroll sideways */
+.dv-bar[data-fit~="7"] .dv-tools { flex-shrink: 0; overflow-x: auto; scrollbar-width: none; }
 /* while measuring: the name at its own width, nothing shrinks */
 .dv-bar.dv-measure .dv-proj-name { flex: none; max-width: 320px; }
 .dv-bar.dv-measure .dv-proj, .dv-bar.dv-measure .dv-tools { flex-shrink: 0; }
@@ -407,7 +410,7 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 #sbSave.dv-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%;
   background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
 
-/* the run controls on the bar's left end (dev.js setLaunch) */
+/* the run controls, in the Workflow tab's tools (dev.js setLaunch) */
 .dv-run { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 .dv-run .btn { flex: none; gap: var(--space-2); }
 .dv-run-note { font-size: var(--text-sm); font-weight: 600; color: var(--muted); padding: 0 var(--space-2); }

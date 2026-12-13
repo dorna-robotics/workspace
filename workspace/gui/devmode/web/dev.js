@@ -1165,7 +1165,7 @@ boot();
 // pill's word, the words of Tools/Files/GitHub, of Launch/Reload/Open,
 // the tabs' padding. Only the steps needed are taken; the project's name
 // shortens only when the bar is full even then.
-const FIT_STEPS = 5;
+const FIT_STEPS = 7;
 let fitQueued = false;
 function fitBar() {
   fitQueued = false;
