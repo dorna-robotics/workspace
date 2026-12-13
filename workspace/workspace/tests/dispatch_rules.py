@@ -16,7 +16,9 @@ that only one rule keeps right:
     as the step can start; the robot waits for a step that sets a device
     running only when no whole step fits in the wait
   - shared runs: a device run that serves a whole bank is one run of work,
-    not one per item
+    not one per item; the bank that can start its device soonest goes first
+  - hold, a bank: an item takes a seat for a run it shares only when the rest
+    of its bank can get on too — two half-loaded banks wait on each other
 """
 import sys
 from workspace.planner.dispatch_scheduler import dispatch, DispatchStall
@@ -165,7 +167,7 @@ ok("look ahead: a whole step that fits in the wait goes first; a short wait sets
 # the bank of three. The shake is 40 s of device work, not 120: the robot has
 # more left than the shaker, so it finishes the preps before changing tool —
 # two swaps, not six.
-bank = lambda i: [0, 1, 2]
+bank = lambda i: [3] if i == 3 else [0, 1, 2]
 meta = {"prep": ActionMeta(duration=5, resource="robot", tool="A", tool_required=True, tool_swap_duration=10),
         "load": ActionMeta(duration=15, resource="robot", tool="B", tool_required=True, tool_swap_duration=10),
         "shake": ActionMeta(duration=40, resource="shaker")}
@@ -179,6 +181,45 @@ shaken = lambda s: all(("shaken", i) in s for i in ITEMS)
 res = dispatch(templates, frozenset(), shaken, ITEMS, meta, step_facts=step_facts)
 ok("shared runs: a run for a whole bank is one run of work left (the preps are not cut by tool swaps)",
    len(res[2]) == 2 and len(res[0]) == 7, f"{res[2]} {starts(res)}")
+
+# shared runs, soonest first: items 0-2 are one bank, item 3 a bank of its own.
+# Its shake can start after 20 s of robot work, the bank of three after 60: it
+# goes first, and the shaker runs while the robot fills the other bank.
+ITEMS = [0, 1, 2, 3]
+meta = {"prep": ActionMeta(duration=10, resource="robot"), "load": ActionMeta(duration=10, resource="robot"),
+        "shake": ActionMeta(duration=100, resource="shaker")}
+t = starts(dispatch(templates, frozenset(), shaken, ITEMS, meta, step_facts=step_facts))
+ok("shared runs: the bank that can start its device soonest goes first",
+   t["shake(3)"] == 20 and t["shake(0)"] == 120, str(t))
+
+# hold, a bank: a shaker with two seats (item i sits on seat i % 2), banks
+# {0, 1} and {2, 3}. Mid-run: item 2 is on seat 0, its bank mate 3 is late (not
+# prepped); 0 and 1 are prepped. The ranking is told to load first. Seat 1 is
+# free, but item 1 must not take it: item 0 could never follow (its seat is
+# item 2's), and item 3 would find its seat gone.
+ITEMS = [0, 1, 2, 3]
+bank = lambda i: [0, 1] if i < 2 else [2, 3]
+seat = lambda i: ("seat_free", i % 2)
+meta = {"prep": ActionMeta(duration=10, resource="robot"), "load": ActionMeta(duration=5, resource="robot"),
+        "shake": ActionMeta(duration=30, resource="shaker"), "unload": ActionMeta(duration=5, resource="robot")}
+templates = [
+    T("prep", lambda s, p: ("prepped", p[0]) not in s, add=lambda p: [("prepped", p[0])]),
+    T("load", lambda s, p: ("prepped", p[0]) in s and ("loaded", p[0]) not in s and seat(p[0]) in s,
+      add=lambda p: [("loaded", p[0])], rem=lambda p: [seat(p[0])]),
+    T("shake", lambda s, p: all(("loaded", j) in s for j in bank(p[0])) and ("shaken", p[0]) not in s,
+      add=lambda p: [("shaken", j) for j in bank(p[0])]),
+    T("unload", lambda s, p: ("shaken", p[0]) in s and ("out", p[0]) not in s,
+      add=lambda p: [("out", p[0]), seat(p[0])]),
+]
+late = frozenset({("prepped", 0), ("prepped", 1), ("prepped", 2), ("loaded", 2), ("seat_free", 1)})
+load_first = lambda c: (c.step.name != "load", c.item_pos)
+try:
+    t = starts(dispatch(templates, late, lambda s: all(("out", i) in s for i in ITEMS), ITEMS, meta,
+                        step_facts=step_facts, capacity_names=["seat_free"], optimizer=load_first))
+    ok("hold, a bank: an item takes a seat only when the rest of its bank can get on",
+       t["load(1)"] >= t["unload(3)"] and len(t) == 10, str(t))
+except RouteError as ex:
+    ok("hold, a bank: an item takes a seat only when the rest of its bank can get on", False, str(ex).splitlines()[0])
 
 print(f"\n{'ALL PASS' if not FAILS else str(len(FAILS)) + ' FAILED'}")
 sys.exit(1 if FAILS else 0)

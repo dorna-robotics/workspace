@@ -51,8 +51,11 @@ up), asks the ROUTE what each item may do next and picks one:
                       device step (the load before a shake)
                    5. most device time still ahead on the item's route —
                       its devices run while the robot does the rest
-                   6. furthest along the route
-                   7. item order, then route order (deterministic)
+                   6. soonest device run — the least robot work left before
+                      the device run ahead of the item can start, its whole
+                      bank's (a bank of one runs before a bank of four)
+                   7. furthest along the route
+                   8. item order, then route order (deterministic)
                  "Work left" on a resource is the summed durations of the
                  route steps every unit still has ahead on it; a device run
                  that serves several items (a shake runs its whole bank) is
@@ -68,12 +71,7 @@ up), asks the ROUTE what each item may do next and picks one:
                  making the robot wait for one; feeding a device before the
                  idle seconds, "soonest device" ahead of them, a liquid-
                  change flag, "serves a device", "same step as last" and
-                 "shorter first" changed nothing or lost. "The bank closest
-                 to starting its device first" as a tie-break won on group
-                 devices (optimal in 58% of instances, from 47%) and is NOT
-                 in: it fills a second bank beside one that waits for a
-                 late item, and the hold rule does not yet see that two
-                 half-loaded banks on one device wait on each other.
+                 "shorter first" changed nothing or lost.
 
 The scheduler and its ranking are one built-in thing, the platform's like
 motion planning: no project replaces either (launch.yaml names no
@@ -97,6 +95,17 @@ per route:
                  already taken when planning starts. The walk is the item's
                  route at most; a pre()/eff() that raises is the route's
                  error.
+                 A bank is one waiting party. An item that sits on a seat
+                 waiting for a run it shares (its bank still filling) has
+                 the items sharing that run walk forward too. If one of
+                 them is missing only a capacity, every unit walks (the
+                 route's own order): the holder may be about to give it
+                 back — a seat beside a bank that is running is loaded
+                 ahead — or it is waiting, in its turn, on this item. Then
+                 the bank cannot get on: the same hold-and-wait, one item
+                 removed, and the step waits. So two half-loaded banks on
+                 one device, each holding the seats the other needs, never
+                 happen.
     stuck        if nothing can start and nothing runs, the route's own
                  one-step-at-a-time sequence (``plan_route``'s order: the
                  unit furthest along that can move) is run from the world as
@@ -174,13 +183,14 @@ class Candidate:
     at_bottleneck: bool = False      # holds a station (besides the robot) with at least the robot's work left
     wait_s: float = 0.0              # seconds until it can start (0: now)
     device_ahead_s: float = 0.0      # device seconds still ahead on the item's route, after this step
+    run_in_s: float = float("inf")   # robot seconds still to do before the device run ahead of it can start
 
 
 def time(c: Candidate):
     """The ranking: keep the bottleneck busy (work at it, then load it), then
     the least robot time spent on nothing before the step starts, keep
-    devices fed, the item with the most device time still ahead, finish
-    items.
+    devices fed, the item with the most device time still ahead, the device
+    run that can start soonest, finish items.
 
     Time spent on nothing is the tool swap and the wait for a step that
     cannot start yet; the swap runs during the wait, so it is the longer of
@@ -190,7 +200,7 @@ def time(c: Candidate):
     done."""
     idle_s = c.swap_s if c.feeds_device else max(c.swap_s, c.wait_s)
     return (not c.at_bottleneck, not c.feeds_bottleneck, idle_s, not c.feeds_device,
-            -c.device_ahead_s, -c.index, c.item_pos, c.index)
+            -c.device_ahead_s, c.run_in_s, -c.index, c.item_pos, c.index)
 
 
 def resolve(launch: Dict[str, Any], project_dir=None):
@@ -239,6 +249,7 @@ def dispatch(
     settled = _fs(state)                       # what has finished
     proj = settled                             # plus everything started
     units: List[Any] = [None] + list(items)
+    place = {u: k for k, u in enumerate(units)}
     index = {t.name: i for i, t in enumerate(templates)}
     caps = set(capacity_names)
 
@@ -309,11 +320,29 @@ def dispatch(
                     return t.ground(params)
         return None
 
+    # With fixed bindings a unit's steps are one list, in route order, made
+    # once: the scan is the scheduler's innermost loop.
+    steps_of = ({u: [((t.name, p), t, p) for t in templates for p in bindings(t, settled, u)] for u in units}
+                if fixed_bindings else {})
+
+    def _scan_fixed(st_, unit):
+        get = memo.get
+        t = params = None
+        try:
+            for key, t, params in steps_of[unit]:
+                if get(key, st_, t.pre, params):
+                    return t.ground(params)
+        except RouteError:
+            raise
+        except Exception as ex:
+            raise RouteError(f"{t.name}{params}: pre() raised {type(ex).__name__}: {ex}") from ex
+        return None
+
     def next_step(st_, unit):
         """route._next_step: the first route step that applies to ``unit``
         in ``st_``."""
         if fixed_bindings:
-            return memo.over(unit, st_, _scan, unit)
+            return memo.over(unit, st_, _scan_fixed, unit)
         return _scan(st_, unit)
 
     def effects_hold(t, st_, params):
@@ -341,11 +370,12 @@ def dispatch(
     unit_pos: Dict[Any, int] = {u: progress(settled, u) + 1 for u in units}
 
     # ── finish: the route's own one-step-at-a-time order ────────────────
-    def route_next(st_, pos):
+    def route_next(st_, pos, among=None):
         """The step the route takes next from ``st_``: the unit furthest
         along that can move, ties to the earlier unit; the run's itemless
-        steps rank as an item at the start (plan_route's key)."""
-        order = sorted(range(len(units)),
+        steps rank as an item at the start (plan_route's key). ``among``:
+        only these units (their places in ``units``) may move."""
+        order = sorted(range(len(units)) if among is None else among,
                        key=lambda k: (-(pos[units[k]] - 1 if units[k] is not None else -1), k))
         for k in order:
             st = next_step(st_, units[k])
@@ -414,31 +444,88 @@ def dispatch(
             return memo.get(("held up", unit), st_, _held_up, unit)
         return _held_up(st_, unit)
 
-    def hold_ok(step, unit):
-        """hold: may ``step`` take the capacity it takes? Its item walks
-        forward alone from the world it leaves, at most its route's length;
-        stuck before giving the capacity back with only a capacity missing
-        is a hold-and-wait — no."""
-        if unit is None or not caps:
-            return True
+    def effect(step, st_):
         try:
-            after = _fs(step.eff(proj))
+            return _fs(step.eff(st_))
         except Exception as ex:
             raise RouteError(f"{step!r}: eff() raised {type(ex).__name__}: {ex}") from ex
-        held = [f for f in proj if f[0] in caps and f not in after]
+
+    def bank(sim, unit, i):
+        """``unit`` (last step: route index ``i``) can do nothing in ``sim``
+        and holds a capacity. If it waits for a device run it shares, the
+        units sharing that run walk forward (the route's order, the run's
+        itemless steps with them) until it can move or none of them can.
+        If one of them is then missing only a capacity, every unit walks:
+        whoever holds that capacity may be about to give it back (a bank
+        being unloaded) — or is waiting, in its turn, on this one.
+        Returns ``(world, what)``: "moves" — it can, in ``world``; "held up"
+        — it cannot even when every unit has done all it can; "waits" — its
+        bank is stuck on something that is not a capacity."""
+        d = run_ahead[unit][i + 1]
+        mates = [u for u in sharers[(templates[d].name, unit)] if u != unit] if d is not None else []
+        if not mates:
+            return sim, "waits"
+        pos = dict(unit_pos)
+        try:
+            for walkers in ([0] + [place[u] for u in mates], None):    # units[0] is the run (None)
+                for _ in range(len(templates) * len(units)):           # at most their routes
+                    memo.move(sim)             # the walk is the world asked about while it lasts
+                    if next_step(sim, unit) is not None:
+                        return sim, "moves"
+                    u, st = route_next(sim, pos, walkers)
+                    if st is None:
+                        break
+                    nxt = effect(st, sim)
+                    if nxt == sim:
+                        raise _no_change(st, u)
+                    sim = nxt
+                    if u is not None:
+                        pos[u] = index[st.name] + 1
+                if not any(next_step(sim, u) is None and held_up(sim, u) for u in mates):
+                    return sim, "waits"
+            return sim, "held up"
+        finally:
+            memo.move(proj)
+
+    def hold_ok(step, unit):
+        """hold: may ``step`` take the capacity it takes? Its item walks
+        forward alone from the world it leaves, at most its route's length,
+        until the capacity is back. Where it can do nothing:
+          - only a capacity is missing: a hold-and-wait — no
+          - it waits for a run it shares (a bank still filling): the items
+            sharing the run walk too (``bank``). One of them missing a
+            capacity that nobody is about to give back is the same
+            hold-and-wait, one item removed — no
+          - anything else is fine.
+        The capacity back is not the end of it when the item took another on
+        the way and sits on it (picked: the hand is back once it is on the
+        seat): the bank is asked there too."""
+        if unit is None or not caps:
+            return True
+        sim = effect(step, proj)
+        held = [f for f in proj - sim if f[0] in caps]
         if not held:
             return True
-        sim = after
+        taken: set = set()                   # capacities taken on the way and not given back
+        last = step
         for _ in range(len(templates)):
-            if all(f in sim for f in held):
+            back = all(f in sim for f in held)
+            if back and not taken:
                 return True
             nxt = next_step(sim, unit)
             if nxt is None:
-                return not held_up(sim, unit)
-            try:
-                sim = _fs(nxt.eff(sim))
-            except Exception as ex:
-                raise RouteError(f"{nxt!r}: eff() raised {type(ex).__name__}: {ex}") from ex
+                if not back and held_up(sim, unit):
+                    return False
+                world, what = bank(sim, unit, index[last.name])
+                if back or what != "moves":
+                    return what != "held up"
+                sim = world
+                continue
+            if back:
+                return True
+            new = effect(nxt, sim)
+            taken = {f for f in taken if f not in new} | {f for f in sim - new if f[0] in caps}
+            sim, last = new, nxt
         return True                          # held through its whole route (a seat it keeps)
 
     def stall_message(head):
@@ -484,12 +571,15 @@ def dispatch(
                 sharers[(t.name, unit)] = run
                 break
     # … and, with them, each unit's next route step after a given one: the
-    # next template that binds to it (None at the end of its route), and the
+    # next template that binds to it (None at the end of its route), the
     # device seconds ahead on its own route (a shared run is ahead of every
-    # item in it).
+    # item in it), its next device step, and the robot seconds from each step
+    # (included) to that one.
     suffix: Dict[Any, List[Dict[str, float]]] = {}
     after: Dict[Any, List[Optional[str]]] = {}
     device_ahead: Dict[Any, List[float]] = {}
+    run_ahead: Dict[Any, List[Optional[int]]] = {}      # the unit's next device step from a route index on
+    to_run: Dict[Any, List[float]] = {}
     for unit in units:
         acc: Dict[str, float] = {}
         rows: List[Dict[str, float]] = [dict()] * (len(templates) + 1)
@@ -497,6 +587,10 @@ def dispatch(
         nxts: List[Optional[str]] = [None] * len(templates)
         ahead = 0.0
         aheads: List[float] = [ahead] * (len(templates) + 1)
+        run: Optional[int] = None
+        runs_: List[Optional[int]] = [run] * (len(templates) + 2)
+        reach = float("inf")
+        reaches: List[float] = [reach] * (len(templates) + 1)
         for j in range(len(templates) - 1, -1, -1):
             t = templates[j]
             nxts[j] = nxt_name
@@ -505,16 +599,36 @@ def dispatch(
                 if meta.get(t.name):
                     dur = float(meta[t.name].duration)
                     if t.name in device_steps:
-                        ahead += dur
+                        ahead, run, reach = ahead + dur, j, 0.0
+                    else:
+                        reach += dur
                     if t.name not in device_steps or sharers[(t.name, unit)][0] == unit:
                         acc = dict(acc)
                         for r in _res_of(t.name):
                             acc[r] = acc.get(r, 0.0) + dur
             rows[j] = acc
             aheads[j] = ahead
+            runs_[j] = run
+            reaches[j] = reach
         suffix[unit] = rows
         after[unit] = nxts
         device_ahead[unit] = aheads
+        run_ahead[unit] = runs_
+        to_run[unit] = reaches
+
+    def run_in(unit, i):
+        """The robot seconds still to do before the device run ahead of
+        ``unit`` (at route step ``i``) can start: its own steps up to the
+        run, and those of every unit the run is shared with."""
+        d = run_ahead[unit][i]
+        if d is None:
+            return float("inf")
+        total = to_run[unit][i]
+        for u in sharers[(templates[d].name, unit)]:
+            p = unit_pos[u]
+            if u != unit and p <= d and run_ahead[u][p] == d:
+                total += to_run[u][p]
+        return total
 
     def work_left():
         tot: Dict[str, float] = {}
@@ -616,7 +730,7 @@ def dispatch(
         return Candidate(
             step=step, item=unit, item_pos=item_pos, index=i, duration=float(m.duration), swap_s=swap_s,
             finish=now + max(swap_s, wait_s) + max(1, int(m.duration)), wait_s=wait_s,
-            device_ahead_s=device_ahead[unit][min(i + 1, len(templates))],
+            device_ahead_s=device_ahead[unit][min(i + 1, len(templates))], run_in_s=run_in(unit, i),
             feeds_device=feeds,
             feeds_bottleneck=feeds and max((left.get(r, 0.0) for r in _res_of(nxt)), default=0.0) >= robot_left,
             at_bottleneck=max((left.get(r, 0.0) for r in _rs(step.name) if r != tool_resource),
