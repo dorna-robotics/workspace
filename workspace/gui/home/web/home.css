@@ -72,13 +72,16 @@
 .ic-btn {
   width: 44px; height: 44px;
   display: inline-grid; place-items: center;
-  border: 1px solid var(--btn-border); border-radius: var(--radius-sm);
-  background: transparent; color: var(--text); cursor: pointer;
+  border: none; border-radius: var(--radius-sm);
+  background: var(--surface2); color: var(--text); cursor: pointer;
   text-decoration: none;
-  transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
+  transition: background var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
 }
-.ic-btn:hover { background: var(--btn-bg-h); border-color: var(--btn-border-h); }
-.ic-btn:active { background: var(--btn-bg-a); transform: scale(0.94); }
+/* the same fill as a .btn (base.css), so the card's buttons read as buttons */
+[data-theme="light"] .ic-btn { background: rgba(0,0,0,0.07); }
+.ic-btn:hover { background: var(--surface3); }
+[data-theme="light"] .ic-btn:hover { background: rgba(0,0,0,0.11); }
+.ic-btn:active { transform: scale(0.94); }
 .ic-btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .ic-btn[hidden] { display: none; }
 /* Edit (Developer mode): its word beside the icon, so it is not guesswork on a tablet */
@@ -205,6 +208,9 @@
 .im-dir:first-child { border-top: 0; }
 .im-dir > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .im-dir .btn { flex: none; }
+/* dark: these sit on surface2 (the .btn's own fill), lift them one step so they read */
+html:not([data-theme="light"]) :is(.im-drop, .im-browse-head, .im-row.bad) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
+html:not([data-theme="light"]) :is(.im-drop, .im-browse-head, .im-row.bad) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
 @media (max-width: 640px) {
   .im-row { flex-wrap: wrap; }
   .im-row .btn { width: 100%; }

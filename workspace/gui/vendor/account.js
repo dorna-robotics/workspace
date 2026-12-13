@@ -79,7 +79,6 @@
     return `<div class="acct-avatar ${cls || ""}${on ? "" : " off"}${pic}" aria-hidden="true">${pic ? "" : on ? esc(initial(status.name || status.email || status.account)) : USER_ICON}${on && status.reachable === false ? '<i class="acct-offdot"></i>' : ""}</div>`;
   }
 
-  const GEAR = `<svg class="acct-nav-gear" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
   function render() {
     if (!document.body) return;
     const on = status && status.logged_in;
@@ -95,9 +94,8 @@
         const sub = on ? (status.org || (status.is_admin ? "Dorna admin" : status.account || "")) : "Offline mode";
         // Settings either way: Updates is there, and an offline robot updates too
         const upd = updates ? `${updates} update${updates === 1 ? "" : "s"}` : "";
-        // reads as the way into Settings: the word and a gear, not only a name
         el.innerHTML = `<button type="button" class="app-nav-link acct-nav-btn" title="${esc((on ? who : "Offline mode") + ", Settings" + (upd ? ", " + upd : ""))}" aria-label="Settings${upd ? ", " + upd : ""}">
-            ${avatar()}${updates ? `<span class="acct-badge" aria-hidden="true">${updates}</span>` : ""}<span class="acct-nav-txt"><span class="acct-nav-who">${esc(who)}</span><span class="acct-nav-sub">${esc(upd ? `Settings, ${upd} available` : sub ? `Settings · ${sub}` : "Settings")}</span></span>${GEAR}</button>`;
+            ${avatar()}${updates ? `<span class="acct-badge" aria-hidden="true">${updates}</span>` : ""}<span class="acct-nav-txt"><span class="acct-nav-who">${esc(who)}</span><span class="acct-nav-sub">${esc(upd ? upd + " available" : sub)}</span></span></button>`;
         el.querySelector("button").onclick = () => openSettings(on ? null : "account");
         continue;
       }
@@ -140,10 +138,10 @@
   const row = (t, d, end) => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
   // the assistant's approvals (gui/ai/settings.py): which of its actions wait for an OK
   const APPROVALS = [
-    ["all", "Ask every time", "Robot moves, device changes, deletions, commands and file edits all wait for your approval."],
-    ["careful", "Ask unless it's a file edit", "File edits go ahead. Robot moves, device changes and anything that can't be undone wait for your approval."],
-    ["motion", "Ask only when the robot moves", "Only launching, starting, resuming, parking or stopping a project waits for your approval."],
-    ["none", "Never ask", "Everything runs without approval, robot moves included. Stay at the robot."],
+    ["all", "Ask every time", "Arm moves, device changes, deletions, commands and file edits all wait for your approval."],
+    ["careful", "Ask unless it's a file edit", "File edits go ahead. Arm moves, device changes and anything that can't be undone wait for your approval."],
+    ["motion", "Ask only when the arm moves", "Only launching, starting, resuming, parking or stopping a project waits for your approval."],
+    ["none", "Never ask", "Everything runs without approval, arm moves included. Stay at the system."],
   ];
   const TAB_ICONS = {
     account: USER_ICON,
@@ -184,7 +182,7 @@
           <div class="set-tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" class="set-tab" data-tab="${k}">${TAB_ICONS[k]}<span>${t}</span>${k === "updates" ? `<span class="set-tab-n"${updates ? "" : " hidden"}>${updates || ""}</span>` : ""}</button>`).join("")}</div>
         </nav>
         <section class="set-main" role="tabpanel"></section>
-        <button type="button" class="btn btn-ghost btn-icon set-x" aria-label="Close settings" title="Close (Esc)">${CLOSE_ICON}</button>
+        <button type="button" class="set-x" aria-label="Close settings" title="Close (Esc)">${CLOSE_ICON}</button>
       </div>`;
     document.body.appendChild(ov);
     settingsEl = ov;
@@ -231,7 +229,7 @@
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">Not logged in</div>
-              <div class="set-row-d">This system runs in offline mode. Log in to use the assistant — new to Dorna? Sign up in the same window.</div></div>${loginBtn}</div>`));
+              <div class="set-row-d">This system runs in offline mode. Log in to use the assistant. New to Dorna? Sign up in the same window.</div></div>${loginBtn}</div>`));
       main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof-row")));
       wirePic(main.querySelector(".set-prof-row"));
       main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
@@ -257,13 +255,13 @@
         const r = await post("/github", { cmd: "unlink", login }).catch(() => ({ ok: false }));
         if (!r.ok) { toast(r.error || "Couldn't remove it", "bad"); b.disabled = false; return; }
         if (status) { status.github_links = r.github_links; status.github = r.github || null; }
-        toast(`${login} removed — it no longer has your projects on GitHub`, "ok");
+        toast(`${login} removed. It no longer has your projects on GitHub`, "ok");
         paintSettings();
       }));
       main.querySelector(".set-logout")?.addEventListener("click", async () => {
         await post("/logout").catch(() => null);         // Settings stays open: Account redraws as logged out
         await refresh();
-        toast("Logged out — this system runs in offline mode", "");
+        toast("Logged out. This system runs in offline mode", "");
       });
     } else if (tab === "updates") {
       main.innerHTML = title("Updates") + `<div class="set-sys"></div>`;
@@ -338,7 +336,6 @@
   // the profile row's Edit: a form row under it — name, organization (and Remove picture)
   // Link GitHub: GitHub's own sign-in in a small window; the Dorna server keeps the (verified)
   // username and shares the account's project repositories with it. Done when status has it.
-  const EXT_ICON = `<svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
   const GH_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`;
   // Settings → Account → GitHub: the account's linked GitHub accounts (each gets every one of
   // the account's project repositories, can edit or can view), and linking another one.
@@ -346,7 +343,7 @@
     const links = (status && status.github_links) || [];
     const off = reach ? "" : " disabled";
     const rows = links.map((g) => row(
-      `${GH_ICON}<a class="ext-link" href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener" title="Open on github.com">${esc(g.login)}${EXT_ICON}</a>`,
+      `${GH_ICON}<a href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener">${esc(g.login)}</a>`,
       g.mine ? "Linked by you" : "Linked by someone on your account",
       `<div class="set-gh-btns"><select class="set-gh-perm" data-login="${esc(g.login)}" aria-label="${esc(g.login)}'s access"${off}>
           <option value="edit"${g.can_edit ? " selected" : ""}>Can edit</option>
@@ -402,10 +399,10 @@
       stopGitHub();
       if (!done) ghErr = p.error ? (/linked to another Dorna account/.test(p.error)
           ? p.error + " Sign in to that Dorna account and remove it under Settings → Account → GitHub, then link it here."
-          : p.error) : p.status === "denied" ? "GitHub linking was cancelled." : "The code expired — try again.";
+          : p.error) : p.status === "denied" ? "GitHub linking was cancelled." : "The code expired. Try again.";
       if (done && status && p.github_links) { status.github_links = p.github_links; status.github = p.github || status.github; }
-      toast(done ? `${p.login} linked — accept GitHub's invitations to see your projects there`
-        : p.error || (p.status === "denied" ? "GitHub linking was cancelled" : "The code expired — try again"), done ? "ok" : "bad");
+      toast(done ? `${p.login} linked. Accept GitHub's invitations to see your projects there`
+        : p.error || (p.status === "denied" ? "GitHub linking was cancelled" : "The code expired. Try again"), done ? "ok" : "bad");
       paintSettings();
     };
     ghFlow.timer = setTimeout(poll, every);
@@ -558,7 +555,7 @@
     ov.id = "acctModal"; ov.className = "acct-overlay";
     ov.innerHTML = `<div class="acct-modal acct-signin" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
       <div class="acct-modal-head"><h2 id="acctTitle"></h2>
-        <button type="button" class="btn btn-ghost btn-icon set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
+        <button type="button" class="set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
       <div class="acct-modal-body"></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) closeLogin(); });
@@ -640,7 +637,7 @@
         if (!j || !j.auth_url) throw new Error((j && j.error) || "Couldn't start Google sign-in.");
       } catch (e) {
         closePopup();
-        return show(cur === "signup" ? "signup" : "login", /isn't set up/.test(e.message) ? "Google sign-in isn't available yet — use email and password." : e.message);
+        return show(cur === "signup" ? "signup" : "login", /isn't set up/.test(e.message) ? "Google sign-in isn't available yet. Use email and password." : e.message);
       }
       if (!document.body.contains(ov)) { closePopup(); return; }
       const reopen = () => { const w = openPopup(j.auth_url, "Opening Google…"); if (w) popup = w; return !!w; };
@@ -661,7 +658,7 @@
         if (p.status === "ok") { clearInterval(watch); closePopup(); return signedIn(p); }
         if (p.status === "expired" || p.status === "denied" || p.status === "none") {
           clearInterval(watch); closePopup();
-          return show("login", "That sign-in expired — try again.");
+          return show("login", "That sign-in expired. Try again.");
         }
         pollTimer = setTimeout(poll, every);
       };
@@ -689,7 +686,7 @@
         const r = await call("confirm", { code: f.code.value });
         if (!r.ok) return r;
         if (st.password) return login();
-        toast("Email confirmed — log in", "ok");
+        toast("Email confirmed. Log in", "ok");
         return show("login");
       },
       forgot: async () => {
@@ -749,7 +746,7 @@
         if (!document.body.contains(ov) || !body.contains(go)) return;      // moved on
         go.disabled = false; go.textContent = label;
         if (r && r.ok === false) {
-          msgEl.textContent = r.error || "Something went wrong — try again.";
+          msgEl.textContent = r.error || "Something went wrong. Try again.";
           const bad = r.field && f.elements[r.field];
           (bad || (/password/i.test(r.error || "") ? f.elements.password : null) || first)?.focus();
         }
@@ -773,7 +770,7 @@
     ov.id = "acctModal"; ov.className = "acct-overlay";
     ov.innerHTML = `<div class="acct-modal" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
       <div class="acct-modal-head"><h2 id="acctTitle">${withPopup ? "Log in or sign up" : "Log in with your phone"}</h2>
-        <button type="button" class="btn btn-ghost btn-icon set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
+        <button type="button" class="set-x acct-x" aria-label="Close" title="Close (Esc)">${CLOSE_ICON}</button></div>
       <div class="acct-modal-body"><div class="acct-state"><span class="acct-spin"></span>${withPopup ? "Opening Dorna sign-in…" : "Getting a code…"}</div></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) closeLogin(); });
@@ -800,7 +797,7 @@
     const popped = !!(popup && !popup.closed);
     body.innerHTML = popped ? `
       <div class="acct-popup">
-        <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-popup-msg">Finish in the window that opened — log in, or choose <b>Sign up</b> if you're new.</span></div>
+        <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-popup-msg">Finish in the window that opened: log in, or choose <b>Sign up</b> if you're new.</span></div>
         <button type="button" class="btn acct-textbtn acct-reopen">Reopen sign-in window</button>
       </div>
       <details class="acct-phone">
@@ -826,7 +823,7 @@
     const reopen = body.querySelector(".acct-reopen");
     if (reopen) reopen.onclick = () => {
       const w = openPopup(signInUrl);
-      if (w) { popup = w; if (msgEl) msgEl.innerHTML = "Finish in the window that opened — log in, or choose <b>Sign up</b> if you're new."; }
+      if (w) { popup = w; if (msgEl) msgEl.innerHTML = "Finish in the window that opened: log in, or choose <b>Sign up</b> if you're new."; }
       else if (phone) { phone.open = true; }
     };
     if (popped) {

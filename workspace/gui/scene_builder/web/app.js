@@ -2934,7 +2934,7 @@ function showBanner(text, onCancel) {
     b.appendChild(msg);
     const cancel = document.createElement("button");
     cancel.textContent = "Cancel";
-    cancel.className = "btn btn-sm btn-ghost";
+    cancel.className = "btn btn-sm";
     cancel.onclick = () => { if (onCancel) onCancel(); };
     b.appendChild(cancel);
     const viewerEl = document.getElementById("viewerArea");
@@ -3106,9 +3106,11 @@ function ensureBuilderBar() {
   try { applyPanMode(); } catch(e) {}
 
   // --- Action buttons in sidebar #sbActions ---
-  function mkAction(svgMarkup, onClick, titleText="") {
+  // the selected part's actions: filled buttons (never text alone), Delete red
+  function mkAction(svgMarkup, onClick, titleText="", cls="btn btn-sm") {
     const b = document.createElement("button");
-    b.className = "btn btn-sm btn-ghost";
+    b.type = "button";
+    b.className = cls;
     b.title = titleText;
     b.innerHTML = svgMarkup;
     const svg = b.querySelector("svg");
@@ -3120,7 +3122,7 @@ function ensureBuilderBar() {
   const actions = document.getElementById("sbActions");
   if (!actions) return;
 
-  const btnRemove = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Delete`, () => removeSelected(), "Delete selected");
+  const btnRemove = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Delete`, () => removeSelected(), "Delete selected", "btn btn-sm btn-danger");
   const btnEdit   = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit`, () => moveSelected(), "Re-attach / edit anchoring");
   const btnFlipX  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4"/><path d="M17 8l4 4-4 4"/><line x1="3" y1="12" x2="21" y2="12" opacity=".3"/></svg> Flip X`, () => flipSelectedAxis("x"), "Flip 90° X");
   const btnFlipY  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-4 4 4 4"/><path d="M16 7l4 4-4 4"/><line x1="12" y1="3" x2="12" y2="21" opacity=".3"/></svg> Flip Y`, () => flipSelectedAxis("y"), "Flip 90° Y");
@@ -4087,7 +4089,7 @@ function openAttachModal(childName, anchorsBySolid, opts = {}) {
 
   function mkBtn(label, primary) {
     const b = document.createElement("button");
-    b.className = primary ? "btn btn-primary" : "btn btn-ghost";
+    b.className = primary ? "btn btn-primary" : "btn";
     b.innerHTML = label;
     return b;
   }
@@ -4429,6 +4431,7 @@ function updateObjectList() {
     const eyeBtn = document.createElement("button");
     eyeBtn.className = "sb-eye-btn" + (isHidden ? " is-hidden" : "");
     eyeBtn.title = isHidden ? "Show" : "Hide";
+    eyeBtn.setAttribute("aria-label", `${isHidden ? "Show" : "Hide"} ${name}`);
     eyeBtn.innerHTML = isHidden
       ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
       : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -8771,7 +8774,7 @@ ensureBuilderBar();
       let resetB = null;
       if (r.component) {
         resetB = document.createElement("button");
-        resetB.className = "btn btn-ghost btn-sm btn-icon";
+        resetB.className = "btn btn-sm btn-icon";
         resetB.style.cssText = "width:18px;height:18px;min-height:18px;padding:0;" +
           "font-size:11px;line-height:1;display:none;";
         resetB.title = "Back to the recipe's own pose";
@@ -9034,7 +9037,7 @@ ensureBuilderBar();
       if (bs.files.length > 1) {
         const del = document.createElement("button");
         del.type = "button";
-        del.className = "btn btn-ghost btn-icon sb-file-del";
+        del.className = "btn btn-icon sb-file-del";
         del.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
         del.title = "Remove file and delete its items from the scene";
         del.setAttribute("aria-label", "Remove file " + fname);

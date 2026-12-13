@@ -81,7 +81,7 @@ const socketUrl = (ws) =>
 const byOrder = (a, b) => (a.dir === b.dir ? b.mtime - a.mtime : a.dir ? -1 : 1);
 
 function fmtSize(n) {
-  if (!n) return "—";
+  if (!n) return "-";
   const u = ["B", "KB", "MB", "GB"];
   let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
@@ -154,7 +154,7 @@ function putFile(url, file, onPct) {
       let d = {}; try { d = JSON.parse(x.responseText); } catch {}
       x.status < 300 ? ok(d) : fail(new Error(d.error || `upload failed (${x.status})`));
     };
-    x.onerror = () => fail(new Error("upload failed — connection lost"));
+    x.onerror = () => fail(new Error("upload failed: connection lost"));
     x.send(file);
   });
 }
@@ -355,8 +355,8 @@ export function openFileBrowser(opts = {}) {
     syncWritable();
     q(".fb-where").innerHTML =
       `<span class="fb-path" title="${data.abs || ""}">${data.abs || ""}</span>` +
-      (readOnly ? `<span class="fb-default" title="launch.yaml folders: read_only: true — browse and download only">read-only</span>` : "") +
-      (data.live ? "" : `<span class="fb-default" title="this server cannot watch the folder — reopen it to refresh">not live</span>`);
+      (readOnly ? `<span class="fb-default" title="launch.yaml folders: read_only: true, browse and download only">read-only</span>` : "") +
+      (data.live ? "" : `<span class="fb-default" title="this server cannot watch the folder. Reopen it to refresh">not live</span>`);
     entries = data.entries;
     render();
   }
@@ -366,7 +366,7 @@ export function openFileBrowser(opts = {}) {
     if (!entries.length) {
       list.innerHTML = readOnly
         ? `<div class="fb-empty">Nothing here yet.</div>`
-        : `<div class="fb-empty">Nothing here yet — <b>Upload</b> adds the first file.</div>`;
+        : `<div class="fb-empty">Nothing here yet. <b>Upload</b> adds the first file.</div>`;
       return;
     }
     const frag = document.createDocumentFragment();
@@ -391,7 +391,7 @@ export function openFileBrowser(opts = {}) {
     // A file downloads as itself, a folder as a zip (streamed by the
     // server, so a large run folder never sits in memory).
     const dl = document.createElement("a");
-    dl.className = "btn btn-ghost btn-sm btn-icon";
+    dl.className = "btn btn-sm btn-icon";
     dl.title = e.dir ? `Download ${e.name} as a zip` : `Download ${e.name}`;
     dl.href = api(wsName, root, `?path=${encodeURIComponent(e.path)}&${e.dir ? "zip" : "download"}=1`);
     dl.setAttribute("download", e.dir ? `${e.name}.zip` : e.name);
@@ -401,7 +401,7 @@ export function openFileBrowser(opts = {}) {
     acts.appendChild(dl);
     if (!readOnly) {
       const del = document.createElement("button");
-      del.className = "btn btn-ghost btn-sm btn-icon fb-del";
+      del.className = "btn btn-sm btn-icon fb-del";
       del.title = e.dir ? `Delete the folder ${e.name}` : `Delete ${e.name}`;
       del.setAttribute("aria-label", del.title);
       del.innerHTML = svg(ICON.trash, 13);

@@ -87,7 +87,7 @@ export const flowchartOpen = () => !!view && !view.hidden;
 
 function chooseStart() {
   view.innerHTML = `<div class="dv-flow-empty"><h3>No flowchart yet</h3>
-    <p>A project has one workflow, for one sample — the scheduler runs the batch. Describe it to the AI, or start a blank chart here.</p>
+    <p>A project has one workflow, for one sample; the scheduler runs the batch. Describe it to the AI, or start a blank chart here.</p>
     <div class="dv-flow-row dv-flow-center">
       <button class="btn btn-primary" id="afBlank" type="button">Blank chart</button></div></div>`;
   view.querySelector("#afBlank").onclick = () => {
@@ -310,7 +310,7 @@ function side() {
     box.innerHTML = `<div class="section-label">Flowchart</div>
       <label class="dv-kw"><span>Title</span><input class="input" id="afDocTitle" value="${esc(doc.title || "")}"></label>
       <label class="dv-kw"><span>One item is a</span><input class="input" id="afItem" value="${esc((doc.item || {}).name || "sample")}"></label>
-      <div class="muted">A project has one workflow, for one sample — the scheduler runs the batch. Drag from a node's dot to connect; click to edit; drag the canvas to pan, wheel to zoom.</div>
+      <div class="muted">A project has one workflow, for one sample; the scheduler runs the batch. Drag from a node's dot to connect; click to edit; drag the canvas to pan, wheel to zoom.</div>
       ${(doc.notes || []).length ? `<div class="section-label">Notes</div>${doc.notes.map((n) => `<div class="muted">${esc(n.text)}</div>`).join("")}` : ""}`;
     box.querySelector("#afDocTitle").oninput = (e) => { doc.title = e.target.value; dirty = true; status(); };
     box.querySelector("#afItem").oninput = (e) => { doc.item = { ...(doc.item || {}), name: e.target.value.trim() || "sample" }; dirty = true; status(); };
@@ -341,7 +341,7 @@ function side() {
   box.innerHTML = `<div class="section-label">${esc((KINDS[n.kind] || {}).label || n.kind)}</div>
     <label class="dv-kw"><span>Text</span><textarea class="input" data-k="label" rows="3">${esc(n.label || "")}</textarea></label>
     <label class="dv-kw"><span>Kind</span><select class="input" data-k="kind">${Object.keys(KINDS).map((k) => `<option value="${k}" ${k === n.kind ? "selected" : ""}>${KINDS[k].label}</option>`).join("")}</select></label>
-    <label class="dv-kw"><span>Lane</span><select class="input" data-k="lane"><option value="">—</option>${lanes.map((l) => `<option value="${esc(l.id)}" ${l.id === n.lane ? "selected" : ""}>${esc(l.label)}</option>`).join("")}<option value="__new">New lane…</option></select></label>
+    <label class="dv-kw"><span>Lane</span><select class="input" data-k="lane"><option value="">None</option>${lanes.map((l) => `<option value="${esc(l.id)}" ${l.id === n.lane ? "selected" : ""}>${esc(l.label)}</option>`).join("")}<option value="__new">New lane…</option></select></label>
     ${n.kind === "step" || n.kind === "measure" ? f("duration", "Time estimate (s)", n.duration, "number", 'min="1"')
       + f("tool", "Tool", n.tool) + f("device", "Device (when not the robot)", n.device)
       + `<label class="dv-kw"><span>Runs</span><select class="input" data-k="scope"><option value="item" ${n.scope !== "run" ? "selected" : ""}>once per ${esc((doc.item || {}).name || "sample")}</option><option value="run" ${n.scope === "run" ? "selected" : ""}>once per run</option></select></label>` : ""}
@@ -354,7 +354,7 @@ function side() {
       ${onKind === "measure" ? `<label class="dv-kw"><span>Reading</span><select class="input" id="afOnMeasure">${measures.map((m) => `<option value="${esc(m.id)}" ${m.id === on.measure ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select></label>` : ""}
       ${onKind === "field" ? f("on_field", "Field", on.field) + f("on_is", "Is", on.is) : ""}
       ${f("max_attempts", "Loop limit (tries)", n.max_attempts, "number", 'min="1"')}
-      <label class="dv-kw"><span>When the tries run out</span><select class="input" data-k="exhausted"><option value="">—</option>${doc.nodes.filter((x) => x.id !== n.id).map((x) => `<option value="${esc(x.id)}" ${x.id === n.exhausted ? "selected" : ""}>${esc(String(x.label || x.id).slice(0, 60))}</option>`).join("")}</select></label>` : ""}
+      <label class="dv-kw"><span>When the tries run out</span><select class="input" data-k="exhausted"><option value="">None</option>${doc.nodes.filter((x) => x.id !== n.id).map((x) => `<option value="${esc(x.id)}" ${x.id === n.exhausted ? "selected" : ""}>${esc(String(x.label || x.id).slice(0, 60))}</option>`).join("")}</select></label>` : ""}
     ${n.filled ? `<div class="section-label">Filled in</div>${n.filled.map((x) => `<div class="muted">${esc(x.was)} → <b>${esc(x.now)}</b> · ${esc(x.from)}</div>`).join("")}` : ""}
     <div class="muted">id: ${esc(n.id)}</div>`;
   const setVal = (k, v) => {
@@ -476,7 +476,7 @@ async function save() {
   try { r = await api.post("/flowchart", { name, doc: toDoc() }); }
   catch (e) { toast(e.message || "couldn't save", "bad"); return; }
   if (r.saved) { dirty = false; toast("Flowchart saved"); onSaved && onSaved(); }
-  else toast("Not saved — the chart doesn't check out (see below)", "bad");
+  else toast("Not saved: the chart doesn't check out (see below)", "bad");
   status(r.check);
 }
 

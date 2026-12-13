@@ -48,7 +48,7 @@ export function openComponentBuilder({ api, type: editType = null, onSaved = nul
       <div class="cb-head"><h3 id="cbTitle">${editType ? `Edit component · ${esc(editType)}` : "Build a component"}</h3>
         <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close">${ICON.x}</button></div>
       <div class="cb-body">
-        <div class="cb-view"><canvas></canvas><div class="cb-drop">Drop a model here — .glb, .obj with its .mtl and pictures, .step, .stl — or choose it on the right</div>
+        <div class="cb-view"><canvas></canvas><div class="cb-drop">Drop a model here (.glb, .obj with its .mtl and pictures, .step, .stl) or choose it on the right</div>
           <div class="cb-tags"></div>
           <div class="cb-ctrl">
             <button class="on" id="cbGrid" type="button" title="Grid" aria-label="Grid" aria-pressed="true">${ICON.grid}</button>
@@ -68,12 +68,12 @@ export function openComponentBuilder({ api, type: editType = null, onSaved = nul
           <label class="dv-kw"><span>Description</span><input class="input" id="cbDesc" placeholder="What it is and how it's used"></label>
           <div class="cb-row"><label class="dv-kw"><span>Kind</span><select class="input" id="cbKind"></select></label>
             <div class="cb-row" id="cbSet"></div></div>
-          <div class="muted dv-small" id="cbKindNote">The kind is guessed from the model's shape and name — a tube, rack, cap holder… starts with the anchors Workspace's own parts of that kind have.</div>
+          <div class="muted dv-small" id="cbKindNote">The kind is guessed from the model's shape and name: a tube, rack, cap holder… starts with the anchors Workspace's own parts of that kind have.</div>
 
           <div class="cb-sec"><span class="section-label">Ask the assistant</span></div>
           <div class="muted dv-small" id="cbHoles"></div>
           <div class="cb-measure" id="cbMeasure" aria-live="polite" hidden></div>
-          <div class="cb-chat" id="cbChat"><div class="muted dv-small">Describe the anchors and collision boxes you want — e.g. “one slot on top of each peg, A1–H12, rz 45”, “a place anchor at the bottom of each of the 24 holes”, or “one box for the base and one for the post”. You can still edit everything below.</div></div>
+          <div class="cb-chat" id="cbChat"><div class="muted dv-small">Describe the anchors and collision boxes you want, e.g. “one slot on top of each peg, A1–H12, rz 45”, “a place anchor at the bottom of each of the 24 holes”, or “one box for the base and one for the post”. You can still edit everything below.</div></div>
           <div class="cb-row cb-ask"><textarea class="input" id="cbAsk" rows="2" placeholder="Describe what the part needs…"></textarea>
             <button class="btn btn-primary" id="cbSend" type="button">Send</button></div>
 
@@ -179,7 +179,7 @@ async function loadExisting(type) {
   st.anchors = Object.entries(r.anchors || {}).map(([name, p]) => ({ name, p: p.map(Number), fixed: name === "center" }));
   st.boxes = (r.collision_boxes || []).map((b) => ({ c: b.pose.slice(0, 3).map(Number), s: b.scale.map(Number) }));
   renderTables(); sync();
-  if (!r.glb) { say("This component has no model yet — choose its model file."); return; }
+  if (!r.glb) { say("This component has no model yet. Choose its model file."); return; }
   // the stored model is already in Workspace's frame — millimetres, Z up — and
   // stays as it is: units and up axis apply to a newly chosen file only
   $("#cbUnits").value = "1"; $("#cbUp").value = "z";
@@ -199,11 +199,11 @@ async function loadExisting(type) {
 async function remove(type) {
   const used = st.inUse(type);
   if (used.length) {
-    say(`${type} is in the Scene builder's scene (${used.slice(0, 6).join(", ")}${used.length > 6 ? "…" : ""}) — remove it there and save the scene first`, true);
+    say(`${type} is in the Scene builder's scene (${used.slice(0, 6).join(", ")}${used.length > 6 ? "…" : ""}). Remove it there and save the scene first`, true);
     return;
   }
   const me = st;
-  if (!(await confirmIt(`Delete ${type}?`, `Its folder components/${type}/ — class and model — is removed from this project.`, "Delete"))) return;
+  if (!(await confirmIt(`Delete ${type}?`, `Its folder components/${type}/ (class and model) is removed from this project.`, "Delete"))) return;
   const d = await jpost(`${me.api}/part`, { type, delete: true });
   if (!d.ok) { if (me === st) say(d.error || "Couldn't delete it", true); return; }
   if (me === st) close();
@@ -446,7 +446,7 @@ function useGlb(buf, name, note) {
   loader(me).parse(buf, "", (gltf) => {
     if (me !== st) return;
     onModel(gltf.scene, name);
-    if (note) say(`Converted to ${name} — ${note}`, true);
+    if (note) say(`Converted to ${name}: ${note}`, true);
   }, (err) => me === st && say("Couldn't read that model: " + err.message, true));
 }
 
@@ -471,7 +471,7 @@ function onModel(obj, fname, refit) {
   const H = r1(bb.max.z);
   const off = Math.hypot(c.x, c.y) > 2 || Math.abs(bb.min.z) > 1;
   $("#cbDims").innerHTML = `${esc(fname)} · ${st.dims[0]} × ${st.dims[1]} × ${st.dims[2]} mm`
-    + (off ? ` · <span class="cb-warn">origin isn't at the base center (bottom z ${r1(bb.min.z)}, center ${r1(c.x)}, ${r1(c.y)}) — anchors are relative to the file's origin</span>` : "");
+    + (off ? ` · <span class="cb-warn">origin isn't at the base center (bottom z ${r1(bb.min.z)}, center ${r1(c.x)}, ${r1(c.y)}). Anchors are relative to the file's origin</span>` : "");
   // start from the geometry: center, top, place; one box around the part (an
   // edited part keeps its own; a place the user set by hand stays where they put it)
   const userPlace = st.anchors.find((a) => a.name === "place" && a.user);
@@ -543,7 +543,7 @@ async function applyTemplate(kind) {
   const opt = [...$("#cbKind").options].find((o) => o.value === r.kind);
   const label = opt ? opt.textContent.replace(/^Auto: /, "").replace(/ \(from .*\)$/, "") : r.kind;
   $("#cbKindNote").textContent = `${label}${st.kindFrom ? ` (${st.kindFrom})` : ""}: started from Workspace's ${label.toLowerCase()} anchors`
-    + (notes.length ? " — " + notes.join("; ") : "") + ". Ask the assistant to adjust anything.";
+    + (notes.length ? ": " + notes.join("; ") : "") + ". Ask the assistant to adjust anything.";
   renderSettings(); renderTables(); sync();
 }
 
@@ -828,7 +828,7 @@ function renderMeasure() {
   if (st.pegs.length) said.push(`${st.pegs.length} peg${st.pegs.length === 1 ? "" : "s"} Ø ${avg(st.pegs)} mm` + (gp && gp.rows * gp.cols > 1 ? ` (${gp.rows} × ${gp.cols}, ${gp.pitch[0]} mm pitch)` : ""));
   if (st.holes.length) said.push(`${st.holes.length} hole${st.holes.length === 1 ? "" : "s"} Ø ${avg(st.holes)} mm` + (gh && gh.rows * gh.cols > 1 ? ` (${gh.rows} × ${gh.cols})` : ""));
   h.textContent = said.length ? `Measured: ${said.join(", ")}`
-    : "Measured: no holes or pegs seen from above" + (st.meshState === "ok" ? " — the assistant can measure the sides and underside" : "");
+    : "Measured: no holes or pegs seen from above" + (st.meshState === "ok" ? "; the assistant can measure the sides and underside" : "");
   const s = st.meshState;
   m.hidden = !s;
   m.className = "cb-measure" + (s === "bad" ? " bad" : s === "ok" ? " ok" : "");

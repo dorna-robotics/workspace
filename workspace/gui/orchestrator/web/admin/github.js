@@ -129,10 +129,11 @@ export function extLink(u) {
   return `<a href="${esc(href)}" target="_blank" rel="noopener" class="ext-link"><span>${esc(text)}</span>${EXT}</a>`;
 }
 
-// the same rows as Settings (account.css): a title, a line, its one plain button;
-// none looks more important than the others, and a button with nothing to do is off
+// the same rows as Settings (account.css): a title, a line, its one button. The
+// next thing to do is blue (Pull, else Push, else Save to GitHub); a button with
+// nothing to do is off
 const row = (t, d, b = "", cls = "") => `<div class="set-row${cls ? " " + cls : ""}"><div class="set-row-main"><div class="set-row-t">${t}</div><div class="set-row-d">${d}</div></div>${b}</div>`;
-const btn = (act, label, extra = "") => `<button class="btn" data-gh="${act}"${extra}>${esc(label)}</button>`;
+const btn = (act, label, extra = "", primary = false) => `<button class="btn${primary ? " btn-primary" : ""}" data-gh="${act}"${extra}>${esc(label)}</button>`;
 
 function render() {
   const g = gh, n = (g.changes || []).length;
@@ -144,11 +145,12 @@ function render() {
   else if (g.behind) {
     line = `GitHub has ${plural(g.behind, "newer change")}, made outside this system. Nothing changes here until you pull.`;
     act = g.run_active ? btn("pull", "Pull", ` disabled title="A run is in progress. Pull after it finishes."`)
-      : btn("pull", busy === "pull" ? "Pulling…" : "Pull");
+      : btn("pull", busy === "pull" ? "Pulling…" : "Pull", "", true);
   } else if (g.ahead || (!g.on_github && g.head)) {
     line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
-    act = btn("push", busy === "push" ? "Pushing…" : "Push");
+    act = btn("push", busy === "push" ? "Pushing…" : "Push", "", true);
   } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
+  const next = !act && (n || !g.git);       // nothing to pull or push: saving is the next step
   if (!act) act = btn("pull", "Pull", ` disabled title="Up to date"`);
   const saved = n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet.";
   const files = (fs) => fs.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
@@ -156,7 +158,7 @@ function render() {
   body.innerHTML = `
     <div class="set-group">
       ${row("Repository", extLink(g.url), btn("check", busy === "check" ? "Checking…" : "Check", ` title="Look on GitHub for changes made outside this system"`))}
-      ${row("Saved on this system", esc(saved), btn("save", "Save to GitHub", n || !g.git ? "" : " disabled"))}
+      ${row("Saved on this system", esc(saved), btn("save", "Save to GitHub", n || !g.git ? "" : " disabled", next))}
       ${row("On GitHub", esc(line), act)}
       ${g.origin ? row("Imported from", extLink(g.origin), btn("latest", "Get latest", ` title="Bring in the newest version from the repository it was imported from"`)) : ""}
       ${both || conflicts ? row("Changed on two systems", "Dorna AI brings GitHub's changes in, combines the edits that overlap (asking you where they truly disagree) and pushes, after you approve.", btn("ask", "Ask Dorna AI"), "gh-ask") : ""}

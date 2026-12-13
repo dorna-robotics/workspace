@@ -30,15 +30,6 @@
   --reply-bg:     #2a2717;
   --reply-border: #454024;
   --reply-text:   #f2ead0;
-  /* A plain button: a raised fill one step off every surface it sits on
-     (cards, the grey page, grey rows, dialogs) plus an edge that reads on
-     all of them, so a button never looks like text. */
-  --btn-bg:      #3a3a3c;
-  --btn-bg-h:    #48484a;
-  --btn-bg-a:    #545458;
-  --btn-border:  rgba(255,255,255,0.16);
-  --btn-border-h: rgba(255,255,255,0.28);
-  --btn-shadow:  0 1px 2px rgba(0,0,0,0.4);
   --radius:    14px;             /* legacy alias — prefer the named scale below */
 
   /* ── Radius scale ─────────────────────────────────────────────────── */
@@ -117,12 +108,6 @@
   --glow-ok:   0 0 10px rgba(36,138,61,0.40);
   --glow-warn: 0 0 8px  rgba(199,124,10,0.35);
   --glow-bad:  0 0 8px  rgba(215,0,21,0.40);
-  --btn-bg:      #ffffff;
-  --btn-bg-h:    #f5f5f7;
-  --btn-bg-a:    #e5e5ea;
-  --btn-border:  rgba(0,0,0,0.18);
-  --btn-border-h: rgba(0,0,0,0.30);
-  --btn-shadow:  0 1px 2px rgba(0,0,0,0.08);
 }
 
 /* ── Reset ────────────────────────────────────────────────────────────── */
@@ -175,73 +160,52 @@ a:hover { color: var(--accent-h); }
 .spacer { flex: 1; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ── Buttons ──────────────────────────────────────────────────────────────
-   Every button looks like a button: a raised fill, a visible 1 px edge and
-   a small shadow, in both themes and on every surface. Never text alone,
-   never grey on grey. Variants change the fill, never drop the edge. */
-/* .btn sets display, which beats the browser's own [hidden] rule */
-.btn[hidden] { display: none !important; }
+/* ── Buttons ──────────────────────────────────────────────────────────── */
 .btn {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 13px;
+  padding: 7px 14px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--btn-border);
-  background: var(--btn-bg);
+  border: none;
+  background: var(--surface2);
   color: var(--text);
-  box-shadow: var(--btn-shadow);
   font-family: var(--font);
   font-size: var(--text-md);
   font-weight: 500;
   cursor: pointer;
-  text-decoration: none;
   transition:
-    background   var(--motion-fast) var(--ease),
-    border-color var(--motion-fast) var(--ease),
-    color        var(--motion-fast) var(--ease),
-    opacity      var(--motion-fast) var(--ease),
-    transform    var(--motion-fast) var(--ease),
-    box-shadow   var(--motion-fast) var(--ease);
+    background  var(--motion-fast) var(--ease),
+    color       var(--motion-fast) var(--ease),
+    opacity     var(--motion-fast) var(--ease),
+    transform   var(--motion-fast) var(--ease),
+    box-shadow  var(--motion-fast) var(--ease);
   white-space: nowrap;
   line-height: 1;
   user-select: none;
   letter-spacing: -0.01em;
 }
-.btn:hover:not(:disabled) { background: var(--btn-bg-h); border-color: var(--btn-border-h); }
-.btn:active:not(:disabled) { background: var(--btn-bg-a); box-shadow: none; transform: scale(0.97); }
+.btn:hover:not(:disabled) { background: var(--surface3); }
 .btn:focus-visible { outline: none; box-shadow: var(--glow); }
-/* Disabled: still a button (the edge stays), clearly not pressable. */
-.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
-.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.btn-primary:hover:not(:disabled) { background: var(--accent-h); border-color: var(--accent-h); }
-.btn-primary:active:not(:disabled) { background: var(--accent-h); }
+.btn-primary { background: var(--accent); color: #fff; font-weight: 600; }
+.btn-primary:hover:not(:disabled) { background: var(--accent-h); }
 
-.btn-danger { background: rgba(255,69,58,0.12); border-color: rgba(255,69,58,0.45); color: var(--red); }
-.btn-danger:hover:not(:disabled) { background: rgba(255,69,58,0.22); border-color: rgba(255,69,58,0.65); }
-.btn-danger:active:not(:disabled) { background: rgba(255,69,58,0.30); }
+.btn-danger { background: rgba(255,69,58,0.12); color: var(--red); }
+.btn-danger:hover:not(:disabled) { background: rgba(255,69,58,0.22); }
 
 /* Park-graceful — solid orange, mirrors .btn-primary's "solid accent
    + white text" shape so it reads at the same saturation as the
    pendant Park button even without an inset border. */
-.btn-warn { background: #ff7a3f; border-color: #ff7a3f; color: #fff; font-weight: 600; }
-.btn-warn:hover:not(:disabled) { background: #ff6a2a; border-color: #ff6a2a; }
-.btn-warn:active:not(:disabled) { background: #ff6a2a; }
-[data-theme="light"] .btn-warn { background: #d8651e; border-color: #d8651e; color: #fff; }
-[data-theme="light"] .btn-warn:hover:not(:disabled) { background: #c4541a; border-color: #c4541a; }
+.btn-warn { background: #ff7a3f; color: #fff; font-weight: 600; }
+.btn-warn:hover:not(:disabled) { background: #ff6a2a; }
+[data-theme="light"] .btn-warn { background: #d8651e; color: #fff; }
+[data-theme="light"] .btn-warn:hover:not(:disabled) { background: #c4541a; }
 
-/* Quiet button: no fill, but the same visible edge, so it is still
-   plainly a button. Full text colour, not grey. */
-.btn-ghost { background: transparent; color: var(--text); box-shadow: none; }
-.btn-ghost:hover:not(:disabled) { background: var(--btn-bg-h); }
-
-/* Top bars keep their icon buttons edge-free (burger, back, fullscreen,
-   theme, AI, account): an icon on the bar, with a clear round hover. */
-.topbar .btn-ghost.btn-icon, .ws-header .btn-ghost.btn-icon,
-.sb-header .btn-ghost.btn-icon, .pendant-nav .btn-ghost.btn-icon { border-color: transparent; }
-.topbar .btn-ghost.btn-icon:hover:not(:disabled), .ws-header .btn-ghost.btn-icon:hover:not(:disabled),
-.sb-header .btn-ghost.btn-icon:hover:not(:disabled), .pendant-nav .btn-ghost.btn-icon:hover:not(:disabled) { background: var(--surface2); border-color: var(--btn-border); }
+.btn-ghost { background: transparent; color: var(--muted); }
+.btn-ghost:hover:not(:disabled) { background: var(--surface2); color: var(--text); }
 
 /* Size variants — all in the .btn family share ``--radius-sm`` so a
    smaller button doesn't end up squarer than its larger sibling. */
@@ -275,12 +239,20 @@ a:hover { color: var(--accent-h); }
 }
 .btn-lg   { padding: 10px 16px; font-size: var(--text-lg); border-radius: var(--radius-md); }
 .btn-icon { padding: 5px 8px; }
-.btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.btn.active { background: var(--accent-dim); color: var(--accent); }
 
-/* Button light overrides: the tokens carry the theme; only the tinted
-   variants need their light hues. */
-[data-theme="light"] .btn-danger  { background: rgba(215,0,21,0.06); border-color: rgba(215,0,21,0.40); color: var(--red); }
-[data-theme="light"] .btn-danger:hover:not(:disabled) { background: rgba(215,0,21,0.12); border-color: rgba(215,0,21,0.60); }
+/* Button light overrides */
+[data-theme="light"] .btn       { background: rgba(0,0,0,0.07); color: var(--text); }
+[data-theme="light"] .btn:hover:not(:disabled) { background: rgba(0,0,0,0.11); }
+[data-theme="light"] .btn-primary { background: var(--accent); color: #fff; }
+[data-theme="light"] .btn-primary:hover:not(:disabled) { background: var(--accent-h); }
+[data-theme="light"] .btn-danger  { background: rgba(215,0,21,0.08); color: var(--red); }
+[data-theme="light"] .btn-danger:hover:not(:disabled) { background: rgba(215,0,21,0.14); }
+[data-theme="light"] .btn-ghost   { background: transparent; color: var(--muted); }
+[data-theme="light"] .btn-ghost:hover:not(:disabled) { background: rgba(0,0,0,0.04); color: var(--text); }
+[data-theme="light"] .btn.active  { background: var(--accent-dim); color: var(--accent); }
+[data-theme="light"] .btn-warn    { background: #d8651e; color: #fff; }
+[data-theme="light"] .btn-warn:hover:not(:disabled) { background: #c4541a; }
 
 /* One size for every button in a window (dialogs, Settings) and in a
    page's tool bar: 44 px (a tablet finger), the same text as everywhere.
@@ -295,14 +267,12 @@ a:hover { color: var(--accent-h); }
    Recipes / Replay, Main / Parameters, GitHub link / Zip / Folder, 3D /
    Schedule): a sunken track, the chosen one raised. 44 px tall. */
 .seg { display: inline-flex; gap: var(--space-1); padding: var(--space-1); background: var(--surface2); border-radius: var(--radius-sm); flex: none; }
-.seg > button { min-height: 44px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-xs); background: transparent;
-  color: var(--text); font: 500 var(--text-md) var(--font); cursor: pointer; white-space: nowrap;
+.seg > button { min-height: 36px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-xs); background: transparent;
+  color: var(--muted); font: 600 var(--text-md) var(--font); cursor: pointer; white-space: nowrap;
   transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
-.seg > button:hover:not(.on):not(.active) { background: color-mix(in srgb, var(--btn-bg) 55%, transparent); }
+.seg > button:hover { color: var(--text); }
 .seg > button:focus-visible { outline: none; box-shadow: var(--glow); }
-/* every name in full text colour (grey was hard to read); the chosen one is
-   raised: its own fill, an edge and a shadow, never colour alone */
-.seg > button.on, .seg > button.active { background: var(--btn-bg); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--btn-border), var(--btn-shadow); }
+.seg > button.on, .seg > button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 .seg.seg-fill { display: flex; }
 .seg.seg-fill > button { flex: 1; }
 
@@ -333,7 +303,6 @@ a:hover { color: var(--accent-h); }
 .pill.warn { background: rgba(255,159,10,0.18); color: var(--amber); }
 .pill.bad  { background: rgba(255,69,58,0.18);  color: var(--red); }
 .pill.off  { background: var(--surface2); color: var(--muted); }
-.pill.info { background: var(--accent-dim); color: var(--accent); }
 
 [data-theme="light"] .pill.ok   { background: rgba(36,138,61,0.12);  color: var(--green); }
 [data-theme="light"] .pill.warn { background: rgba(199,124,10,0.12); color: var(--amber); }
@@ -443,15 +412,13 @@ a:hover { color: var(--accent-h); }
   border-radius: var(--radius-sm);
   color: var(--text);
   padding: 9px 14px;
-  min-height: 44px;
-  box-sizing: border-box;
   font-family: var(--font);
   font-size: var(--text-md);
   outline: none;
   transition: border-color var(--motion-med) var(--ease), box-shadow var(--motion-med) var(--ease);
 }
 .input:focus { border-color: var(--accent); box-shadow: var(--glow); }
-.input::placeholder { color: var(--muted); }
+.input::placeholder { color: var(--muted2); }
 [data-theme="light"] .input { background: var(--surface); border-color: var(--border); }
 
 /* ── Section Label ────────────────────────────────────────────────────── */
@@ -486,7 +453,7 @@ a:hover { color: var(--accent-h); }
   gap: var(--space-3);
 }
 .meta-row:last-child { border-bottom: none; }
-.meta-key { color: var(--text); font-size: var(--text-sm); font-weight: 600; flex-shrink: 0; }
+.meta-key { color: var(--muted); font-size: var(--text-sm); font-weight: 500; flex-shrink: 0; }
 .meta-val {
   color: var(--text); font-weight: 500; text-align: right;
   max-width: 200px; overflow: hidden; text-overflow: ellipsis;
@@ -914,3 +881,7 @@ html:not(.ai-ready) .msg-acts:not(:has(.btn:not(.msg-ask-ai))) { display: none; 
 /* a link that opens another site: its words, then the open-outside icon, apart */
 .ext-link { display: inline-flex; align-items: center; gap: var(--space-2); }
 .ext-link .ext-ic { flex: none; opacity: .8; }
+
+/* .btn sets display, which beats the browser's own [hidden] rule */
+.btn[hidden] { display: none !important; }
+.pill.info { background: var(--accent-dim); color: var(--accent); }

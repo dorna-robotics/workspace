@@ -185,7 +185,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .dv-lbl { font-size: var(--text-sm); font-weight: 600; color: var(--muted); min-height: 44px; display: inline-flex; align-items: center; }
 /* a button's word in the bar: the button's own colour and weight (.dv-lbl is a form label) */
 .dv-blbl { color: inherit; font-weight: inherit; }
-.dv-sec { display: flex; flex-direction: column; gap: var(--space-3); border-top: 1px solid var(--border2); padding-top: var(--space-2); }
+.dv-sec { display: flex; flex-direction: column; gap: var(--space-3); border-top: 1px solid var(--border2); padding: var(--space-2) 0 0;
+  /* /orchestrator/style.css (loaded for the GitHub and Files dialogs) has its own .dv-sec, a caps heading: not here */
+  font: inherit; text-transform: none; letter-spacing: normal; color: inherit; }
 .dv-sec > .dv-grp { margin-bottom: 0; }
 .dv-note { font-size: var(--text-sm); color: var(--muted); line-height: 1.45; padding: var(--space-3) var(--space-4); background: var(--surface2); border-radius: var(--radius-sm); }
 .dv-warn { color: var(--amber); }
@@ -316,8 +318,11 @@ button.dv-dev:focus-visible { outline: none; box-shadow: var(--glow); }
 .cb-caps { margin-bottom: var(--space-1); }
 .cb-del { flex: none; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--muted); cursor: pointer; }
-button.cb-del { width: 44px; height: 44px; border: 1px solid var(--btn-border); color: var(--text); }
-button.cb-del:hover { background: var(--btn-bg-h); border-color: var(--btn-border-h); color: var(--red); }
+/* a field's delete: a filled button like .btn, red on hover */
+button.cb-del { width: 44px; height: 44px; background: var(--surface2); color: var(--text); }
+[data-theme="light"] button.cb-del { background: rgba(0,0,0,0.07); }
+button.cb-del:hover { background: var(--surface3); color: var(--red); }
+[data-theme="light"] button.cb-del:hover { background: rgba(0,0,0,0.11); }
 button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow: var(--glow); }
 .cb-disc { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text); font: 600 var(--text-sm) var(--font); cursor: pointer; }
@@ -367,14 +372,14 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-bar .dv-act-n { flex: none; gap: var(--space-2); }
 .dv-menu-list a b { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 500; }
 .dv-menu-list a b .ext-ic { color: var(--muted); }
-.dv-info-d { font-family: var(--mono); overflow-wrap: anywhere; }
 /* The bar keeps every control at every width; what gives way, in order:
    the selection line, the long labels (New component → New), the state
-   pill's word (its dot and colour stay; hover names it), the icons, and on
+   pill's word (its dot and colour stay; hover names it), and on
    a portrait tablet the view switch becomes a dropdown. */
-.dv-select { display: none !important; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--btn-border); border-radius: var(--radius-sm); background: var(--btn-bg);
-  box-shadow: var(--btn-shadow); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+.dv-select { display: none !important; min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface2);
+  color: var(--text); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
 .dv-select:focus-visible { outline: none; box-shadow: var(--glow); }
+[data-theme="light"] .dv-select { background: rgba(0,0,0,0.07); }
 /* What gives way is measured, not a fixed width (dev.js fitBar): data-fit
    lists the steps the bar needed to fit, in this order. */
 .dv-bar[data-fit~="1"] .dv-long { display: none; }

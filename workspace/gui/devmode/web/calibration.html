@@ -10,7 +10,7 @@
 <style>
 /* Calibration — Developer mode › Calibration (from the mockup in
    docs/internal/calibration_mockups/). The plan is plan.py over the
-   project; the steps run on gui/calibration/run.py — on the real robot or
+   project; the steps run on gui/calibration/run.py — on the real system or
    the simulated one, as the robot switch says. */
 body { min-height: 100vh; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); }
@@ -188,7 +188,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
     <div class="page-head">
       <div class="spacer"></div>
       <span class="row" id="simNote" hidden></span>
-      <label class="switch" id="robotSimSw" title="The robot's simulation mode, in the scene (the same switch as the robot's on Workflow). Simulated: the calibration and Home rail run on the simulated robot and nothing is saved. Real robot: they drive the real robot and each measured point is saved."><input type="checkbox" id="robotSim" aria-label="Simulated robot"/><span id="robotSimTxt">Simulated</span></label>
+      <label class="switch" id="robotSimSw" title="The system's simulation mode, in the scene (the same switch as the system's on Workflow). Simulated: the calibration and Home rail run on the simulated system and nothing is saved. Real system: they drive the real system and each measured point is saved."><input type="checkbox" id="robotSim" aria-label="Simulated system"/><span id="robotSimTxt">Simulated</span></label>
       <button class="btn" id="btnChange" title="Build the plan again from the project files">Rebuild plan</button>
     </div>
     <div class="setup-grid">
@@ -197,30 +197,30 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
           <div class="row"><h2>Your bench</h2><div class="spacer"></div>
             <span class="row muted"><span class="mark ok">✓</span>calibrated <span class="mark warn">!</span>partly <span class="mark bad">!</span>not yet</span></div>
           <div id="benchMap"></div>
-          <div class="fig-cap"><span>Seen from above, robot hidden. Boxes mark the stations you picked.</span><span class="mono" id="sceneFiles"></span></div>
+          <div class="fig-cap"><span>Seen from above, arm hidden. Boxes mark the stations you picked.</span><span class="mono" id="sceneFiles"></span></div>
         </div>
         <div class="panel">
           <div class="section-label">Probe check: input 7</div>
           <div class="in7">
             <div class="in7-lamp" id="chkLamp">7</div>
             <div class="grow">
-              <div class="lbl" id="chkText">Reading the robot…</div>
-              <div class="st">Mount a probe and tap its tip: the lamp lights while it touches. This is the robot's real input 7, live.</div>
+              <div class="lbl" id="chkText">Reading the system…</div>
+              <div class="st">Mount a probe and tap its tip: the lamp lights while it touches. This is the system's real input 7, live.</div>
               <svg class="trace" id="chkTrace" viewBox="0 0 300 28" preserveAspectRatio="none"><line class="base" x1="0" y1="24" x2="300" y2="24"/><path d=""/></svg>
             </div>
             <div class="seen" id="seen7"><span class="mark off"></span>Not seen yet</div>
           </div>
           <div class="row tool-row">
             <span class="muted">Tool changer</span><div class="spacer"></div>
-            <button class="btn" id="btnToolRelease" title="Unlock the tool changer: whatever is on it comes free — hold it">Release tool</button>
+            <button class="btn" id="btnToolRelease" title="Unlock the tool changer: whatever is on it comes free, hold it">Release tool</button>
             <button class="btn" id="btnToolAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button>
           </div>
           <div class="row" id="toolNote" hidden></div>
         </div>
         <div class="panel">
           <div class="row"><div class="section-label">Rail</div><div class="spacer"></div>
-            <button class="btn" id="railRefresh" title="Read the robot again">Refresh</button>
-            <button class="btn" id="railHome" title="Home the rail now — it crawls into its end stop and backs off">Home rail</button></div>
+            <button class="btn" id="railRefresh" title="Read the system again">Refresh</button>
+            <button class="btn" id="railHome" title="Home the rail now. It crawls into its end stop and backs off">Home rail</button></div>
           <div class="row" id="railState"></div>
           <div class="row" id="railNote" hidden></div>
           <div class="row muted" id="railOffset"></div>
@@ -254,15 +254,15 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
       <h1 id="runTitle"></h1>
       <span class="sub" id="runProgress"></span>
       <div class="spacer"></div>
-      <span class="pill off" id="modePill"><span class="dot"></span><span>Real robot</span></span>
-      <span class="chip big"><span class="k">On the robot</span> <b id="toolNow">no tool</b></span>
+      <span class="pill off" id="modePill"><span class="dot"></span><span>Real system</span></span>
+      <span class="chip big"><span class="k">On the arm</span> <b id="toolNow">no tool</b></span>
     </div>
     <div class="run-grid">
       <div class="panel"><div class="steps" id="stepList"></div></div>
 
       <div>
         <div class="banner" id="haltBanner" hidden>
-          <span class="mark bad">!</span><span class="msg">Stopped. The robot is halted and the program has ended.</span>
+          <span class="mark bad">!</span><span class="msg">Stopped. The arm is halted and the program has ended.</span>
           <div class="spacer"></div>
           <button class="btn" id="btnResume">Restart from this step</button>
         </div>
@@ -272,7 +272,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
       <div class="side">
         <div class="panel">
           <button class="btn btn-danger kill" id="btnKill">Kill</button>
-          <div class="kill-hint">Hold 2 s: stops the program and halts the robot.</div>
+          <div class="kill-hint">Hold 2 s: stops the program and halts the arm.</div>
         </div>
         <div class="panel">
           <div class="section-label" id="in7Label">Probe input</div>
@@ -337,7 +337,7 @@ async function loadPlan(refresh) {
   }
 }
 // The tool changer by hand: Release (unlock — the tool comes free) and Attach
-// (lock), on the real robot (rail.py attach / release), for mounting a probe.
+// (lock), on the real system (rail.py attach / release), for mounting a probe.
 async function toolIO(op) {
   if (op === "release" && !await confirmDialog({ title: "Release the tool?", icon: "warning", confirm: "Release tool",
       message: "The tool changer unlocks and whatever is on it comes free. Hold the tool before you release it." })) return;
@@ -400,7 +400,7 @@ function openProject(p) {
   $("#calFile").textContent = p.calibration_file ? p.calibration_file.split("/").slice(-2).join("/") : "core/calibrate.json";
   const errs = Object.entries(p.recipe_errors || {});
   $("#recipeErrs").hidden = !errs.length;
-  $("#recipeErrs").textContent = errs.length ? `Left out — these recipes did not build: ${errs.map(([k, v]) => `${k} (${v})`).join("; ")}` : "";
+  $("#recipeErrs").textContent = errs.length ? `Left out, these recipes did not build: ${errs.map(([k, v]) => `${k} (${v})`).join("; ")}` : "";
   if (!p.order.length) {
     $("#recipeErrs").hidden = false;
     $("#recipeErrs").textContent = "No station in this project has calibration points (clb_0, clb_1 … anchors).";
@@ -507,17 +507,17 @@ function renderSetup() {
   const ready = setupReady();
   $("#stTable").classList.toggle("loading", !ready);
   $$("#filterSeg button").forEach(b => b.disabled = !ready);
-  $("#startSub").textContent = !ready ? "Loading the bench and the robot… the stations can be picked in a moment."
-    : n ? `Uses the ${[...probes].map(p => PROBE[p]).join(" and the ")}. About ${Math.round(pts * 1.5 + 5)} min on the robot.` : "Pick stations in the table.";
+  $("#startSub").textContent = !ready ? "Loading the bench and the system… the stations can be picked in a moment."
+    : n ? `Uses the ${[...probes].map(p => PROBE[p]).join(" and the ")}. About ${Math.round(pts * 1.5 + 5)} min on the system.` : "Pick stations in the table.";
   $("#btnStart").disabled = !n || !ready; $("#btnStart").title = !ready ? "Loading…" : n ? "" : "Select at least one station";
   startLabel();
 }
-// Start runs where the robot switch says: the real robot, or the simulated one.
+// Start runs where the robot switch says: the real system, or the simulated one.
 function startLabel() {
-  $("#btnStart").textContent = railInfo?.sim === false ? "Start on the robot" : "Start in simulation";
+  $("#btnStart").textContent = railInfo?.sim === false ? "Start on the system" : "Start in simulation";
 }
 
-/* ── the probe's input: the real robot's, live from the runner (rail.py's
+/* ── the probe's input: the real system's, live from the runner (rail.py's
    status in real runs: @@S probe_in); a simulated probe has none ── */
 let in7 = false, in7Touches = 0; const trace = [];
 function setIn7(v, st) {
@@ -530,7 +530,7 @@ function setIn7(v, st) {
   $$("[data-in7]").forEach(l => l.classList.toggle("on", v));
   $("#in7Count").textContent = `${in7Touches} touch${in7Touches === 1 ? "" : "es"} this point`;
 }
-/* ── the probe check (setup): the real robot's input 7, read through the
+/* ── the probe check (setup): the real system's input 7, read through the
    scene builder's worker (/scene-builder/api/robot_live: its connection to
    the robot), while the setup view is open; "seen" once it has gone high ── */
 const PROBE_IN = 7;
@@ -541,7 +541,7 @@ async function probeCheck() {
     try {
       const r = await fetch("/scene-builder/api/robot_live", { cache: "no-store" }).then(x => x.json());
       if (r.ok && Array.isArray(r.inputs)) v = r.inputs[PROBE_IN] === 1;
-      else why = r.error === "no project path set" ? "the scene is still loading" : (r.error || "the robot isn't connected");
+      else why = r.error === "no project path set" ? "the scene is still loading" : (r.error || "the system isn't connected");
     } catch (_) { why = "the Workspace didn't answer"; }
     chkOn = v === true;
     if (chkOn && !chkSeen) { chkSeen = true; $("#seen7").innerHTML = `<span class="mark ok">✓</span>Seen triggering`; }
@@ -574,7 +574,7 @@ function renderSim() {
   const known = !!info && typeof info.sim === "boolean";
   if (known) sw.checked = info.sim;
   sw.disabled = !known || simBusy || !!info?.busy;
-  $("#robotSimTxt").textContent = simBusy ? "Switching…" : !known ? "Reading the robot…" : sw.checked ? "Simulated" : "Real robot";
+  $("#robotSimTxt").textContent = simBusy ? "Switching…" : !known ? "Reading the system…" : sw.checked ? "Simulated" : "Real system";
   startLabel();
   $("#simNote").hidden = !simNote;
   if (simNote) $("#simNote").innerHTML = noteHTML(simNote);
@@ -593,7 +593,7 @@ async function setRobotSim() {
     window.parent.__dvSceneWritten?.(j.scene_sig);
     if (j.relaunch) simNote = { text: "Saved. The launched project keeps its old mode until it's launched again." };
   } catch (e) {
-    simNote = { warn: true, text: `The robot wasn't switched: ${e.message}` };
+    simNote = { warn: true, text: `The system wasn't switched: ${e.message}` };
   }
   simBusy = false;
   await readRail();
@@ -608,17 +608,17 @@ function renderRail() {
     ? `Rail offset: <b>not set yet</b>`
     : `Rail offset: <b>${esc(off)} mm</b>`;
   $("#railHome").hidden = $("#railRefresh").hidden = P && !P.rail_axis;
-  if (P && !P.rail_axis) { st.innerHTML = `<span class="muted">This robot has no rail.</span>`; return; }
-  if (!info) { st.innerHTML = `<span class="muted">Reading the robot…</span>`; return; }
+  if (P && !P.rail_axis) { st.innerHTML = `<span class="muted">This system has no rail.</span>`; return; }
+  if (!info) { st.innerHTML = `<span class="muted">Reading the system…</span>`; return; }
   if (info.busy) { st.innerHTML = `<span class="muted">${info.sim === true ? "Homing the simulated rail…" : "Homing the rail… it crawls into its end stop, then backs off."}</span>`; return; }
   if (!info.known) {
-    st.innerHTML = `<span class="mark off"></span><span>Not known — ${esc(info.why || info.error || "the robot didn't answer")}</span>`;
+    st.innerHTML = `<span class="mark off"></span><span>Not known: ${esc(info.why || info.error || "the system didn't answer")}</span>`;
     return;
   }
   const real = info.sim ? "The real rail: " : "";
   st.innerHTML = info.homed
-    ? `<span class="mark ok">✓</span><span>${real}Homed (the robot's homed output is on). Calibration starts without homing.</span>`
-    : `<span class="mark warn">!</span><span>${real}Not homed (the robot's homed output is off). Home it before calibrating.</span>`;
+    ? `<span class="mark ok">✓</span><span>${real}Homed (the system's homed output is on). Calibration starts without homing.</span>`
+    : `<span class="mark warn">!</span><span>${real}Not homed (the system's homed output is off). Home it before calibrating.</span>`;
 }
 async function readRail() {
   railInfo = null; renderRail();
@@ -632,7 +632,7 @@ async function readRail() {
 async function homeRail() {
   const sim = railInfo?.sim === true;          // unknown → ask: the server may home the real rail
   if (!sim && !await confirmDialog({ title: "Home the rail?", icon: "warning", confirm: "Home rail",
-      message: "The rail crawls slowly into its end stop, stalls (the robot's alarm is expected), then backs off. Make sure nothing is in the robot's way along the rail." })) return;
+      message: "The rail crawls slowly into its end stop, stalls (the system's alarm is expected), then backs off. Make sure nothing is in the arm's way along the rail." })) return;
   const btn = $("#railHome"); btn.disabled = true; btn.textContent = "Homing…";
   const was = railInfo;
   railInfo = { ...was, busy: true }; railNote = null; renderRail();
@@ -779,7 +779,7 @@ function pointTodo(s, pt, i) {
   } else {
     items.push(`Mount the calibration block ${by} on the point marked in the picture (${plate}).`);
   }
-  items.push(`Step back. The robot touches the calibration block with the ${PROBE[pt.probe]} and measures it.`);
+  items.push(`Step back. The arm touches the calibration block with the ${PROBE[pt.probe]} and measures it.`);
   return items;
 }
 
@@ -806,15 +806,15 @@ function renderCard() {
     fig = benchSVG(); note = "Racks and tubes sit over the calibration holes, so everything on the selected stations comes off. Tick each line as you go.";
     primary = "Next";
   } else if (s.kind === "home") {
-    kicker = "Robot"; title = "Home the rail";
-    todo = ["Make sure nothing is in the robot's way along the rail.", "Press <b>Home rail</b>. The rail crawls slowly into its end stop, then backs off. That stall is normal."];
+    kicker = "System"; title = "Home the rail";
+    todo = ["Make sure nothing is in the arm's way along the rail.", "Press <b>Home rail</b>. The rail crawls slowly into its end stop, then backs off. That stall is normal."];
     primary = r ? "Next" : "Home rail";
   } else if (s.kind === "mount" || s.kind === "swap") {
     kicker = "Tool change"; title = s.kind === "mount" ? `Mount the ${PROBE[s.to]}` : `Swap to the ${PROBE[s.to]}`;
     chips = [`<span class="chip big"><span class="k">Use</span> <b>${PROBE[s.to]}</b></span>`];
-    todo = [...(s.from ? [`Take the <span class="where">${PROBE[s.from]}</span> off the robot's tool changer.`] : []),
-            `Lock the <span class="where">${PROBE[s.to]}</span> onto the robot's tool changer by hand.`,
-            `Press <b>I've mounted it</b>. The calibration then knows the ${PROBE[s.to]} is on the robot.`];
+    todo = [...(s.from ? [`Take the <span class="where">${PROBE[s.from]}</span> off the arm's tool changer.`] : []),
+            `Lock the <span class="where">${PROBE[s.to]}</span> onto the arm's tool changer by hand.`,
+            `Press <b>I've mounted it</b>. The calibration then knows the ${PROBE[s.to]} is on the arm.`];
     const uses = steps.filter(t => t.kind === "point" && t.pt.probe === s.to).length;
     note = `The ${PROBE[s.to]} does the next ${uses} point${uses > 1 ? "s" : ""}.` + (s.to === "probe_vertical_50" || s.to === "probe_vertical_150" ? "" : " It reads the calibration block on its middle hole: both big pockets and the hole.");
     primary = r ? "Next" : "I've mounted it";
@@ -824,7 +824,7 @@ function renderCard() {
     primary = r ? "Finish" : "I've taken it off";
   } else if (s.kind === "lift") {
     kicker = "Automatic"; title = stepLabel(s);
-    todo = ["The probe ends inside the station, so the robot moves straight up before its next planned move."];
+    todo = ["The probe ends inside the station, so the arm moves straight up before its next planned move."];
     primary = r ? "Next" : "Lift clear";
   } else {
     const st = ST[s.h], pt = s.pt;
@@ -873,7 +873,7 @@ function renderCard() {
   $("#btnSkipSt") && ($("#btnSkipSt").onclick = skipStation);
   $("#btnBackStep") && ($("#btnBackStep").onclick = () => { if (busy) return; cur--; render(); });
   $("#modePill").className = `pill ${runSim ? "sim" : "warn"}`;
-  $("#modePill").innerHTML = `<span class="dot ${runSim ? "sim" : ""}"></span><span>${runSim ? "Simulation · nothing saved" : "Real robot"}</span>`;
+  $("#modePill").innerHTML = `<span class="dot ${runSim ? "sim" : ""}"></span><span>${runSim ? "Simulation · nothing saved" : "Real system"}</span>`;
   $("#toolNow").textContent = toolOn ? PROBE[toolOn] : "no tool";
 }
 function render() { renderSteps(); renderCard(); }
@@ -941,7 +941,7 @@ window.__calNow = () => {
 let runOpen = false;                 // the runner is up for this run (a Kill or a failed start leaves it down)
 async function openRunner() {
   const clear = [...new Set([...selected].flatMap(h => ST[h].remove_components || []))];
-  const res = await runStep({ op: "open", clear }, "Preparing the robot: building the bench…");
+  const res = await runStep({ op: "open", clear }, "Preparing the system: building the bench…");
   runOpen = !!res.ok;
   if (res.ok) runSim = !!res.sim;      // what the bench really is, not what the page thought
   return res;
@@ -977,16 +977,16 @@ async function onPrimary() {
     return finish({ state: "failed", why: res.error || "The rail didn't report homed." });
   }
   if (s.kind === "mount" || s.kind === "swap") {
-    res = await runStep({ op: "mount", probe: s.to }, `The ${PROBE[s.to]} goes on the robot`);
+    res = await runStep({ op: "mount", probe: s.to }, `The ${PROBE[s.to]} goes on the arm`);
     if (halted) return;
-    if (res.ok) return finish({ state: "done", msg: `${PROBE[s.to][0].toUpperCase() + PROBE[s.to].slice(1)} is on the robot.` });
+    if (res.ok) return finish({ state: "done", msg: `${PROBE[s.to][0].toUpperCase() + PROBE[s.to].slice(1)} is on the arm.` });
     return finish({ state: "failed", why: res.error });
   }
   if (s.kind === "unmount") {
     if (r) return showDone();
     res = await runStep({ op: "unmount" }, `The ${PROBE[s.from]} comes off`);
     if (halted) return;
-    if (res.ok) return finish({ state: "done", msg: "No tool on the robot." });
+    if (res.ok) return finish({ state: "done", msg: "No tool on the arm." });
     return finish({ state: "failed", why: res.error });
   }
   if (s.kind === "lift") {
@@ -1022,17 +1022,17 @@ async function doKill() {
   halted = true; busy = false; runOpen = false; render();
   const j = await runPost({ op: "kill" });
   const msg = !j.ok ? `Stopped, but ${j.error}`
-    : j.halted ? `Stopped. The robot is halted${j.alarm ? ` (alarm ${j.alarm}: clear it before restarting)` : ""} and the runner has ended.`
-    : "Stopped. The simulated run has ended; the real robot wasn't moving.";
+    : j.halted ? `Stopped. The arm is halted${j.alarm ? ` (alarm ${j.alarm}: clear it before restarting)` : ""} and the runner has ended.`
+    : "Stopped. The simulated run has ended; the real system wasn't moving.";
   $("#haltBanner .msg").textContent = msg;
   log(`KILL: ${msg}`); $("#haltBanner").hidden = false; render();
 }
-// Restart after Kill: a new runner; the probe still on the robot goes back on in it.
+// Restart after Kill: a new runner; the probe still on the arm goes back on in it.
 $("#btnResume").onclick = async () => {
   $("#btnResume").disabled = true;
   const keep = toolOn;
   let res = await openRunner();
-  if (res.ok && keep) res = await runStep({ op: "mount", probe: keep }, `The ${PROBE[keep]} is still on the robot`);
+  if (res.ok && keep) res = await runStep({ op: "mount", probe: keep }, `The ${PROBE[keep]} is still on the arm`);
   $("#btnResume").disabled = false;
   if (!res.ok) { $("#haltBanner .msg").textContent = `Couldn't restart: ${res.error}`; render(); return; }
   halted = false; $("#haltBanner").hidden = true; delete results[cur]; log("Restarted at this step"); render();
@@ -1041,7 +1041,7 @@ $("#btnResume").onclick = async () => {
 $("#btnStart").onclick = async () => {
   steps = buildSteps(); cur = 0; results = {}; toolOn = null; halted = false; busy = false; runSeq = 0;
   runSim = railInfo?.sim !== false;
-  $("#log").innerHTML = ""; log(`Calibration started ${runSim ? "in simulation" : "on the real robot"}: ${selected.size} stations`);
+  $("#log").innerHTML = ""; log(`Calibration started ${runSim ? "in simulation" : "on the real system"}: ${selected.size} stations`);
   show("vRun"); render();
   const res = await openRunner();
   if (!res.ok) results[cur] = { state: "failed", why: `The calibration couldn't start: ${res.error}` };
@@ -1056,7 +1056,7 @@ function showDone() {
     measured += m.length; skipped += sk;
     const big = Math.max(0, ...m.flatMap(([, j]) => results[j].d.map(Math.abs)));
     tb.insertAdjacentHTML("beforeend", `<tr><td><span class="mark ${sk ? "warn" : "ok"}">${sk ? "!" : "✓"}</span></td><td class="st-name">${esc(ST[h].title)}</td>
-      <td class="n">${m.length}/${idx.length}</td><td class="n">${sk || "—"}</td><td class="n">${m.length ? big.toFixed(2) + " mm" : "—"}</td></tr>`);
+      <td class="n">${m.length}/${idx.length}</td><td class="n">${sk || "-"}</td><td class="n">${m.length ? big.toFixed(2) + " mm" : "-"}</td></tr>`);
   }
   $("#doneSub").textContent = `${measured} points measured, ${skipped} skipped${runSim ? " · simulation, nothing saved" : " · saved to core/calibrate.json"}`;
   runPost({ op: "close" });

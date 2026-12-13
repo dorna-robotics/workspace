@@ -137,7 +137,7 @@
       </div>
       <div class="ai-bar"><button class="ai-iconbtn ai-speak" type="button" aria-pressed="false">${SPEAKER_ICON}<span>Read aloud</span></button>
         <span class="spacer"></span><span class="ai-hint">Enter to send</span>
-        <button class="btn btn-ghost btn-sm ai-stop" type="button" hidden>Stop</button></div>
+        <button class="btn btn-sm ai-stop" type="button" hidden>Stop</button></div>
       <input class="ai-file" type="file" multiple hidden/>
     </div>
     <div class="ai-drop" hidden><div>Drop files to attach</div></div>`;

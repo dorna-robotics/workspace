@@ -16,7 +16,7 @@ const grid = $("grid");
 const pendantUrl = (n) => `/orchestrator/workspace.html?name=${encodeURIComponent(n)}&pendant=1`;
 // Developer mode (gui/devmode) where this Workspace has it; else the project's full page
 let hasDev = true;
-fetch("/dev/", { method: "HEAD", cache: "no-store" }).then((r) => { hasDev = r.status !== 404; if (!hasDev) render(); }).catch(() => {});
+fetch("/dev/dev.js", { method: "HEAD", cache: "no-store" }).then((r) => { hasDev = r.status !== 404; if (!hasDev) render(); }).catch(() => {});
 const devUrl = (n) => hasDev ? `/dev/?project=${encodeURIComponent(n)}` : `/orchestrator/workspace.html?name=${encodeURIComponent(n)}`;
 const enc = encodeURIComponent;
 window.__toast = (m, k) => toast(m, k);
@@ -553,7 +553,7 @@ $("delGo").addEventListener("click", () => busy($("delGo"), "Deleting…", async
   try {
     const r = await home(`/projects/${enc(delName)}/delete`, { method: "POST", body: JSON.stringify({ confirm: $("delName").value.trim() }) });
     hideModal("delModal");
-    toast(r.trashed_to ? `Deleted ${delName} — the folder is in the trash.` : `Removed ${delName} — the folder stays: ${r.folder_kept_why}.`, "ok");
+    toast(r.trashed_to ? `Deleted ${delName}. The folder is in the trash.` : `Removed ${delName}. The folder stays: ${r.folder_kept_why}.`, "ok");
     await loadProjects(); render();
   } catch (e) { showErr("delErr", String(e.message || e)); }
 }));

@@ -38,8 +38,7 @@
        the log) and its run bar are not here */
     html.hosted:not(.embedded) .pendant-rail,
     html.hosted:not(.embedded) .pendant-bar,
-    html.hosted:not(.embedded) #ppSetLaunch,
-    html.hosted:not(.embedded) #pendantGoLaunch { display: none !important; }
+    html.hosted:not(.embedded) #ppSetLaunch { display: none !important; }
     /* (Launch is Developer mode's bar's; Set & Launch stays on the real operator screen) */
     /* each scene device's simulation switch (embedded only): saved to
        the project's scene — mode, not state (device-guide §16) */
@@ -267,12 +266,12 @@
     }
     .device-row {
       display: flex; align-items: center; gap: 8px;
-      padding: 6px 10px; min-height: 56px; box-sizing: border-box;
-      background: var(--surface2);
-      border: 1px solid var(--border2);
+      padding: 6px 10px;
+      background: var(--bg);
       border-radius: var(--radius-sm);
       font-size: var(--text-sm);
     }
+    [data-theme="light"] .device-row { background: rgba(0,0,0,0.03); }
     .device-row .device-id {
       font-family: var(--mono); font-size: var(--text-xs);
       flex: 1; min-width: 0;
@@ -285,7 +284,7 @@
     }
     .device-row.is-down  { box-shadow: inset 0 0 0 1px rgba(255,69,58,0.30); }
     .device-row.is-recovering { box-shadow: inset 0 0 0 1px rgba(255,159,10,0.25); }
-    .device-row .btn { min-height: 44px; padding: 0 var(--space-3); font-size: var(--text-sm); flex: none; }
+    .device-row .btn { padding: 3px 9px; font-size: var(--text-xs); border-radius: var(--radius-xs); }
     /* Pill styles shared between the inline device row (.device-row)
        and the detail modal (.device-detail) — same look in both
        surfaces so SIM reads as the same chip everywhere. */
@@ -344,7 +343,8 @@
 
     /* row is clickable — opens the device detail modal */
     .device-row { cursor: pointer; transition: background-color var(--motion-fast) var(--ease); }
-    .device-row:hover { background: var(--surface3); }
+    .device-row:hover { background: rgba(255,255,255,0.04); }
+    [data-theme="light"] .device-row:hover { background: rgba(0,0,0,0.05); }
 
     /* ---- Device detail modal ---- */
     .device-modal { max-width: 480px; }
@@ -379,19 +379,10 @@
     }
 
     /* ---- Logs ---- */
-    /* a section's header opens / closes it: a 44 px row with a hover fill and
-       the chevron in a round edge, so it reads as pressable, not as a title */
-    .log-header { display: flex; align-items: center; gap: 8px; min-height: 48px; margin: 0 0 var(--space-2); padding: 0 var(--space-1) 0 var(--space-3);
-      background: var(--surface2); border: 1px solid var(--border2); box-sizing: border-box;
-      border-radius: var(--radius-sm); cursor: pointer; user-select: none; transition: background var(--motion-fast) var(--ease); }
-    .log-header:hover { background: var(--surface3); border-color: var(--btn-border-h); }
-    .log-header:active { background: var(--surface3); }
-    .log-header .section-chevron { order: -1; width: 24px; height: 24px; padding: 6px; box-sizing: border-box; border: 1px solid var(--btn-border);
-      border-radius: 50%; background: var(--btn-bg); color: var(--text); opacity: 1; }
-    /* the header's name: full text colour, normal size and case (muted caps are for captions) */
-    .log-header .section-label { margin: 0; font-size: var(--text-sm); font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); }
+    .log-header { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; cursor: pointer; user-select: none; transition: opacity var(--motion-fast) var(--ease); }
+    .log-header:active { opacity: 0.55; }
+    .log-header .section-label { margin: 0; }
     .log-header .btn { cursor: pointer; }
-    .log-header .btn-icon { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
 
     .params-pre {
       background: var(--bg);
@@ -636,7 +627,7 @@
           <svg id="stepChevron" class="section-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
           <div class="spacer"></div>
           <span class="step-count-badge" id="stepCountBadge"></span>
-          <button class="btn btn-ghost btn-sm btn-icon" id="btnCopySteps" title="Copy steps"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+          <button class="btn btn-sm btn-icon" id="btnCopySteps" title="Copy steps"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
         </div>
         <div class="fold shut" id="stepFold"><div class="fold-in"><div id="stepTimeline" class="step-timeline"><div class="step-empty">No steps yet</div></div></div></div>
       </div>
@@ -666,7 +657,7 @@
           <div class="section-label">Run Parameters</div>
           <svg id="paramsChevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="section-chevron"><polyline points="9 18 15 12 9 6"/></svg>
           <div class="spacer"></div>
-          <button class="btn btn-ghost btn-sm btn-icon" id="btnCopyParams" title="Copy parameters"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+          <button class="btn btn-sm btn-icon" id="btnCopyParams" title="Copy parameters"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
         </div>
         <div class="fold shut" id="paramsFold"><div class="fold-in"><pre id="paramsPre" class="params-pre">(no parameters)</pre></div></div>
       </div>
@@ -689,10 +680,10 @@
           <div class="section-label">Logs</div>
           <svg id="logChevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="section-chevron"><polyline points="9 18 15 12 9 6"/></svg>
           <div class="spacer"></div>
-          <button class="btn btn-ghost btn-sm btn-icon" id="btnFollowLogs" title="Jump to latest" style="display:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></button>
-          <button class="btn btn-ghost btn-sm btn-icon" id="btnCopyLogs" title="Copy logs"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
-          <button class="btn btn-ghost btn-sm btn-icon" id="btnRefreshLogs" title="Refresh logs"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
-          <button class="btn btn-ghost btn-sm btn-icon" id="btnClearLogs" title="Clear logs"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button class="btn btn-sm btn-icon" id="btnFollowLogs" title="Jump to latest" style="display:none"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></button>
+          <button class="btn btn-sm btn-icon" id="btnCopyLogs" title="Copy logs"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+          <button class="btn btn-sm btn-icon" id="btnRefreshLogs" title="Refresh logs"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          <button class="btn btn-sm btn-icon" id="btnClearLogs" title="Clear logs"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="fold shut" id="logFold"><div class="fold-in"><pre id="logPre">(loading...)</pre></div></div>
       </div>
@@ -804,14 +795,6 @@
           <span class="ph-next-eta mono" id="phNextEta"></span>
         </div>
       </div>
-      <!-- Main, not launched, for a project with its own screen: the first
-           step, said and offered on the screen the operator lands on -->
-      <div class="pendant-golaunch" id="pendantGoLaunch" style="display:none">
-        <span class="pill off"><span class="dot"></span>Not launched</span>
-        <span class="pendant-golaunch-t">Set the run's parameters, then launch it.</span>
-        <div class="spacer"></div>
-        <button class="btn btn-primary" id="pmGoLaunch">Set parameters and launch</button>
-      </div>
       <div class="pendant-panes">
         <!-- Run parameters, IN the pendant (the Parameters tab). A kiosk
              tablet is often the only screen at the bench: before launch
@@ -823,8 +806,8 @@
             <span>Parameters</span>
             <div class="spacer"></div>
             <span id="ppRecord"></span>
-            <button class="btn" id="ppUpload" title="Upload a parameter file from this computer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload</button>
-            <button class="btn" id="ppOpen" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
+            <button class="btn btn-sm" id="ppUpload" title="Upload a parameter file from this computer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload</button>
+            <button class="btn btn-sm" id="ppOpen" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
           </div>
           <div class="pp-scroll"><div class="kwargs-form" id="pendantParamsForm"></div></div>
           <div class="pp-foot" id="pendantParamsFoot"></div>
@@ -919,7 +902,7 @@
     <div class="modal-head">
       <h3>Replan</h3>
       <div class="spacer"></div>
-      <button class="btn btn-ghost btn-sm btn-icon" id="btnReplanClose" title="Hide — the Replan stays open; the Replan button reopens it">
+      <button class="btn btn-ghost btn-sm btn-icon" id="btnReplanClose" title="Hide. The Replan stays open; the Replan button reopens it">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
         </svg>

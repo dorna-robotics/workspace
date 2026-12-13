@@ -25,7 +25,7 @@ if (!wsName) window.location.replace("/");
 // The operator screen (?pendant=1) and the pages hosted in Developer mode stay.
 if (wsName && !document.documentElement.classList.contains("hosted")
     && !["1", "true"].includes((params.get("pendant") || "").toLowerCase())) {
-  fetch("/dev/", { method: "HEAD", cache: "no-store" })
+  fetch("/dev/dev.js", { method: "HEAD", cache: "no-store" })
     .then((r) => { if (r.status !== 404) window.location.replace(`/dev/?project=${encodeURIComponent(wsName)}#workflow`); })
     .catch(() => {});
 }
@@ -148,7 +148,7 @@ $("ppOpen").addEventListener("click", () => loadKwargsFromBench($("pendantParams
 // The same file browser from the desktop top bar and the pendant's nav.
 const _openFiles = () =>
   openFileBrowser({ wsName, mode: "browse", toast,     // opens on the project's first folder
-                    title: `Files — ${wsName}` });
+                    title: `Files: ${wsName}` });
 $("btnFiles").addEventListener("click", _openFiles);
 $("pendantFiles").addEventListener("click", _openFiles);
 // The parameters panel closes on its ✕ / Cancel only — never on the
@@ -164,9 +164,6 @@ _deviceModal.addEventListener("click", (e) => { if (e.target === _deviceModal) c
 // Developer mode's.
 
 $("pmToParams").addEventListener("click", () => {
-  document.querySelector('.pendant-tab[data-ptab="params"]')?.click();
-});
-$("pmGoLaunch").addEventListener("click", () => {
   document.querySelector('.pendant-tab[data-ptab="params"]')?.click();
 });
 
@@ -3320,10 +3317,10 @@ let _lastStepLevel = "info";
 function _alarmNotify(msg) {
   if (!("Notification" in window)) return;
   if (Notification.permission === "granted") {
-    new Notification("Robot Alarm", { body: msg, icon: "favicon.png" });
+    new Notification("System alarm", { body: msg, icon: "favicon.png" });
   } else if (Notification.permission !== "denied") {
     Notification.requestPermission().then(p => {
-      if (p === "granted") new Notification("Robot Alarm", { body: msg, icon: "favicon.png" });
+      if (p === "granted") new Notification("System alarm", { body: msg, icon: "favicon.png" });
     });
   }
 }
@@ -3889,8 +3886,6 @@ function _applyPendantTab() {
   if (hmi) hmi.style.display = (isMain && hasScreen) ? "" : "none";
   const idle = $("pendantMainIdle");
   if (idle) idle.style.display = (isMain && !hasScreen && !launched) ? "" : "none";
-  const go = $("pendantGoLaunch");
-  if (go) go.style.display = (isMain && hasScreen && !launched && !isBooting(_lastState)) ? "" : "none";
   if (pane) pane.style.display = is3d ? "" : "none";
   if (dev) dev.style.display = isDevices ? "" : "none";
   // The Devices tab asks for facts only while it is on screen.

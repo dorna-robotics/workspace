@@ -129,10 +129,15 @@ async function openScene() {
   await loadScene();
 }
 
+let frameLoaded = false;   // the builder page has fired load (and syncFrame has set its view)
 function syncFrame() {
-  const w = $("#sbFrame").contentWindow;
+  const frame = $("#sbFrame"), w = frame.contentWindow;
   const doc = w && w.document;
-  if (!doc || !doc.getElementById("sbTabs")) return;      // not loaded yet: its load handler calls again
+  const ready = frameLoaded && doc && doc.getElementById("sbTabs");
+  // on Workflow and Calibration the builder shows its 3D view alone (or a side panel): until it has been
+  // told so, its own Scene sidebar would show squeezed over the page, so it stays hidden
+  frame.style.visibility = ready || tab === "scene" ? "" : "hidden";
+  if (!ready) return;                                     // not loaded yet: its load handler calls again
   const want = tab === "workflow" ? (side || "scene") : "scene";
   if (doc.documentElement.getAttribute("data-sbtab") !== want) doc.querySelector(`#sbTabs button[data-tab="${want}"]`)?.click();
   doc.documentElement.classList.toggle("sb-viewonly", (tab === "workflow" && !side) || tab === "calibration");
@@ -231,8 +236,11 @@ async function loadScene() {
   }
   onSelect({});
   setSaveReady(false);
+  frameLoaded = false;
+  syncFrame();
   frame.src = `/scene-builder/index.html?devmode=1&project=${encodeURIComponent(PROJECT)}&t=${Date.now()}`;
   frame.addEventListener("load", () => {
+    frameLoaded = true;
     const w = frame.contentWindow;
     w.addEventListener("sb-select", e => onSelect(e.detail || {}));
     w.addEventListener("sb-menu", e => e.detail?.name && openParams(e.detail.name));
@@ -244,7 +252,7 @@ async function loadScene() {
     waitForScene(w).then(ok => {
       syncFrame();                                // the import put the builder back on Scene
       setSaveReady(ok);
-      if (!ok) return banner("The scene did not finish loading in the builder — Reload the page to try again.", true);
+      if (!ok) return banner("The scene did not finish loading in the builder. Reload the page to try again.", true);
       meshesSettled(w).then((ok) => { if (ok && !thumbDone) saveThumb(); });
     });
   }, { once: true });
@@ -350,7 +358,7 @@ async function buildComponent(type) {
     } catch (_) {}
     onSelect(sbSel || {});
     if (r.deleted) return banner(`Deleted the component ${esc(r.deleted)} (components/${esc(r.deleted)}/).`);
-    banner(`Saved ${esc(r.type)} to components/${esc(r.type)}/ — it is in New component now.`
+    banner(`Saved ${esc(r.type)} to components/${esc(r.type)}/. It is in New component now.`
       + (type ? " Parts already placed show the change when the Scene builder reloads." : ""));
     $("#sbFrame").contentWindow?.__sbOpenInsert?.();
   }, inUse: (t) => Object.entries($("#sbFrame").contentWindow?.builderState?.components || {})   // saved or not
@@ -427,7 +435,7 @@ async function openParams(name, force = false) {
     if (s.kind === "camera") { camKinds.set(name, true); return openParams(name, true); }
   }
   if (!s.fields.length) {
-    body.innerHTML = `<div class="muted">${esc(s.type)} has no settings — it is placed, not connected.</div>`;
+    body.innerHTML = `<div class="muted">${esc(s.type)} has no settings: it is placed, not connected.</div>`;
     foot.hidden = true;
     return;
   }
@@ -511,7 +519,7 @@ function wireColbox(el, name, f, win) {
     sb()?.__sbColBoxEdit?.(name, on.checked ? el._boxes : null, changed, frame ? { from: wr.right - fr.left, to: fr.width } : null);
   };
   on.onchange = () => {
-    on.nextElementSibling.textContent = on.checked ? "Shown in the 3D view — drag a face" : "Off";
+    on.nextElementSibling.textContent = on.checked ? "Shown in the 3D view, drag a face" : "Off";
     list.hidden = !on.checked;
     if (on.checked) {
       colEditEnd = () => sb()?.__sbColBoxEdit?.(null);
@@ -549,7 +557,7 @@ function wireColbox(el, name, f, win) {
 function paramsSaved(r) {
   if (!(r.builder_keys || []).length) baseSig = r.scene_sig;
   else {
-    banner(`Saved ${esc(r.builder_keys.join(", "))}. The Scene builder still shows the old value — reload it before you move anything (its unsaved changes are dropped). <button class="btn btn-sm" id="sbReload">Reload the Scene builder</button>`);
+    banner(`Saved ${esc(r.builder_keys.join(", "))}. The Scene builder still shows the old value. Reload it before you move anything (its unsaved changes are dropped). <button class="btn btn-sm" id="sbReload">Reload the Scene builder</button>`);
     $("#sbReload")?.addEventListener("click", () => { banner(""); loadScene(); });
   }
   if (r.changed.length) loadInfo();
@@ -558,14 +566,14 @@ function paramsSaved(r) {
 // I/O wiring: [[pin, value, wait], …] as rows of pin · 0/1 · wait (s).
 const PINS = 16;
 function ioRow([pin, val, wait] = [null, 1, 0.25]) {
-  const pinOpts = `<option value="" ${pin == null ? "selected" : ""}>—</option>` +
+  const pinOpts = `<option value="" ${pin == null ? "selected" : ""}>None</option>` +
     Array.from({ length: PINS }, (_, i) => `<option value="${i}" ${pin === i ? "selected" : ""}>Out ${i}</option>`).join("");
-  const valOpts = ["", 0, 1].map(v => `<option value="${v}" ${(val ?? "") === v ? "selected" : ""}>${v === "" ? "—" : v ? "1 · on" : "0 · off"}</option>`).join("");
+  const valOpts = ["", 0, 1].map(v => `<option value="${v}" ${(val ?? "") === v ? "selected" : ""}>${v === "" ? "None" : v ? "1 · on" : "0 · off"}</option>`).join("");
   return `<div class="dv-io-row">
     <select class="input" data-io="pin" aria-label="Output pin">${pinOpts}</select>
     <select class="input" data-io="val" aria-label="Value">${valOpts}</select>
     <input class="input" data-io="wait" inputmode="decimal" value="${esc(wait ?? 0)}" aria-label="Wait (s)"/><span class="muted dv-small">s</span>
-    <button class="btn btn-ghost btn-icon" data-io-del title="Remove this step"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    <button class="btn btn-icon" data-io-del title="Remove this step" aria-label="Remove this step"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
   </div>`;
 }
 function ioValue(el) {
@@ -632,7 +640,7 @@ function fieldHtml(f, portList = []) {
   } else if (f.kind === "enum") {
     const opts = (f.options || []).slice();
     if (!opts.includes(v)) opts.unshift(v);          // unset ("") or a value the list does not know
-    input = `<select class="input" id="${id}" data-key="${esc(f.key)}">${opts.map(o => `<option value="${esc(o)}" ${o === v ? "selected" : ""}>${esc(o || "— none —")}</option>`).join("")}</select>`;
+    input = `<select class="input" id="${id}" data-key="${esc(f.key)}">${opts.map(o => `<option value="${esc(o)}" ${o === v ? "selected" : ""}>${esc(o || "None")}</option>`).join("")}</select>`;
   } else if (f.kind === "serial") {
     input = `<input class="input mono" id="${id}" data-key="${esc(f.key)}" list="${id}_l" value="${esc(v)}" placeholder="/dev/serial/by-id/…" spellcheck="false"/>
       <datalist id="${id}_l">${portList.map(p => `<option value="${esc(p.port)}">${esc(p.description)}</option>`).join("")}</datalist>`;
@@ -745,7 +753,7 @@ function setCalView(on) {
   b.setAttribute("aria-pressed", on);
   b.classList.toggle("btn-primary", on);
   b.querySelector("span").textContent = on ? "Hide 3D" : "Show 3D";
-  b.title = on ? "Close the 3D view; the calibration page takes the full width again" : "The bench in 3D beside the calibration page, following the real robot";
+  b.title = on ? "Close the 3D view; the calibration page takes the full width again" : "The bench in 3D beside the calibration page, following the real system";
   syncFrame(); placeView();
   liveTick();
 }
@@ -789,7 +797,7 @@ async function liveTick() {
         w.__sbJointsChip?.(r.joints);
         w.__markDirty?.();
         const src = simJ ? "sim" : "real";
-        if (liveSeen !== src) liveMsg(simJ ? "sim" : "ok", simJ ? "Live: the simulated calibration run" : "Live: the real robot");
+        if (liveSeen !== src) liveMsg(simJ ? "sim" : "ok", simJ ? "Live: the simulated calibration run" : "Live: the real system");
         liveSeen = src;
       } else {
         liveMsg("warn", `Not live: ${r.error || "no answer"}`);
@@ -855,7 +863,7 @@ function watchLine(line, onChange) {
 function relayBuilder(w) {
   const doc = w.document;
   const take = (card) => {
-    const text = [card.querySelector(".msg-title")?.textContent, card.querySelector(".msg-text")?.textContent].filter(Boolean).join(" — ");
+    const text = [card.querySelector(".msg-title")?.textContent, card.querySelector(".msg-text")?.textContent].filter(Boolean).join(". ");
     if (text) toast(text, card.dataset.level || "info");
     card.querySelector(".msg-x")?.click();
   };
@@ -895,11 +903,10 @@ async function goProjectPage() {
   await setView("");
   return onProjectPage();
 }
-// ── the bar's right end: Files, Info, GitHub, the same on every tab ─
+// ── the bar's right end: Files, GitHub, the same on every tab ─
 // The project page's own windows, opened here, over whichever tab is up.
 $("#dvFiles").onclick = () => openFileBrowser({ wsName: PROJECT, mode: "browse", toast, title: `Files of ${PROJECT}` });
 $("#dvGithub").onclick = () => openGithub(PROJECT);       // logged out: the dialog's 401 says so
-$("#dvInfo").onclick = openInfo;
 // GitHub's dot while the project has changes not saved to GitHub (as on its card)
 async function ghDot() {
   let s = null;
@@ -909,41 +916,6 @@ async function ghDot() {
   b.title = `GitHub: save versions, push, pull, restore${what ? `. Now: ${what}.` : ""}`;
 }
 window.addEventListener("github-changed", ghDot);
-
-// Info: where the project is and how it stands (the project page's Status, as a window)
-let infoOv = null;
-function openInfo() {
-  if (!infoOv) {
-    infoOv = document.createElement("div");
-    infoOv.className = "modal-overlay";
-    infoOv.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="dvInfoTitle">
-        <div class="modal-head"><h3 id="dvInfoTitle"></h3>
-          <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
-        <div class="modal-body"><div class="set-group" id="dvInfoRows"></div></div></div>`;
-    document.body.appendChild(infoOv);
-    const shut = () => infoOv.classList.remove("show");
-    infoOv.addEventListener("click", (e) => { if (e.target === infoOv || e.target.closest("[data-close]")) shut(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && infoOv.classList.contains("show")) shut(); });
-  }
-  renderInfo();
-  infoOv.classList.add("show");
-  setTimeout(() => infoOv.querySelector("[data-close]")?.focus(), 50);
-}
-function renderInfo() {
-  if (!infoOv) return;
-  const o = status._orch || {}, s = status.state || "NOT_LAUNCHED";
-  const at = (t) => t ? new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
-  const row = (t, d) => d ? `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${esc(t)}</div><div class="set-row-d dv-info-d">${esc(String(d))}</div></div></div>` : "";
-  $("#dvInfoTitle").textContent = `About ${info?.label || PROJECT}`;
-  $("#dvInfoRows").innerHTML = [
-    row("State", stateLabel(s) + (o.boot?.started_at && isLaunched(s) ? `, launched ${at(o.boot.started_at)}` : "")),
-    row("Folder", info?.dir),
-    row("Program", info?.main),
-    row("Scene files", (info?.scene_files || []).map((f) => typeof f === "string" ? f : f.name || f.path).filter(Boolean).join(", ")),
-    row("Components", info ? `${info.components.length} in the scene, ${info.own_types.length} made for this project` : ""),
-    row("Run log", o.log),
-  ].join("");
-}
 
 // ── Launch: the bar's left end, the one place Developer mode launches ─
 // Running it (Start, Pause, Park, Kill) is the operator screen's.
@@ -1019,7 +991,7 @@ function setTools() {
   };
   link("#toolJupyter", `http://${h}:8888/doc/workspaces/auto`);
   const lab = field(robot, "ip") || (net && `${net}.10`);
-  link("#toolLab", lab && `http://${lab}/`, "Set the robot's ip in its Settings (Scene)");
+  link("#toolLab", lab && `http://${lab}/`, "Set the system's IP address in its Settings (Scene)");
   link("#toolVision", srv ? `http://${field(srv, "ip")}:${field(srv, "port") || 80}/playground` : net && `http://${net}.40/`,
        "No vision server: add a vision_server component and set its IP address (Scene)");
 }
@@ -1049,7 +1021,7 @@ function noConnection() {
   const one = bad[0];
   notify({ id: "noconn", level: "bad", label: "Devices",
            title: bad.length === 1 ? `${one.name} has no connection set` : `${bad.length} devices have no connection set`,
-           text: bad.map(c => `${c.name} — ${c.no_connection.text}`).join(" "),
+           text: bad.map(c => `${c.name}: ${c.no_connection.text}`).join(" "),
            actions: [{ label: `Open ${one.name}'s Settings`, primary: true,
                        wire: (b) => { b.onclick = () => window.__dvOpenSettings(one.name); } }] });
 }
@@ -1066,7 +1038,6 @@ async function pollStatus() {
   pill.title = stateLabel(s);                 // a narrow bar shows the dot only
   pill.innerHTML = `<span class="dot ${stateVariant(s)}"></span><span>${esc(stateLabel(s))}</span>`;
   setLaunch(s);
-  if (infoOv?.classList.contains("show")) renderInfo();
 }
 
 async function boot() {
@@ -1077,7 +1048,7 @@ async function boot() {
   try {
     await loadInfo();
   } catch (e) {
-    banner(`${esc(e.message)} — <a href="/">back to projects</a>`, true);
+    banner(`${esc(e.message)}. <a href="/">back to projects</a>`, true);
     return;
   }
   await pollStatus();
@@ -1093,7 +1064,7 @@ boot();
 
 // ── the bar fits by measuring, not by a fixed width ──────────────────
 // Each step (dev.css data-fit) gives a little room: the long words, the state
-// pill's word, the words of Tools/Files/Info/GitHub, of Launch/Reload/Open,
+// pill's word, the words of Tools/Files/GitHub, of Launch/Reload/Open,
 // the tabs' padding. Only the steps needed are taken; the project's name
 // shortens only when the bar is full even then.
 const FIT_STEPS = 5;
