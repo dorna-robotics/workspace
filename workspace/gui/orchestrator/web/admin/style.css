@@ -1056,13 +1056,28 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   max-height: none;
 }
 
-/* Root tabs: which folder. The shared tab switch (.seg in base.css). */
+/* Root tabs — which of the three folders. Muted until active (§9). */
 .fb-roots {
-  display: flex;
+  display: flex; gap: var(--space-2);
   padding: var(--space-3) var(--space-5) 0;
   flex-shrink: 0;
 }
-.fb-roots .seg > button { min-height: 44px; }
+.fb-root {
+  appearance: none; cursor: pointer;
+  font: 600 var(--text-sm)/1 var(--font);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: var(--space-3) var(--space-4);
+  min-height: 32px;
+  transition: color var(--motion-fast) var(--ease),
+              background var(--motion-fast) var(--ease);
+}
+.fb-root:hover { color: var(--text); background: var(--surface2); }
+.fb-root:active { transform: scale(0.97); }
+.fb-root.is-active { color: var(--accent); background: var(--accent-dim); }
+.fb-root:focus-visible { outline: none; box-shadow: var(--glow); }
 
 /* What this picker is FOR — shown under the title when a caller opens
    the panel to choose something, so "use this file" is never a question
@@ -1086,22 +1101,17 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   flex-shrink: 0;
 }
 .fb-crumbs { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; }
-/* a folder above this one: a small filled button (it opens that folder);
-   the folder you are in is plain bold text */
 .fb-crumb {
-  appearance: none; cursor: pointer;
-  background: var(--surface2); border: 0;
+  appearance: none; background: transparent; border: 0; cursor: pointer;
   font: 500 var(--text-md)/1 var(--font);
-  color: var(--text);
-  min-height: 36px; padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
+  color: var(--accent);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs);
   white-space: nowrap;
 }
-[data-theme="light"] .fb-crumb { background: rgba(0,0,0,0.07); }
-.fb-crumb:hover { background: var(--surface3); }
-[data-theme="light"] .fb-crumb:hover { background: rgba(0,0,0,0.11); }
-.fb-crumb:focus-visible { outline: none; box-shadow: var(--glow); }
-.fb-crumb.is-last, [data-theme="light"] .fb-crumb.is-last { background: transparent; cursor: default; font-weight: 600; padding: 0 var(--space-1); }
+.fb-crumb:hover { background: var(--surface2); }
+.fb-crumb.is-last { color: var(--text); cursor: default; font-weight: 600; }
+.fb-crumb.is-last:hover { background: transparent; }
 .fb-sep { color: var(--muted2); font-size: var(--text-sm); }
 
 /* Body: list, and the preview beside it when a file is open */
@@ -1184,7 +1194,8 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .fb-when { min-width: 92px; text-align: right; }
-.fb-acts { display: flex; gap: var(--space-1); }   /* always shown: a tablet has no hover */
+.fb-acts { display: flex; gap: var(--space-1); opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+.fb-row:hover .fb-acts, .fb-row.is-selected .fb-acts { opacity: 1; }
 .fb-acts .fb-del:hover { color: var(--red); }
 
 /* Empty / loading / error — §8 and §11, each designed, none blank. */

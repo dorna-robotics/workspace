@@ -197,20 +197,25 @@
 .im-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border2); border-top-color: var(--accent); animation: imSpin 0.8s linear infinite; flex: none; }
 @keyframes imSpin { to { transform: rotate(360deg); } }
 .im-other-btn { align-self: flex-start; }
-.im-other { display: flex; flex-direction: column; gap: 5px; }
+.im-other { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
 .im-other[hidden] { display: none; }
 /* Another folder: browse this system's folders */
-.im-browse { border: 1px solid var(--border2); border-radius: var(--radius-md); overflow: hidden; margin-bottom: var(--space-3); }
-.im-browse-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border2); background: var(--surface2); }
-.im-browse-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--text); direction: rtl; text-align: left; }
-.im-browse-list { max-height: 260px; overflow-y: auto; }
-.im-dir { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border2); font-size: var(--text-md); color: var(--text); }
-.im-dir:first-child { border-top: 0; }
-.im-dir > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.im-dir .btn { flex: none; }
+.fold { border: 1px solid var(--border2); border-radius: var(--radius-md); overflow: hidden; }
+.fold[hidden] { display: none; }
+.fold-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border2); background: var(--surface2); }
+.fold-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--muted); direction: rtl; text-align: left; }
+.fold-list { max-height: 300px; overflow-y: auto; }
+.fold-row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-4);
+  border-top: 1px solid var(--border2); font: 500 var(--text-md) var(--font); color: var(--text); cursor: pointer; }
+.fold-row:first-child { border-top: 0; }
+.fold-row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-row:hover { background: var(--surface2); }
+.fold-row:focus-visible { outline: none; box-shadow: inset var(--glow); }
+.fold-go { color: var(--muted); font-size: 18px; }
+.fold-empty { padding: var(--space-4); color: var(--muted); font-size: var(--text-md); }
 /* dark: these sit on surface2 (the .btn's own fill), lift them one step so they read */
-html:not([data-theme="light"]) :is(.im-drop, .im-browse-head, .im-row.bad) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
-html:not([data-theme="light"]) :is(.im-drop, .im-browse-head, .im-row.bad) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
+html:not([data-theme="light"]) :is(.im-drop, .fold-head, .im-row.bad) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
+html:not([data-theme="light"]) :is(.im-drop, .fold-head, .im-row.bad) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
 @media (max-width: 640px) {
   .im-row { flex-wrap: wrap; }
   .im-row .btn { width: 100%; }

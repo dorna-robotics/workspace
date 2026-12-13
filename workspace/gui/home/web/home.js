@@ -423,30 +423,25 @@ $("imOtherBtn").onclick = () => {
   if (open) browse($("imPath").value.trim());
   imSync();
 };
+// the folder: Browse lists this system's folders (/home/api/browse); a project
+// folder is picked with a tap, any other opens
 async function browse(path) {
   let r;
-  try { r = await home(`/browse?path=${enc(path || "")}`); } catch (e) {
-    $("imBrowseBox").hidden = true;
-    const m = String(e.message || e);
-    showErr("imErr", /^\s*</.test(m) ? "Couldn't show the folders on this system. Type where the project is in Chosen folder." : `Couldn't open that folder. ${m}`);
-    return;
-  }
-  $("imBrowseBox").hidden = false;
-  $("imHere").textContent = `\u200E${r.path}\u200E`;      // right-to-left keeps the end in view; the marks keep the slashes in place
+  try { r = await home(`/browse?path=${enc(path || "")}`); } catch (e) { toast(String(e.message || e), "bad"); return; }
+  $("imBrowse").hidden = false;
+  $("imHere").textContent = `\u200E${r.path}\u200E`;   // rtl keeps the end in view; the marks keep the slashes in place
   $("imHere").title = r.path;
   $("imUp").disabled = !r.parent;
   $("imUp").onclick = () => browse(r.parent);
-  $("imPickHere").hidden = !r.project;
-  $("imPickHere").onclick = () => { $("imPath").value = r.path; };
   const box = $("imDirs");
-  box.innerHTML = r.dirs.length ? "" : `<div class="im-state"><span>No folders here.</span></div>`;
+  box.innerHTML = r.dirs.length ? "" : `<div class="fold-empty">No folders here.</div>`;
+  if (r.project) box.insertAdjacentHTML("afterbegin", `<button type="button" class="fold-row" data-pick="${esc(r.path)}"><span>This folder</span><span class="pill ok">Project</span></button>`);
   for (const d of r.dirs) box.insertAdjacentHTML("beforeend",
-    `<div class="im-dir"><span>${esc(d.name)}</span>${d.project
-      ? `<span class="pill ok">Project</span><button type="button" class="btn" data-pick="${esc(d.path)}">Choose</button>`
-      : `<button type="button" class="btn" data-open="${esc(d.path)}">Open</button>`}</div>`);
+    `<button type="button" class="fold-row" ${d.project ? `data-pick="${esc(d.path)}"` : `data-open="${esc(d.path)}"`}><span>${esc(d.name)}</span>${d.project ? `<span class="pill ok">Project</span>` : `<span class="fold-go">›</span>`}</button>`);
   box.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => browse(b.dataset.open));
-  box.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { $("imPath").value = b.dataset.pick; $("imPath").focus(); });
+  box.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { $("imPath").value = b.dataset.pick; $("imBrowse").hidden = true; });
 }
+$("imPathBtn").onclick = () => $("imBrowse").hidden ? browse($("imPath").value.trim()) : ($("imBrowse").hidden = true);
 
 // Zip: one file picker; the whole area also takes a dropped zip
 function imSetZip(f) {

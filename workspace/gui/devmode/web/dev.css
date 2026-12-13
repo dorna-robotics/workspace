@@ -406,3 +406,9 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 #sbSave { position: relative; }
 #sbSave.dv-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%;
   background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
+
+/* the run controls on the bar's left end (dev.js setLaunch) */
+.dv-run { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.dv-run .btn { flex: none; gap: var(--space-2); }
+.dv-run-note { font-size: var(--text-sm); font-weight: 600; color: var(--muted); padding: 0 var(--space-2); }
+.dv-launch .modal-body { max-height: min(70vh, 720px); overflow-y: auto; }

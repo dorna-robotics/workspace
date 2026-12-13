@@ -79,13 +79,14 @@
       <!-- One bar for every tab, in one order, so nothing moves when the tab
            changes: the project (name, state, Launch) on the left, the open
            tab's own tools in the middle, Tools, Files and GitHub on the
-           right. Launch is here only; running is the operator screen's. -->
+           right. Running the project (Launch, Start, Pause, Park, Replan, Kill) is here. -->
       <div class="dv-toolbar dv-bar" id="dvBar">
         <div class="dv-proj" id="dvHead">
           <span class="dv-proj-name" id="dvProject"></span>
           <span class="pill off" id="dvState"><span class="dot"></span><span></span></span>
-          <button class="btn dv-act-launch" id="dvLaunch" disabled title="Launch the project, so it can run from the operator screen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span class="dv-blbl">Launch</span></button>
-          <a class="btn dv-act-launch" id="dvOpScreen" hidden target="_blank" rel="noopener" title="Launched. Start, Pause, Park and Kill are on the operator screen, in a new tab" aria-label="Operator screen"><span class="dv-blbl">Operator screen</span><svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+          <!-- running the project, here so Workflow can be watched while it runs:
+               Launch (its parameters first), then Start, Pause, Park, Replan, Kill -->
+          <div class="dv-run" id="dvRun"></div>
         </div>
         <div class="dv-sep"></div>
         <div class="dv-tools" data-for="scene">

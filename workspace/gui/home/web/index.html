@@ -96,16 +96,15 @@
           <div class="im-list" id="imFound" aria-live="polite"></div>
           <button type="button" class="btn im-other-btn" id="imOtherBtn" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span>Another folder…</span></button>
           <div class="im-other" id="imOther" hidden>
-            <div class="im-browse" id="imBrowseBox" hidden>
-              <div class="im-browse-head">
-                <button type="button" class="btn btn-icon" id="imUp" title="Up a folder" aria-label="Up a folder"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
-                <span class="im-browse-path mono" id="imHere"></span>
-                <button type="button" class="btn" id="imPickHere" hidden>Choose this folder</button>
-              </div>
-              <div class="im-browse-list" id="imDirs"></div>
+            <label for="imPath">Folder on this system</label>
+            <div class="file-pick">
+              <button type="button" class="btn" id="imPathBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Browse…</button>
+              <input class="input" id="imPath" type="text" placeholder="/home/dorna/Downloads/projects/my_project" autocomplete="off"/>
             </div>
-            <label for="imPath">Chosen folder</label>
-            <input class="input" id="imPath" type="text" placeholder="Choose a folder above, or type where it is" autocomplete="off"/>
+            <div class="fold" id="imBrowse" hidden>
+              <div class="fold-head"><button type="button" class="btn btn-icon" id="imUp" title="Up a folder" aria-label="Up a folder"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button><span class="fold-path mono" id="imHere"></span></div>
+              <div class="fold-list" id="imDirs"></div>
+            </div>
           </div>
         </div>
         <div class="field" id="imNameField">

@@ -5,7 +5,8 @@
 // Workflow is the project page (with simulation switches on its devices)
 // plus the AI builder's Flowchart and the builder's Recipes and Replay.
 // HMI shows the operator's screen; Calibration is its own page.
-import { apiFetch, esc, stateVariant, stateLabel, isLaunched, wireCommand, toast, notify, unnotify } from "/orchestrator/api.js";
+import { apiFetch, esc, stateVariant, stateLabel, isLaunched, isBooting, isRunning, isStarted, canStart, deviceFaultGate, wireCommand, toast, notify, unnotify } from "/orchestrator/api.js";
+import { renderKwargsForm, readKwargsForm, validateKwargsForm } from "/orchestrator/kwargs.js";
 import { openFlowchart, closeFlowchart, preloadFlowchart } from "/dev/flow.js";
 import { openCameraWindow } from "/dev/camwin.js";
 import { openFileBrowser } from "/orchestrator/files.js";
@@ -299,8 +300,8 @@ function onSelect({ name, type }) {
   $("#sbSel").textContent = !name ? "" : `${name} · ${type || "component"}` + (menu ? "" : " · no settings");
   $("#sbParams").hidden = !menu;
   $("#sbEditPart").hidden = !info?.own_types.includes(type);
-  if (menu) openParams(name);
-  else { endColEdit(); document.getElementById("dvParams")?.querySelector("[data-close]")?.click(); }
+  // selecting (in the 3D view or the list) only selects: a part's settings open from
+  // its settings button in the side list (sb-menu) or the bar's button, never by themselves
 }
 
 $("#sbNew").onclick = () => {
@@ -917,19 +918,127 @@ async function ghDot() {
 }
 window.addEventListener("github-changed", ghDot);
 
-// ── Launch: the bar's left end, the one place Developer mode launches ─
-// Running it (Start, Pause, Park, Kill) is the operator screen's.
-// Launched, the same slot is the way to the operator screen (Start, Pause, Park, Kill).
+// ── Running the project: the bar's left end, on every tab ────────────
+// Launch (the run's parameters first, when the project has any), then the
+// run controls, as on the project page (workspace.js renderControls): one
+// place, so the Workflow (Project, Flowchart, Replay) can be watched while
+// it runs. Park and Kill are hold-to-activate (wireCommand).
+const cmdApi = () => `/workspace/${encodeURIComponent(PROJECT)}/cmd`;
+const sendCmd = (cmd, kwargs) => apiFetch(cmdApi(), { method: "POST", body: JSON.stringify(kwargs ? { cmd, kwargs } : { cmd }) });
+let runKey = "";
 function setLaunch(s) {
-  const b = $("#dvLaunch"), op = $("#dvOpScreen"), up = isLaunched(s), booting = (status._orch?.boot?.phase === "starting");
-  b.hidden = up && !booting;
-  op.hidden = !b.hidden;
-  op.href = `/orchestrator/workspace.html?name=${encodeURIComponent(PROJECT)}&pendant=1`;
-  b.disabled = booting || s === "UNKNOWN";
-  b.querySelector("span").textContent = booting ? "Launching…" : "Launch";
-  b.title = "Launch the project, so it can run from the operator screen";
-  b.setAttribute("aria-label", b.querySelector("span").textContent);
+  const st = String(s || "").toUpperCase(), booting = isBooting(st) || status._orch?.boot?.phase === "starting";
+  const up = isLaunched(st), parking = st === "PARKING", active = isRunning(st) || parking;
+  const key = `${st}|${booting}|${!!status.replan}`;
+  if (key === runKey) return;
+  runKey = key;
+  const box = $("#dvRun");
+  box.innerHTML = "";
+  const add = (label, cmd, cls, opts = {}) => {
+    const b = document.createElement("button");
+    b.className = `btn ${cls || ""}`.trim();
+    b.innerHTML = `<span class="dv-blbl">${esc(label)}</span>`;
+    b.setAttribute("aria-label", label);
+    if (opts.title) b.title = opts.title;
+    if (opts.disabled) b.disabled = true;
+    wireCommand(b, cmd, opts.run || (async () => { await sendCmd(cmd); await pollStatus(); }));
+    box.appendChild(b);
+    return b;
+  };
+  if (st === "UNKNOWN") return;
+  if (booting) {
+    box.innerHTML = `<span class="dv-run-note">Starting…</span>`;
+    return;
+  }
+  if (!up) {
+    const b = document.createElement("button");
+    b.className = "btn btn-primary";
+    b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg><span class="dv-blbl">Launch</span>`;
+    b.title = "Launch the project: set its run parameters, then it is ready to Start";
+    b.setAttribute("aria-label", "Launch");
+    b.onclick = launchFlow;
+    box.appendChild(b);
+    return;
+  }
+  add(isStarted(st) ? "Resume" : "Start", "start", "btn-primary", { disabled: !canStart(st), run: async () => {
+    if (!await deviceFaultGate(PROJECT, isStarted(st) ? "Resume" : "Start")) return false;
+    let kw;
+    try { kw = (await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/launch_config`)).kwargs_values; } catch (_) {}
+    await sendCmd("start", kw && Object.keys(kw).length ? kw : undefined);
+    await pollStatus();
+  } });
+  add("Pause", "pause", "", { disabled: !active });
+  add("Park", "park", "btn-warn", { disabled: !active || parking });
+  add("Replan", "replan", "", { disabled: !active, title: "Take items out of the run and plan again (on the Workflow's Project view)", run: async () => {
+    // the Replan choice lives on the project page: open it there and press its Replan
+    if (!(await goProjectPage())) return false;
+    const d = $("#wfFrame").contentDocument;
+    const rb = [...(d?.querySelectorAll("#controls button") || [])].find((x) => /^Replan/.test(x.textContent));
+    rb ? rb.click() : toast("Replan isn't available right now", "warn");
+    return false;
+  } });
+  add("Kill", "kill", "btn-danger", { title: "Stop the run and close the project's program (hold)" });
 }
+
+// Launch: the scene saved first if it has edits, then the run's parameters (the
+// project's own setup screen or the form from launch.yaml) over the page, then
+// launch. A project with no parameters launches straight away.
+let launchOv = null;
+async function launchFlow() {
+  if (sceneUnsaved()) {
+    const ok = await window.confirmDialog?.({ title: "Save the scene first?", icon: "warning", variant: "primary",
+      message: "The scene has changes not saved to the project. Launch runs the saved scene files.",
+      confirm: "Save and continue", cancel: "Cancel" });
+    if (!ok) return;
+    if (!(await saveScene())) return;
+  }
+  let cfg;
+  try { cfg = await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/launch_config`); }
+  catch (e) { toast(`Couldn't read the run's parameters: ${e.message || e}`, "bad"); return; }
+  const schema = cfg.kwargs_schema || {};
+  const hasParams = !!schema._setup || Object.keys(schema).some((k) => !k.startsWith("_"));
+  if (!hasParams) return doLaunch(null);
+  if (!launchOv) {
+    launchOv = document.createElement("div");
+    launchOv.className = "modal-overlay";
+    launchOv.innerHTML = `<div class="modal dv-launch" role="dialog" aria-modal="true" aria-labelledby="dvLaunchTitle">
+        <div class="modal-head"><h3 id="dvLaunchTitle"></h3>
+          <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+        <div class="modal-body"><div class="hint">Set the run's parameters. Set &amp; Launch saves them and launches the project; then Start begins the run.</div>
+          <div class="kwargs-form" id="dvLaunchForm"></div></div>
+        <div class="modal-foot"><button class="btn" data-close>Cancel</button><div class="spacer"></div>
+          <button class="btn" id="dvLaunchReset">Reset all</button><button class="btn btn-primary" id="dvLaunchGo">Set &amp; Launch</button></div></div>`;
+    document.body.appendChild(launchOv);
+    const shut = () => launchOv.classList.remove("show");
+    launchOv.addEventListener("click", (e) => { if (e.target === launchOv || e.target.closest("[data-close]")) shut(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && launchOv.classList.contains("show")) shut(); });
+  }
+  const form = $("#dvLaunchForm");
+  $("#dvLaunchTitle").textContent = `Launch ${info?.label || PROJECT}`;
+  form._kwargsSig = null;
+  renderKwargsForm(form, schema, cfg.kwargs_values || {}, false, PROJECT);
+  $("#dvLaunchReset").onclick = () => { form._kwargsSig = null; renderKwargsForm(form, schema, {}, false, PROJECT); };
+  const go = $("#dvLaunchGo");
+  go.onclick = async () => {
+    const errs = validateKwargsForm(form, schema);
+    if (errs.length) { toast(errs[0].key ? `${errs[0].message} (${errs[0].key})` : errs[0].message, "bad"); return; }
+    const vals = readKwargsForm(form);
+    go.disabled = true; go.textContent = "Launching…"; form.inert = true;
+    try {
+      if (await doLaunch(vals)) launchOv.classList.remove("show");
+    } finally { go.disabled = false; go.innerHTML = "Set &amp; Launch"; form.inert = false; }
+  };
+  launchOv.classList.add("show");
+}
+async function doLaunch(vals) {
+  try {
+    if (vals) await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/kwargs`, { method: "POST", body: JSON.stringify({ kwargs_values: vals }) });
+    await sendCmd("launch");
+    await pollStatus();
+    return true;
+  } catch (e) { toast(`Not launched: ${e.message || e}`, "bad"); return false; }
+}
+
 // The scene as last loaded or saved: Launch asks first when the builder holds edits not saved.
 // (sceneSnap is declared at the top: loadScene clears it)
 function sceneNow() {
@@ -949,17 +1058,6 @@ function sceneDot() {
     : "Write the builder's scene into the project's scene files";
 }
 setInterval(() => { if (tab === "scene" && !document.hidden) sceneDot(); }, 2000);
-wireCommand($("#dvLaunch"), "launch", async () => {
-  if (sceneUnsaved()) {
-    const ok = await window.confirmDialog?.({ title: "Save the scene first?", icon: "warning", variant: "primary",
-      message: "The scene has changes not saved to the project. Launch runs the saved scene files.",
-      confirm: "Save and launch", cancel: "Cancel" });
-    if (!ok) return;
-    if (!(await saveScene())) return;
-  }
-  await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/cmd`, { method: "POST", body: JSON.stringify({ cmd: "launch" }) });
-  await pollStatus();
-});
 
 function showWfMsg() {
   const here = onProjectPage();
