@@ -299,7 +299,6 @@ function onSelect({ name, type }) {
   const menu = !!name && hasMenu(name);
   $("#sbSel").textContent = !name ? "" : `${name} · ${type || "component"}` + (menu ? "" : " · no settings");
   $("#sbParams").hidden = !menu;
-  $("#sbEditPart").hidden = !info?.own_types.includes(type);
   // selecting (in the 3D view or the list) only selects: a part's settings open from
   // its settings button in the side list (sb-menu) or the bar's button, never by themselves
 }
@@ -310,7 +309,6 @@ $("#sbNew").onclick = () => {
 };
 $("#sbParams").onclick = () => sbSel && openParams(sbSel.name, true);
 $("#sbBuild").onclick = () => buildComponent(null);
-$("#sbEditPart").onclick = () => sbSel && buildComponent(sbSel.type);
 
 $("#sbSave").onclick = () => saveScene();
 // true when the scene files hold the builder's scene afterwards
