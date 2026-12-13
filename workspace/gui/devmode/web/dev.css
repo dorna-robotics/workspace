@@ -258,7 +258,7 @@ button.dv-dev:focus-visible { outline: none; box-shadow: var(--glow); }
 .cb-drop { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 64px; text-align: center; color: var(--muted); pointer-events: none; }
 .cb-ctrl { position: absolute; top: var(--space-4); right: var(--space-4); z-index: 5; display: flex; flex-direction: column; gap: var(--space-2); }
 .cb-ctrl button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; cursor: pointer;
-  border-radius: var(--radius-md); border: 1px solid var(--border2); background: var(--surface); color: var(--muted); box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-md); border: 1px solid var(--border2); background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm);
   transition: color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease); }
 .cb-ctrl button:hover { color: var(--text); background: var(--surface3); }
 .cb-ctrl button.on { color: var(--accent); border-color: var(--accent); }
