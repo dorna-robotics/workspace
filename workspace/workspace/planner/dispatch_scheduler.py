@@ -55,10 +55,17 @@ per route:
                  wait is the deadlock): a step that takes a capacity (the
                  hand, a seat) — robot or device — walks its item forward
                  alone on the projected world; stuck before it gives the
-                 capacity back, and only a capacity is missing (relax them
-                 all and it could move), it waits. Stuck on anything else (a
-                 bank still filling) is fine. The walk is the item's route
-                 at most; a pre()/eff() that raises is the route's error.
+                 capacity back, and a capacity is all it is missing, it
+                 waits. Stuck on anything else (a bank still filling) is
+                 fine. "All it is missing" is asked, not remembered: the
+                 item's steps say which facts they looked for and did not
+                 find, the capacity facts among them are put in the world,
+                 and the steps are asked again — until one applies (it was
+                 waiting on a capacity) or none names another. So it holds
+                 from any world, a replan's too, where capacities are
+                 already taken when planning starts. The walk is the item's
+                 route at most; a pre()/eff() that raises is the route's
+                 error.
     stuck        if nothing can start and nothing runs, the route's own
                  one-step-at-a-time sequence (``plan_route``'s order: the
                  unit furthest along that can move) is run from the world as
@@ -91,7 +98,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from workspace.planner.plan_scheduler import ActionMeta, _resources
-from workspace.planner.route import FactMemo, RouteError, Step, Template
+from workspace.planner.route import Asked, FactMemo, RouteError, Step, Template
 
 TOOL_RESOURCE = "robot"
 
@@ -318,6 +325,31 @@ def dispatch(
             steps.append((unit, st))
         return steps
 
+    def held_up(st_, unit):
+        """Nothing of ``unit`` applies in ``st_``: is a capacity all it is
+        missing? Its steps are asked what they looked for and did not find
+        (route.Asked); the capacity facts among those are put in the world
+        and the steps asked again, until one applies (yes) or none names
+        another (no)."""
+        world = st_
+        while True:
+            missing = set()
+            for t in templates:
+                for params in bindings(t, world, unit):
+                    asked = Asked(world)
+                    try:
+                        applies = t.pre(asked, params)
+                    except RouteError:
+                        raise
+                    except Exception as ex:
+                        raise RouteError(f"{t.name}{params}: pre() raised {type(ex).__name__}: {ex}") from ex
+                    if applies:
+                        return True
+                    missing.update(f for f, was in asked.reads.items() if not was and f[0] in caps)
+            if not missing:
+                return False
+            world = world | missing
+
     def hold_ok(step, unit):
         """hold: may ``step`` take the capacity it takes? Its item walks
         forward alone from the world it leaves, at most its route's length;
@@ -329,17 +361,16 @@ def dispatch(
             after = _fs(step.eff(proj))
         except Exception as ex:
             raise RouteError(f"{step!r}: eff() raised {type(ex).__name__}: {ex}") from ex
-        caps_seen.update(f for f in proj if f[0] in caps)
         held = [f for f in proj if f[0] in caps and f not in after]
         if not held:
             return True
-        sim, relax = after, frozenset(caps_seen)
+        sim = after
         for _ in range(len(templates)):
             if all(f in sim for f in held):
                 return True
             nxt = next_step(sim, unit)
             if nxt is None:
-                return next_step(sim | relax, unit) is None
+                return not held_up(sim, unit)
             try:
                 sim = _fs(nxt.eff(sim))
             except Exception as ex:
@@ -403,8 +434,6 @@ def dispatch(
     tool = initial_tool
     now = 0.0
     seq = 0
-
-    caps_seen = {f for f in settled if f[0] in caps}    # every capacity fact the run has had
 
     def settle_until(t):
         nonlocal settled
