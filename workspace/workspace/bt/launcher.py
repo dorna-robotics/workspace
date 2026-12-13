@@ -967,9 +967,10 @@ def run_protocol(
         # so a leaf in a resource branch waits for exactly what the
         # plan put before it and for nothing else.
         _plan_steps = list(replanner.last_plan or [])
-        _key = lambda a: f"{a.name}(t{a.params[0] if a.params else 0})"
+        from workspace.bt.builder import entry_keys
+        _keys = entry_keys([(a.name, a.params[0] if a.params else 0) for a in _plan_steps])
         _preds = _ordering(_plan_steps) if _plan_steps else []
-        pred_names = {_key(_plan_steps[i]): {_key(_plan_steps[j]) for j in _preds[i]}
+        pred_names = {_keys[i]: {_keys[j] for j in _preds[i]}
                       for i in range(len(_plan_steps))} if _plan_steps else None
         body = from_schedule(
             actions_list, _wrapped,

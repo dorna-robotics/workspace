@@ -51,21 +51,30 @@ motion planning: no project replaces either (launch.yaml names no
 Three rules keep it general — the same for every project, nothing tuned
 per route:
 
-    finish       a step that takes a capacity (the hand, a seat) starts only
-                 if the batch can still finish from there, one step at a
-                 time in the route's own order (the unit furthest along that
-                 can move — ``plan_route``'s rule). That order is replayed
-                 from the projected world: if it reaches the goal, the start
-                 is safe. The first step of that replay is always safe, so
-                 a batch the route can finish never stalls here.
+    hold         never hold one capacity while waiting on another (hold-and-
+                 wait is the deadlock): a step that takes a capacity (the
+                 hand, a seat) — robot or device — walks its item forward
+                 alone on the projected world; stuck before it gives the
+                 capacity back, and only a capacity is missing (relax them
+                 all and it could move), it waits. Stuck on anything else (a
+                 bank still filling) is fine. The walk is the item's route
+                 at most; a pre()/eff() that raises is the route's error.
+    stuck        if nothing can start and nothing runs, the route's own
+                 one-step-at-a-time sequence (``plan_route``'s order: the
+                 unit furthest along that can move) is run from the world as
+                 it stands: its first step starts, or — no sequence reaches
+                 the goal — the batch is named as unable to finish.
     running      a step never starts while it would undo a fact a running
                  step reads (``step_facts`` — the same pre/eff sets the
                  tree's ``build_ordering`` holds its leaves on), so the
                  timing is one the tree runs as scheduled.
-    once         a step applies once per item. One that applies again after
-                 it ran is the route's named error (``route._repeat``), as
-                 in ``plan_route``; a measure → adjust → measure loop is a
-                 replan on the observed value, not a planned loop.
+    again        a step may run again once its last run has finished — the
+                 whole run is one plan, so a run-level step whose span opens
+                 twice (bna's A1 source tube: opened for the surrogate, again
+                 for the internal standard) is simply offered again; the
+                 tree tells the runs apart (``builder.entry_keys``). A step
+                 that changes nothing is the route's error: its ``pre()``
+                 would hold forever.
 
 Phases: none. The whole route is one set of candidates; a barrier the
 process needs (every tube weighed before any is heated) is the waiting
@@ -78,12 +87,11 @@ against the real pre()/eff() exactly like a CP-SAT window.
 from __future__ import annotations
 
 import heapq
-from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from workspace.planner.plan_scheduler import ActionMeta, _resources
-from workspace.planner.route import RouteError, Step, Template, _repeat
+from workspace.planner.route import RouteError, Step, Template
 
 TOOL_RESOURCE = "robot"
 
@@ -95,6 +103,20 @@ StepFacts = Callable[[Step, State], Dict[str, set]]
 
 class DispatchStall(RouteError):
     """Nothing can start and nothing is running, yet the goal is not reached."""
+
+
+def _no_change(step: Step, unit: Any) -> RouteError:
+    who = "the run" if unit is None else f"item {unit!r}"
+    return RouteError(
+        f"{step!r} for {who} changes nothing, yet its pre() holds — it would run "
+        f"forever: a step's pre() must be false once its effects hold (guard it "
+        f"with the negation of a fact it asserts)."
+    )
+
+
+# The longest the route's own sequence may run before it is called a loop
+# (steps that undo each other without end) rather than a batch.
+_FINISH_LIMIT = 200000
 
 
 @dataclass(frozen=True)
@@ -249,86 +271,54 @@ def dispatch(
                 return units[k], st
         return None, None
 
-    def finish(st_, pos, seen):
-        """The route's sequence from ``st_`` to the goal, one step at a time,
-        as ``(steps, states)`` — ``states[k]`` the world before ``steps[k]``,
-        plus the world at the end — or None when the route cannot finish."""
-        sim, pos, seen = st_, dict(pos), set(seen)
+    def finish(st_, pos):
+        """stuck: the route's sequence from ``st_`` to the goal, one step at a
+        time, as ``[(unit, step), ...]`` — or None when it cannot reach it."""
+        sim, pos = st_, dict(pos)
         steps: List[Tuple[Any, Step]] = []
-        states: List[State] = [sim]
         while not goal(sim):
             unit, st = route_next(sim, pos)
             if st is None:
                 return None
-            if (st.name, st.params) in seen:
-                raise _repeat(st, unit)
-            seen.add((st.name, st.params))
-            sim = _fs(st.eff(sim))
+            nxt = _fs(st.eff(sim))
+            if nxt == sim:
+                raise _no_change(st, unit)
+            if len(steps) >= _FINISH_LIMIT:
+                raise DispatchStall(f"dispatch: the route runs {_FINISH_LIMIT} steps without reaching "
+                                    f"the goal — steps that undo each other (last: {st!r})")
+            sim = nxt
             if unit is not None:
                 pos[unit] = index[st.name] + 1
             steps.append((unit, st))
-            states.append(sim)
-        return steps, states
+        return steps
 
-    # The PROOF the batch can finish: a sequence from the projected world to
-    # the goal (cert[0] — steps, cert[1] — the world before each, and at the
-    # end; cert[1][0] is always ``proj``). Every start keeps one: the step
-    # moved to the front of the current proof (cheap — the replay stops where
-    # it rejoins the old sequence), else the route's sequence found anew from
-    # the world it leaves; neither → the step waits.
-    def moved_front(cert, unit, step):
-        """The proof with ``step`` taken first: the old sequence replayed in
-        its own order, a step that cannot go yet waiting until it can (the
-        earliest waiting step always goes first). Done where it rejoins the
-        old sequence — nothing waiting and the same world — or at the goal."""
-        steps, states = cert
-        k = next((j for j, (_, s_) in enumerate(steps) if s_ == step), None)
-        if k is None:
-            return None
-        sim = _fs(step.eff(states[0]))
-        new_steps: List[Tuple[Any, Step]] = [(unit, step)]
-        new_states: List[State] = [states[0], sim]
-        queue = deque(j for j in range(len(steps)) if j != k)
-        waiting: List[int] = []
-        while queue or waiting:
-            if not waiting and queue and queue[0] > k and sim == states[queue[0]]:
-                j = queue[0]                          # rejoined: the old tail holds as it was
-                return new_steps + steps[j:], new_states[:-1] + states[j:]
-            for j in waiting + ([queue[0]] if queue else []):
-                u_, s_ = steps[j]
-                try:
-                    ok = s_.pre(sim)
-                except Exception as ex:
-                    raise RouteError(f"{s_!r}: pre() raised {type(ex).__name__}: {ex}") from ex
-                if ok:
-                    if queue and j == queue[0]:
-                        queue.popleft()
-                    else:
-                        waiting.remove(j)
-                    sim = _fs(s_.eff(sim))
-                    new_steps.append((u_, s_))
-                    new_states.append(sim)
-                    break
-            else:
-                if not queue:
-                    return None                       # a step that can never go
-                waiting.append(queue.popleft())
-        return (new_steps, new_states) if goal(sim) else None
-
-    def proof_after(unit, step):
-        """The proof once ``step`` starts, or None (it would leave a world
-        the batch cannot finish from)."""
-        got = moved_front(cert, unit, step)
-        if got is not None:
-            return got
-        after = _fs(step.eff(proj))
-        pos = dict(unit_pos)
-        if unit is not None:
-            pos[unit] = index[step.name] + 1
-        rest = finish(after, pos, taken | {(step.name, step.params)})
-        if rest is None:
-            return None
-        return [(unit, step)] + rest[0], [proj] + rest[1]
+    def hold_ok(step, unit):
+        """hold: may ``step`` take the capacity it takes? Its item walks
+        forward alone from the world it leaves, at most its route's length;
+        stuck before giving the capacity back with only a capacity missing
+        is a hold-and-wait — no."""
+        if unit is None or not caps:
+            return True
+        try:
+            after = _fs(step.eff(proj))
+        except Exception as ex:
+            raise RouteError(f"{step!r}: eff() raised {type(ex).__name__}: {ex}") from ex
+        caps_seen.update(f for f in proj if f[0] in caps)
+        held = [f for f in proj if f[0] in caps and f not in after]
+        if not held:
+            return True
+        sim, relax = after, frozenset(caps_seen)
+        for _ in range(len(templates)):
+            if all(f in sim for f in held):
+                return True
+            nxt = next_step(sim, unit)
+            if nxt is None:
+                return next_step(sim | relax, unit) is None
+            try:
+                sim = _fs(nxt.eff(sim))
+            except Exception as ex:
+                raise RouteError(f"{nxt!r}: eff() raised {type(ex).__name__}: {ex}") from ex
+        return True                          # held through its whole route (a seat it keeps)
 
     def stall_message(head):
         lines = []
@@ -374,21 +364,19 @@ def dispatch(
     unit_free: Dict[Any, float] = {}
     inflight: List[Tuple[float, int, Step]] = []   # heap of (end, seq, step)
     reads: Dict[int, Tuple[set, set]] = {}          # running step seq -> (facts it needs, facts it needs absent)
-    taken: set = set()                              # every (name, params) started: a step runs once
+    running: set = set()                            # (name, params) started and not finished
     tool = initial_tool
     now = 0.0
     seq = 0
 
-    cert = finish(proj, unit_pos, taken)
-    if cert is None:
-        raise DispatchStall(stall_message(
-            "dispatch: the route cannot finish the batch from this world, one step at a time:"))
+    caps_seen = {f for f in settled if f[0] in caps}    # every capacity fact the run has had
 
     def settle_until(t):
         nonlocal settled
         while inflight and inflight[0][0] <= t + 1e-9:
             _, sq, st = heapq.heappop(inflight)
             reads.pop(sq, None)
+            running.discard((st.name, st.params))     # finished: it may be offered again
             settled = _fs(st.eff(settled))
 
     def ready(unit):
@@ -397,8 +385,8 @@ def dispatch(
         step = next_step(proj, unit)
         if step is None:
             return None
-        if (step.name, step.params) in taken:      # its last run is done and it applies again
-            raise _repeat(step, unit)
+        if (step.name, step.params) in running:
+            return None
         try:
             if not step.pre(settled):          # its enabling step hasn't finished yet
                 return None
@@ -418,10 +406,8 @@ def dispatch(
         f = step_facts(step, proj)
         return any((f["removed"] & need) or (f["added"] & absent) for need, absent in reads.values())
 
-    def start(step, unit, proof):
-        """Start ``step`` now; ``proof`` is the batch's finish proof with it
-        at the front (proof_after)."""
-        nonlocal proj, tool, seq, cert
+    def start(step, unit):
+        nonlocal proj, tool, seq
         m = meta[step.name]
         t = now
         rs = _rs(step.name)
@@ -438,9 +424,11 @@ def dispatch(
         unit_pos[unit] = index.get(step.name, 0) + 1
         f = step_facts(step, proj)
         reads[seq] = (set(f["pre_pos"]), set(f["pre_neg"]))
-        proj = _fs(step.eff(proj))
-        cert = (proof[0][1:], proof[1][1:])
-        taken.add((step.name, step.params))
+        nxt = _fs(step.eff(proj))
+        if nxt == proj:
+            raise _no_change(step, unit)
+        proj = nxt
+        running.add((step.name, step.params))
         try:
             raw = step.params[m.item_arg_index]
             item = raw if isinstance(raw, int) else int(raw)
@@ -469,17 +457,14 @@ def dispatch(
 
     def startable(step, unit):
         """Still allowed now (an earlier start this pass may have changed the
-        world or taken a station), undoes nothing running, and leaves the
-        batch finishable: the proof with it at the front, or None."""
+        world or taken a station), undoes nothing running, and no hold-and-wait."""
         if unit_free.get(unit, 0.0) > now + 1e-9:
-            return None
+            return False
         if not (step.pre(proj) and step.pre(settled)):
-            return None
+            return False
         if any(res_free.get(r, 0.0) > now + 1e-9 for r in _rs(step.name)):
-            return None
-        if undoes_running(step):
-            return None
-        return proof_after(unit, step)
+            return False
+        return not undoes_running(step) and hold_ok(step, unit)
 
     guard = 0
     while True:
@@ -499,9 +484,8 @@ def dispatch(
                 if st is None:
                     continue
                 if st.name in device_steps:
-                    proof = startable(st, unit)
-                    if proof is not None:
-                        start(st, unit, proof)
+                    if startable(st, unit):
+                        start(st, unit)
                         started = True
                 elif robot_free:
                     cands.append((pos, unit, st))
@@ -509,9 +493,8 @@ def dispatch(
                 left = work_left()
                 ranked = sorted((candidate(pos, unit, st, left) for pos, unit, st in cands), key=key_of)
                 for c in ranked:
-                    proof = startable(c.step, c.item)
-                    if proof is not None:
-                        start(c.step, c.item, proof)
+                    if startable(c.step, c.item):
+                        start(c.step, c.item)
                         started = True
                         break
         if started:
@@ -526,14 +509,16 @@ def dispatch(
         if not future:
             if goal(proj):
                 break
-            # Nothing runs, so settled == proj and every resource is free:
-            # the proof's first step is allowed and keeps the proof — the
-            # batch never stalls while it has one.
-            if cert[0] and cert[0][0][1].name in meta:
-                unit, st = cert[0][0]
-                start(st, unit, ([(unit, st)] + cert[0][1:], [proj] + cert[1][1:]))
-                continue
+            # stuck: nothing runs, so settled == proj and every resource is
+            # free. The route's own sequence from here: its first step starts.
+            seq_ = finish(proj, unit_pos)
+            if seq_:
+                unit, st = seq_[0]
+                if st.name in meta:
+                    start(st, unit)
+                    continue
             raise DispatchStall(stall_message(
-                "dispatch: nothing can start and nothing is running — the goal is not reached."))
+                "dispatch: nothing can start and nothing is running, and the route's own "
+                "one-step-at-a-time sequence cannot reach the goal from here."))
         now = min(future)
     return plan, sched, swaps, tool
