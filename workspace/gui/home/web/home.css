@@ -217,3 +217,7 @@ html:not([data-theme="light"]) :is(.im-drop, .im-browse-head, .im-row.bad) .btn:
 }
 /* .field / .btn set display, which beats the UA's [hidden] rule */
 #importModal [hidden] { display: none !important; }
+
+/* GitHub link: what importing does to the person's own repository */
+.im-note { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm);
+  background: var(--accent-dim); color: var(--text); font-size: var(--text-md); line-height: 1.45; }
