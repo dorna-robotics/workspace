@@ -467,6 +467,12 @@
         scrollDown();
       },
       thinkDone() { if (api.thinkEl) { api.thinkEl.querySelector("summary").textContent = "Thought process"; api.thinkEl = null; } },
+      // The working sign (three dots, last in the answer): on while the turn
+      // runs and nothing else in the answer moves. Words or thinking arriving
+      // take it away (readEvents); quiet() puts it back once the assistant goes
+      // silent again — unless an action runs (its own dot pulses) or an
+      // approval waits for the user.
+      quiet() { if (!d.querySelector('.ai-tool.running, .ai-approve[data-state="pending"]')) api.pending(); },
       pending() {
         if (d.querySelector(".ai-pending")) return;
         const p = document.createElement("div");
@@ -662,6 +668,9 @@
     }
   }
 
+  // after these the turn goes on with nothing arriving for a while: the
+  // assistant is writing its next action, or waiting for its next words
+  const QUIET = new Set(["tool_pending", "tool_done", "approval", "image", "excerpt", "ui"]);
   async function readEvents(res, bubble) {
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
@@ -676,6 +685,7 @@
         let ev; try { ev = JSON.parse(line); } catch (_) { continue; }
         if (ev.t !== "session" && ev.t !== "tool_pending" && ev.t !== "asked") bubble.unpend();
         handle(ev, bubble);
+        if (QUIET.has(ev.t)) bubble.quiet();
       }
     }
   }
@@ -737,13 +747,14 @@
 
   async function follow(from, bubble) {
     setBusy(true);
+    bubble.quiet();
     try {
       const res = await fetch(API + "/attach?id=" + encodeURIComponent(sid) + "&from=" + from, { headers: hdrs(false) });
       if (res.ok && res.body) await readEvents(res, bubble);
     } catch (e) {
       bubble.error("Connection lost: " + e.message);
     } finally {
-      bubble.thinkDone(); bubble.seal(); bubble.finish();
+      bubble.unpend(); bubble.thinkDone(); bubble.seal(); bubble.finish();
       setBusy(false);
       window.dispatchEvent(new CustomEvent("ai-turn"));
     }
