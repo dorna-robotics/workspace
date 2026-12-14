@@ -42,6 +42,12 @@ STATIC_DIR = os.path.join(WS_ROOT, "static")
 if WS_ROOT not in sys.path:
     sys.path.insert(0, WS_ROOT)
 
+# This server's own console lines, kept in ~/.workspace/log/server.log
+# (gui/server_log.py) — from here, because the imports below already print.
+if __name__ == "__main__":
+    from gui import server_log
+    server_log.start()
+
 from workspace.version import version as _ws_version
 
 # Once per process — the top bar's Updates panel reads it (/home/api/version).
