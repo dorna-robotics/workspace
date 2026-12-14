@@ -37,7 +37,28 @@ from .tools import TOOLS, ToolError, approval, approval_kind, approval_outcome, 
 
 MODEL = os.environ.get("WORKSPACE_AI_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("WORKSPACE_AI_EFFORT", "medium")
-MAX_ROUNDS = 60
+MAX_ROUNDS = 400          # a backstop only; the real limit is REQUEST_USD_CAP
+# One request (a message and all the steps it takes) pauses once its
+# estimated cost passes this; the person says "continue" to go on. Dollars
+# are never shown to customers, only the pause message.
+REQUEST_USD_CAP = float(os.environ.get("WORKSPACE_AI_REQUEST_USD_CAP", "40"))
+# $ per million tokens: input, output, cache read (cache writes 2x input at
+# the 1 h TTL). Same table as the server's builder/ai_prices.py.
+_PRICES = {"claude-opus-5-5": (4.0, 20.0, 0.20), "claude-opus-5": (5.0, 25.0, 0.50),
+           "claude-sonnet-5-5": (2.0, 10.0, 0.20), "claude-sonnet-5": (2.0, 10.0, 0.20),
+           "claude-fable-5-1": (10.0, 50.0, 0.25)}
+PAUSE_MSG = ("\n\n(This request was taking a bit more usage than is normal. If it is a large "
+             "request that may be expected, but we have paused it to preserve your credit. "
+             "If you would like to continue, just say so.)")
+
+
+def _round_usd(model, u) -> float:
+    best = max((m for m in _PRICES if str(model).startswith(m)), key=len, default="claude-opus-5-5")
+    p_in, p_out, p_read = _PRICES[best]
+    g = lambda k: int(getattr(u, k, 0) or 0)
+    return (g("input_tokens") * p_in + g("output_tokens") * p_out
+            + g("cache_read_input_tokens") * p_read
+            + g("cache_creation_input_tokens") * p_in * 2.0) / 1e6
 MAX_RESULT_CHARS = 30_000
 APPROVAL_TIMEOUT_S = 15 * 60      # an unanswered approval card is a decline
 UPDATES_MODELS = ("claude-opus-5-5", "claude-fable-5-1")   # between-tool notes come as "updates" thinking
@@ -439,9 +460,14 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
 
     notes = _updates_display()
     json_retries = 0
+    spent = 0.0                   # this request's estimated cost so far
     try:
         for _round in range(MAX_ROUNDS):
             if session.cancel:
+                break
+            if spent >= REQUEST_USD_CAP:
+                add_text(PAUSE_MSG)
+                await emit({"t": "text", "d": PAUSE_MSG})
                 break
             images.prune(session.messages)
             rnd = {"start": _now(), "first_event": None, "end": None}
@@ -477,6 +503,7 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                 rnd["stop"] = response.stop_reason
                 u = getattr(response, "usage", None)
                 if u is not None:
+                    spent += _round_usd(getattr(response, "model", None) or MODEL, u)
                     rnd["tokens"] = {k: getattr(u, k, None) for k in
                                      ("input_tokens", "output_tokens", "cache_read_input_tokens",
                                       "cache_creation_input_tokens")}
@@ -549,9 +576,8 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             session.messages.append({"role": "user", "content": results})
             session.save()
         else:
-            msg = "\n\n(I stopped after many steps — tell me to continue.)"
-            add_text(msg)
-            await emit({"t": "text", "d": msg})
+            add_text(PAUSE_MSG)
+            await emit({"t": "text", "d": PAUSE_MSG})
         if session.cancel:
             _close_dangling_tool_uses(session)
             add_text("\n\n(stopped)")
