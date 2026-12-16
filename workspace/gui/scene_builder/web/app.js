@@ -2151,14 +2151,38 @@ if (node) {
       // the pointer, for a drag that starts outside the view (the catalog)
       window.addEventListener("pointerdown", (e) => { window.__sbPtrDown = true; window.__sbLastPtr = e; }, true);
       window.addEventListener("pointermove", (e) => { window.__sbLastPtr = e; }, true);
+      // A drag that started outside the view (a catalog tile): the browser
+      // keeps sending that pointer's events to the tile (a finger is captured
+      // by what it went down on), so the part follows them from here, and
+      // letting go over the view drops it; anywhere else it is not added.
+      const __plInView = (e) => {
+        const r = renderer.domElement.getBoundingClientRect();
+        return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      };
+      window.addEventListener("pointermove", (e) => {
+        if (!__pl.on || !__pl.press || e.target === renderer.domElement) return;
+        const now = performance.now();
+        if (now - __pl.lastEvt < 30) return;
+        __pl.lastEvt = now;
+        __plUpdate(e);
+      }, true);
       window.addEventListener("pointerup", (e) => {
         window.__sbPtrDown = false;
-        // a drag let go anywhere but the view (back over the catalog): not added / not moved
-        if (__pl.on && __pl.press && e.target !== renderer.domElement && e.pointerType !== "touch") {
-          const added = __pl.isNew;
+        if (!__pl.on || !__pl.press || e.target === renderer.domElement) return;
+        const added = __pl.isNew;
+        if (__plInView(e)) {
+          __plUpdate(e);
+          if (__plDrop()) return;
           __plCancel();
-          showToast(added ? "Not added." : "Not moved.");
+          showToast(added ? "Not added: let go over a place it fits (the part it goes on glows)."
+                          : "Not moved: let go over a place it fits (the part it goes on glows).");
+          return;
         }
+        __plCancel();
+        showToast(added ? "Not added." : "Not moved.");
+      });
+      window.addEventListener("pointercancel", (e) => {
+        if (e.pointerType !== "touch") window.__sbPtrDown = false;
       });
       // By hand, from the part's settings window: any parent, any anchor on
       // the parent, any anchor on the part. anchors: {solid: [names]}.
@@ -6246,6 +6270,48 @@ async function renderThumbnailFromAngle(modelKey, glbUrl, dirArr) {
   return _renderThumbFromDir(modelKey, glbUrl, dirArr);
 }
 
+// type → its metadata (anchors, build switches), fetched once a session
+const __sbMetaCache = new Map();
+function __sbTypeMeta(type) {
+  if (!__sbMetaCache.has(type)) {
+    __sbMetaCache.set(type, fetch(SB_API + "/type_meta?type=" + encodeURIComponent(type), { cache: "no-store" })
+      .then((r) => r.json()).then((js) => (js && js.ok && js.meta) ? js.meta : null)
+      .catch(() => { __sbMetaCache.delete(type); return null; }));
+  }
+  return __sbMetaCache.get(type);
+}
+
+// A tube added with "Cap" on: the cap goes on its place once the tube is
+// mounted (the cap would not follow a tube that is still being placed).
+function __catCapWhenPlaced(tubeName, capType) {
+  const t0 = performance.now();
+  const tick = async () => {
+    if (window.__sbPlacing) { if (performance.now() - t0 < 600000) setTimeout(tick, 200); return; }
+    const c = window.builderState.components || {};
+    if (!c[tubeName] || !c[tubeName].attach) return;          // not placed (cancelled): no cap
+    try {
+      const capName = await spawnComponentSilent(capType);
+      const t1 = performance.now();
+      await new Promise((resolve) => {
+        (function wait() {
+          if (objectsByName.get(capName) || performance.now() - t1 > 6000) return resolve();
+          requestAnimationFrame(wait);
+        })();
+      });
+      __snapChildToParentAnchor(capName, tubeName, "place", "body", "center", [0,0,0,0,0,0], "body");
+      const capAttach = { parent_name: tubeName, parent_solid: "body", parent_anchor: "place",
+                          child_solid: "body", child_anchor: "center", offset: [0,0,0,0,0,0] };
+      window.builderState.components[capName] = Object.assign({}, window.builderState.components[capName] || {}, { attach: capAttach, capParent: tubeName });
+      const capObj = objectsByName.get(capName);
+      if (capObj) capObj.userData.builderAttach = capAttach;
+      socket.emit("upstream_update", { [capName]: { builder: { attach: capAttach } } });
+      try { if (window.updateObjectList) window.updateObjectList(); } catch (_) {}
+      try { if (window.__updateConfigPreview) window.__updateConfigPreview(); } catch (_) {}
+    } catch (e) { console.warn("Cap failed:", e); }
+  };
+  setTimeout(tick, 200);
+}
+
 function openInsertMenu() {
   // Icon tile menu (Fusion-ish) - centered on screen with search + categories
   const _isLight = (document.documentElement.getAttribute("data-theme") || "dark") === "light";
@@ -6333,35 +6399,42 @@ function openInsertMenu() {
     return groups;
   }
 
+  // a press on a tile that moves (sideways on a touchscreen, so the list
+  // still scrolls) drags the part out; a press that doesn't is a tap. One
+  // pair of window listeners for every tile, gone with the catalog.
+  let __catDown = null;
+  const __catMove = (e) => {
+    const d = __catDown;
+    if (!d || d.dragged || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    const go = d.touch ? (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) : Math.hypot(dx, dy) > 6;
+    if (!go) return;
+    d.dragged = true;
+    d.onClick({ press: true, event: e });
+  };
+  const __catUp = (e) => {
+    const d = __catDown;
+    if (!d || e.pointerId !== d.id) return;
+    __catDown = null;
+    if (!d.dragged && d.tile.contains(e.target)) d.onClick({ press: false, event: e });
+  };
+  window.addEventListener("pointermove", __catMove, true);
+  window.addEventListener("pointerup", __catUp, true);
+  window.addEventListener("pointercancel", (e) => { if (__catDown && e.pointerId === __catDown.id && !__catDown.dragged) __catDown = null; }, true);
+  const __catUnhook = () => { window.removeEventListener("pointermove", __catMove, true); window.removeEventListener("pointerup", __catUp, true); };
+
   const mkTile = ({name, iconSvg, onClick}) => {
-    const t = document.createElement("button");
+    const t = document.createElement("div");
     t.className = "sb-tile";
+    t.setAttribute("role", "button");
+    t.tabIndex = 0;
     t.dataset.componentType = name;
-    // a press that moves (sideways on a touchscreen, so the list still
-    // scrolls) drags the part out; a press that doesn't is a tap
-    let down = null;
     t.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      down = { x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType === "touch", dragged: false };
+      if (e.button !== 0 || e.target.closest(".sb-chip")) return;   // a switch is not a drag
+      __catDown = { x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType === "touch", dragged: false, tile: t, onClick };
       try { t.releasePointerCapture(e.pointerId); } catch (_) {}
     });
-    const move = (e) => {
-      if (!down || down.dragged || e.pointerId !== down.id) return;
-      const dx = e.clientX - down.x, dy = e.clientY - down.y;
-      const go = down.touch ? (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) : Math.hypot(dx, dy) > 6;
-      if (!go) return;
-      down.dragged = true;
-      onClick({ press: true, event: e });
-    };
-    const up = (e) => {
-      if (!down || e.pointerId !== down.id) return;
-      const was = down; down = null;
-      if (!was.dragged && t.contains(e.target)) onClick({ press: false, event: e });
-    };
-    window.addEventListener("pointermove", move, true);
-    window.addEventListener("pointerup", up, true);
-    t.addEventListener("pointercancel", () => { down = null; });
-    t.addEventListener("click", (e) => e.preventDefault());
+    t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick({ press: false, event: null }); } });
 
     const icon = document.createElement("div");
     icon.innerHTML = iconSvg;
@@ -6478,28 +6551,76 @@ function openInsertMenu() {
 
     for (const type of items) {
       const glb = "/static/CAD/" + type + ".glb";
-      const tile = mkTile({ name: type, iconSvg: "", onClick: (how) => __catAdd(type, how) });
+      const tile = mkTile({ name: type, iconSvg: "", onClick: (how) => __catAdd(type, how, tile) });
       tile.querySelector("div").replaceWith(mkThumbIcon(type, glb));
       allTiles.push({ type, tile });
     }
 
-    renderCatalog("");
+    renderCatalog(searchInput.value);       // what was typed while it loaded
+    __catSwitches(items);
   })();
+
+  // The part's on/off choices, right on its tile (set before dragging, or
+  // left at their defaults): a tool's changer, a tube's cap, and the few
+  // build switches some parts have. Device settings (critical, beep, …)
+  // are in the part's settings once it is in the scene.
+  const __CAT_SKIP = new Set(["simulation", "critical", "beep", "high_resolution", "has_rail", "has_motion_plan", "j5_infinite"]);
+  const __catLabel = (k) => ({ has_tool_changer: "Tool changer", __cap: "Cap" }[k]
+    || (k.replace(/^has_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())));
+  async function __catSwitches(items) {
+    const have = new Set(items);
+    const queue = items.filter((t) => t !== "core" && t !== "collision_box");
+    const work = async () => {
+      while (queue.length && document.body.contains(bg)) {
+        // what the search shows first
+        const q = (searchInput.value || "").trim().toLowerCase();
+        const i = q ? queue.findIndex((t) => t.toLowerCase().includes(q)) : -1;
+        const type = queue.splice(i >= 0 ? i : 0, 1)[0];
+        const meta = await __sbTypeMeta(type);
+        const sw = [];
+        for (const o of (meta && Array.isArray(meta.options) ? meta.options : [])) {
+          const k = String((o && (o.name || o.key)) || "");
+          if (!o || o.kind !== "bool" || !k || __CAT_SKIP.has(k)) continue;
+          sw.push({ key: k, on: k === "has_tool_changer" ? true : !!o.default });
+        }
+        if (type.startsWith("tube_") && have.has("cap_" + type.slice(5))) sw.push({ key: "__cap", on: false });
+        if (!sw.length) continue;
+        const entry = allTiles.find((x) => x.type === type);
+        if (!entry) continue;
+        const tile = entry.tile;
+        tile.__sw = {};
+        const box = document.createElement("div");
+        box.className = "sb-chips";
+        for (const { key, on } of sw) {
+          tile.__sw[key] = on;
+          const c = document.createElement("button");
+          c.type = "button";
+          c.className = "sb-chip";
+          c.setAttribute("role", "switch");
+          const paint = () => { c.setAttribute("aria-checked", String(!!tile.__sw[key])); c.classList.toggle("on", !!tile.__sw[key]); };
+          c.textContent = __catLabel(key);
+          c.title = `${__catLabel(key)}: on or off for the next one you add`;
+          paint();
+          c.addEventListener("pointerdown", (e) => e.stopPropagation());
+          c.addEventListener("click", (e) => { e.stopPropagation(); tile.__sw[key] = !tile.__sw[key]; paint(); });
+          box.appendChild(c);
+        }
+        tile.appendChild(box);
+      }
+    };
+    await Promise.all([work(), work(), work(), work()]);
+  }
 
   // Add a part with its defaults and its default name. Parts that need a
   // value first (the core's rail, a collision box's size) keep the form.
   let __catBusy = false;
-  async function __catAdd(type, how) {
+  async function __catAdd(type, how, tile) {
     if (type === "core" || type === "collision_box") { bg.remove(); return openCreatePanel(type); }
     if (__catBusy) return;
     __catBusy = true;
     bg.classList.add("away");
     try {
-      let meta = null;
-      try {
-        const js = await (await fetch(SB_API + "/type_meta?type=" + encodeURIComponent(type), { cache: "no-store" })).json();
-        if (js && js.ok && js.meta) meta = js.meta;
-      } catch (_) {}
+      const meta = await __sbTypeMeta(type);
       const opts = {};
       for (const o of (meta && Array.isArray(meta.options) ? meta.options : [])) {
         const k = String((o && (o.name || o.key)) || "");
@@ -6507,8 +6628,12 @@ function openInsertMenu() {
         // a new tool comes with its tool changer, so it can go on a tool rack
         opts[k] = k === "has_tool_changer" ? true : !!o.default;
       }
+      const sw = (tile && tile.__sw) || {};
+      for (const k of Object.keys(sw)) if (k !== "__cap") opts[k] = !!sw[k];
       window.__sbSpawnHow = { press: !!how?.press, event: how?.event || null };
-      await spawnComponent(type, meta, opts, null);
+      const made = await spawnComponent(type, meta, opts, null);
+      // its cap goes on once the tube is in place
+      if (sw.__cap && made) __catCapWhenPlaced(made, "cap_" + type.slice(5));
       try { if (window.__updateConfigPreview) window.__updateConfigPreview(); } catch (_) {}
       // no drag-and-snap for this part (the anchor steps run over the parts
       // list): the catalog makes way
@@ -6520,10 +6645,10 @@ function openInsertMenu() {
   // placing is cancelled): New component opens it again
   let __catSeen = false;
   const __catWatch = setInterval(() => {
-    if (!document.body.contains(bg)) { clearInterval(__catWatch); return; }
+    if (!document.body.contains(bg)) { clearInterval(__catWatch); __catUnhook(); return; }
     const placing = !!window.__sbPlacing;
     if (placing) __catSeen = true;
-    if (__catSeen && !placing && !__catBusy) { clearInterval(__catWatch); bg.remove(); return; }
+    if (__catSeen && !placing && !__catBusy) { clearInterval(__catWatch); __catUnhook(); bg.remove(); return; }
     bg.classList.toggle("away", placing || __catBusy);
   }, 150);
 
