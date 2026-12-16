@@ -151,12 +151,15 @@ class Account:
             self._forget()
 
     # ── login ────────────────────────────────────────────────────────
-    def start_login(self, device_name=None, google=False):
+    def start_login(self, device_name=None, google=False, provider=None):
         """A sign-in the robot then polls for (poll_login): the phone way's code, or with
-        google=True a Google window's address (auth_url) that approves the same kind of code."""
+        provider "google"/"microsoft" (google=True = "google") that window's address
+        (auth_url), which approves the same kind of code."""
         name = device_name or socket.gethostname()
+        provider = provider if provider in ("google", "microsoft") else ("google" if google else None)
+        google = bool(provider)
         try:
-            code, j = _http("POST", "/s/device/google" if google else "/s/device/start", {"device_name": name})
+            code, j = _http("POST", f"/s/device/{provider}" if provider else "/s/device/start", {"device_name": name})
         except OSError as e:
             raise AccountError(f"Can't reach the Dorna account server ({server_url()}): {e}")
         if code != 200 or not isinstance(j, dict) or not j.get("device_code"):

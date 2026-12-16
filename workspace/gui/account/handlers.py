@@ -133,7 +133,8 @@ class LoginStartHandler(_JsonHandler):
             self.write({"error": "already logged in — log out first"})
             return
         try:
-            self.write(await _off_loop(account.start_login, self.body().get("device_name"), bool(self.body().get("google"))))
+            b = self.body()
+            self.write(await _off_loop(account.start_login, b.get("device_name"), bool(b.get("google")), b.get("provider")))
         except AccountError as e:
             self.set_status(502)
             self.write({"error": str(e)})

@@ -546,6 +546,7 @@
   // Email and password, a code by email for a new account or a forgotten password; the
   // robot's account server talks to the login service. No web page, no address.
   const GOOGLE_G = `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>`;
+  const MS_LOGO = `<svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>`;
   const PW_HINT = "At least 8 characters, with upper- and lower-case letters, a number and a symbol.";
   let lastEmail = "";                              // kept while the page is open (phone and back)
   function openLogin(view) {
@@ -569,6 +570,7 @@
     const VIEWS = {
       login: () => ["Log in", `
         <button type="button" class="acct-google" data-act="google">${GOOGLE_G}<span>Continue with Google</span></button>
+        <button type="button" class="acct-google" data-act="microsoft">${MS_LOGO}<span>Continue with Microsoft</span></button>
         <div class="acct-or"><span>or</span></div>
         ${field("email", "Email", "email", "username", 'inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254"')}
         ${pwField("Password", "current-password")}
@@ -578,6 +580,7 @@
         <button type="button" class="btn acct-textbtn acct-phone-btn" data-go="phone">Log in with your phone instead</button>`],
       signup: () => ["Create your Dorna account", `
         <button type="button" class="acct-google" data-act="google">${GOOGLE_G}<span>Continue with Google</span></button>
+        <button type="button" class="acct-google" data-act="microsoft">${MS_LOGO}<span>Continue with Microsoft</span></button>
         <div class="acct-or"><span>or</span></div>
         ${field("name", "Your name", "text", "name", 'maxlength="100"')}
         ${field("org", "Organization", "text", "organization", 'maxlength="100"')}
@@ -619,36 +622,37 @@
       closeLogin();
       toast(`Logged in${r.email ? " as " + r.email : ""}`, "ok");
     }
-    // Google: its own small window (Google's page); this one waits for it
-    async function google() {
+    // Google / Microsoft: its own small window (their page); this one waits for it
+    async function google(prov = "google") {
+      const who = prov === "microsoft" ? "Microsoft" : "Google";
       clearTimeout(pollTimer); pollTimer = null;
       closePopup();
-      popup = openPopup(null, "Opening Google…");   // now, while the click still counts
-      titleEl.textContent = "Continue with Google";
+      popup = openPopup(null, `Opening ${who}…`);   // now, while the click still counts
+      titleEl.textContent = `Continue with ${who}`;
       body.innerHTML = `<div class="acct-popup">
-          <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-g-msg">Finish in the Google window.</span></div>
-          <button type="button" class="btn acct-textbtn acct-g-again" hidden>Open the Google window again</button></div>
+          <div class="acct-state acct-state-big"><span class="acct-spin"></span><span class="acct-g-msg">Finish in the ${who} window.</span></div>
+          <button type="button" class="btn acct-textbtn acct-g-again" hidden>Open the ${who} window again</button></div>
         <p class="acct-alt"><button type="button" class="btn acct-textbtn acct-g-back">Use email and password instead</button></p>`;
       const msgEl = body.querySelector(".acct-g-msg"), again = body.querySelector(".acct-g-again");
       body.querySelector(".acct-g-back").onclick = () => { clearTimeout(pollTimer); pollTimer = null; closePopup(); show("login"); };
       let j;
       try {
-        j = await post("/login/start", { google: true });
-        if (!j || !j.auth_url) throw new Error((j && j.error) || "Couldn't start Google sign-in.");
+        j = await post("/login/start", { google: true, provider: prov });
+        if (!j || !j.auth_url) throw new Error((j && j.error) || `Couldn't start ${who} sign-in.`);
       } catch (e) {
         closePopup();
-        return show(cur === "signup" ? "signup" : "login", /isn't set up/.test(e.message) ? "Google sign-in isn't available yet. Use email and password." : e.message);
+        return show(cur === "signup" ? "signup" : "login", /isn't set up/.test(e.message) ? `${who} sign-in isn't available yet. Use email and password.` : e.message);
       }
       if (!document.body.contains(ov)) { closePopup(); return; }
-      const reopen = () => { const w = openPopup(j.auth_url, "Opening Google…"); if (w) popup = w; return !!w; };
+      const reopen = () => { const w = openPopup(j.auth_url, `Opening ${who}…`); if (w) popup = w; return !!w; };
       if (popup && !popup.closed) { try { popup.location.href = j.auth_url; } catch (_) { closePopup(); } }
       const spin = body.querySelector(".acct-spin");
       const stuck = (t) => { msgEl.textContent = t; again.hidden = false; spin.hidden = true; };
-      if (!popup || popup.closed) stuck("Your browser blocked the Google window.");
-      again.onclick = () => { if (reopen()) { msgEl.textContent = "Finish in the Google window."; again.hidden = true; spin.hidden = false; } };
+      if (!popup || popup.closed) stuck(`Your browser blocked the ${who} window.`);
+      again.onclick = () => { if (reopen()) { msgEl.textContent = `Finish in the ${who} window.`; again.hidden = true; spin.hidden = false; } };
       const watch = setInterval(() => {
         if (!document.body.contains(ov)) return clearInterval(watch);
-        if (popup && popup.closed && again.hidden) stuck("The Google window was closed.");
+        if (popup && popup.closed && again.hidden) stuck(`The ${who} window was closed.`);
       }, 700);
       const every = Math.max(1, Number(j.interval) || 2) * 1000;
       const poll = async () => {
@@ -722,7 +726,9 @@
         };
       });
       const gb = body.querySelector('[data-act="google"]');
-      if (gb) gb.onclick = () => { keep(f); google(); };
+      if (gb) gb.onclick = () => { keep(f); google("google"); };
+      const mb = body.querySelector('[data-act="microsoft"]');
+      if (mb) mb.onclick = () => { keep(f); google("microsoft"); };
       const rs = body.querySelector('[data-act="resend"]');
       if (rs) rs.onclick = async () => {
         rs.disabled = true;
