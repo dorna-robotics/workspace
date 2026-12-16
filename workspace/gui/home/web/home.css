@@ -154,7 +154,9 @@
 .home-err[hidden] { display: none; }
 .home-err::before { content: "!"; flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--red); color: var(--surface); font-weight: 700; font-size: var(--text-xs); display: grid; place-items: center; }
 .modal-foot .btn { min-height: 44px; }
-.del-name { font-family: var(--mono); font-weight: 600; user-select: all; }
+.del-name { font-family: var(--mono); font-weight: 600; user-select: all;
+  /* the label is drawn in capitals; the name must read exactly as it is typed */
+  text-transform: none; letter-spacing: 0; color: var(--text); }
 
 .account-slot:empty { display: none; }
 
