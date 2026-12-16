@@ -2149,27 +2149,10 @@ if (node) {
           e.stopImmediatePropagation(); e.preventDefault();
           return;
         }
-        // a press on the selected part: it can be dragged to a new place
-        if (e.button !== 0 || (window.builderState?.mode || "IDLE") !== "IDLE") return;
-        const sel = window.builderState?.selectedName;
-        if (!sel) return;
-        setPointerFromEvent(e);
-        raycaster.setFromCamera(pointer, camera);
-        // the selected part anywhere under the pointer (a tool sits inside its rack)
-        const onSel = raycaster.intersectObjects(Array.from(pickableMeshes), true)
-          .some(h => h.object?.isMesh && !h.object.userData?.__isAnchorPick && __resolveComponentName(h) === sel);
-        if (!onSel || !__plMount(sel)) return;
-        __pl.armed = { name: sel, x: e.clientX, y: e.clientY };
-        controls.enabled = false;                           // this press moves the part, not the camera
+        // a part moves only after Move: a press on it never drags it (no
+        // accidental moves), so this listener only serves a placement in progress
       }, true);
       renderer.domElement.addEventListener("pointermove", (e) => {
-        if (__pl.armed && !__pl.on) {
-          if (Math.hypot(e.clientX - __pl.armed.x, e.clientY - __pl.armed.y) < 6) return;
-          const n = __pl.armed.name; __pl.armed = null;
-          window.__sbPlaceStart(n, { press: true, event: e });
-          e.stopImmediatePropagation();
-          return;
-        }
         if (!__pl.on) return;
         if (e.buttons & 6) return;                          // the camera, with the other buttons
         e.stopImmediatePropagation();
@@ -2179,7 +2162,6 @@ if (node) {
         __plUpdate(e);
       }, true);
       const __plUp = (e) => {
-        if (__pl.armed) { __pl.armed = null; controls.enabled = true; return; }   // a plain click: selection as usual
         if (!__pl.on || e.button !== 0) return;
         e.stopImmediatePropagation(); e.preventDefault();
         __plUpdate(e);
@@ -2191,7 +2173,7 @@ if (node) {
         // a part following the pointer stays with it until a click where it fits
       };
       renderer.domElement.addEventListener("pointerup", __plUp, true);
-      renderer.domElement.addEventListener("pointercancel", (e) => { if (__pl.armed) { __pl.armed = null; controls.enabled = true; } if (__pl.on) { e.stopImmediatePropagation(); __plCancel(); } }, true);
+      renderer.domElement.addEventListener("pointercancel", (e) => { if (__pl.on) { e.stopImmediatePropagation(); __plCancel(); } }, true);
       window.addEventListener("keydown", (e) => { if (e.key === "Escape" && __pl.on) { e.stopImmediatePropagation(); __plCancel(); } }, true);
 
       function registerPickables(node) {
