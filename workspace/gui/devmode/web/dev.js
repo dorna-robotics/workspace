@@ -327,7 +327,10 @@ async function saveScene(quiet = false) {
     const skip = r.skipped.join(", ");
     if (skip && skip !== skipShown) {
       skipShown = skip;
-      banner(esc(`Not saved: ${skip}. The scene file places ${r.skipped.length > 1 ? "them" : "it"} with a template, so change the file itself (or ask Dorna AI).`));
+      // a short note in the top bar, not a banner: a plate of tubes is hundreds of names
+      const n = r.skipped.length, few = r.skipped.slice(0, 2).join(", ");
+      notify({ id: "sceneskip", level: "warn", label: "Scene",
+        text: `${n === 1 ? `${few} wasn't` : `${n} parts weren't`} saved${n > 2 ? ` (${few} and ${n - 2} more)` : n === 2 ? ` (${few})` : ""}: the scene file places ${n > 1 ? "them" : "it"} with a template. Change the file, or ask Dorna AI.` });
     } else if (!quiet && parts.length) banner(esc(`Saved to ${r.files.join(", ")}: ${parts.join(", ")}.`));
     // a launched project runs the scene it was launched with: said once, where it matters
     if (r.relaunch && parts.length) notify({ id: "relaunch", level: "info", label: "Scene",
