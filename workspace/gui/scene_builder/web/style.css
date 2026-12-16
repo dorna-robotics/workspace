@@ -62,7 +62,7 @@ select.input { cursor: pointer; }
   border: none;
   border-radius: var(--radius-md);
   overflow-y: auto;
-  max-height: 200px;
+  max-height: 50vh;
 }
 .sb-object-item {
   display: flex;
@@ -270,9 +270,10 @@ select.input { cursor: pointer; }
 
 /* ── Insert modal ───────────────────────────────────────────────────────── */
 .sb-insert-box {
-  width: 560px;
-  max-width: calc(100vw - var(--aiw-on, 0px) - 48px);
-  max-height: 80vh;
+  width: 1000px;
+  max-width: calc(100vw - var(--aiw-on, 0px) - 32px);
+  height: 86vh;
+  max-height: 86vh;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -1098,3 +1099,38 @@ html.sb-dev #btnNew { display: none !important; }
   padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius-sm);
   box-shadow: var(--shadow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-load[hidden] { display: none; }
+
+/* The component list's groups: one heading per type with several parts
+   (app.js updateObjectList), a chevron that turns when open, the count,
+   and the group's own show / hide. Its parts are indented under it. */
+.sb-group { font-family: var(--font); font-weight: 650; gap: var(--space-2); padding-left: 8px; }
+.sb-group .sb-chev { flex: none; color: var(--muted); transition: transform var(--motion-fast) var(--ease); }
+.sb-group.open .sb-chev { transform: rotate(90deg); }
+.sb-group.has-sel { box-shadow: inset 3px 0 0 var(--accent); }
+.sb-group-count { flex: none; min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--surface2);
+  color: var(--text); font-size: 11px; font-weight: 700; text-align: center; line-height: 20px; }
+[data-theme="light"] .sb-group-count { background: rgba(0,0,0,0.07); }
+.sb-object-item.in-group { padding-left: 34px; }
+
+/* the catalog's "Build a new component" row (Developer mode) */
+.sb-build-tile { width: 100%; justify-content: flex-start; gap: var(--space-3); min-height: 56px; padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3); text-align: left; }
+.sb-build-tile span { display: flex; flex-direction: column; gap: 2px; }
+.sb-build-tile small { font-weight: 500; color: var(--muted); font-size: var(--text-sm); }
+
+/* Advanced mounting, folded away under the part's actions */
+.sb-mount { margin-top: var(--space-2); max-width: 240px; }
+.sb-mount > summary { cursor: pointer; font-size: var(--text-sm); color: var(--text); padding: var(--space-1) 0; }
+.sb-mount-info { font-size: var(--text-sm); color: var(--muted); margin: var(--space-1) 0 var(--space-2); line-height: 1.4; }
+.sb-mount > .btn { width: 100%; margin-bottom: var(--space-1); }
+
+/* Drag-to-place hint, floating over the 3D view */
+.sb-place-hint {
+  position: fixed; left: 50%; bottom: var(--space-5); transform: translateX(-50%);
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px); box-shadow: var(--shadow-md, 0 4px 16px rgba(0,0,0,.15));
+  padding: var(--space-2) var(--space-4); font-size: var(--text-sm); z-index: 50; pointer-events: none;
+}
+.sb-place-hint[hidden] { display: none; }
+
+.sb-insert-loading { padding: var(--space-6) 0; text-align: center; color: var(--muted); font-size: var(--text-sm); }

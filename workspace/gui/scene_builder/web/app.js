@@ -563,6 +563,7 @@ function makeRenderer(opts, mountEl) {
       // Exposed so the sidebar Objects list can mirror a viewport click
       // (selection + anchors + info bar) — see updateObjectList().
       window.__buildAnchorsFor = buildAnchorsFor;
+      window.__clearAnchors = clearAnchors;
 
       // ---- UPDATE ANCHORS (updated: no 3D comp/solid labels anymore) ----
       function updateAnchorsNow() {
@@ -1231,7 +1232,10 @@ if (node) {
                   showToast("Choose the source anchor to place into each hole.");
                 }
               }
-	buildAnchorsFor(node);
+	// A plain selection shows no anchor dots; they appear while mounting
+	// (picking a parent anchor) or with the part's Mounting section open.
+	if (window.builderState.mode !== "IDLE" || (window.__sbMountOpen && window.__sbMountOpen())) buildAnchorsFor(node);
+	else clearAnchors();
 
 	// While mid-joint, keep the *pending child* as the primary selection.
 	// We still allow clicking other objects to inspect anchors/joints,
@@ -1771,6 +1775,399 @@ if (node) {
       renderer.domElement.addEventListener("pointerleave", () => {
         if (__hoveredName) { __setHoverHighlight(__hoveredName, false); __hoveredName = null; }
       });
+
+      // ── Drag to place ──────────────────────────────────────────────────
+      // A part placed from the catalog follows the pointer, and so does a
+      // part you press and drag (or Move). Over a part it can mount on, that
+      // part glows and the dragged one shows where it would click in: the
+      // compatible free anchor nearest the pointer. Let go (or click) to
+      // mount it there; Esc puts it back (a new part is removed). Which
+      // anchors fit is read from the parts themselves (what each project's
+      // scenes mount where): a tool on a tool rack's place, a station by its
+      // mounting hole on a fixture plate hole, a rack or cap holder on an
+      // adapter's or hotel's place, a tube / tip in a rack's slot, a cap on a
+      // tube or a cap holder, a fixture plate beside another one.
+      const __pl = { on: false, name: null, isNew: false, mount: null, start: null, subtree: [], target: null,
+                     cands: null, glow: null, dot: null, press: false, armed: null, lastEvt: 0, rot: null };
+      window.__sbPlacing = false;
+      const __PL_GRID = /^[A-Z]{1,2}\d{1,3}$/;
+      const __PL_PLACE = /^place(_\d+)?$/;
+      const __PL_EDGE = { left: "right", right: "left", front: "back", back: "front" };
+
+      function __plAnchorsBySolid(obj) {
+        const ud = obj?.userData || {};
+        const ab = (ud.anchorsBySolid && typeof ud.anchorsBySolid === "object" && Object.keys(ud.anchorsBySolid).length)
+          ? ud.anchorsBySolid : { [ud.solidName || "solid_0"]: (ud.anchors || {}) };
+        return ab;
+      }
+      function __plType(name) {
+        const o = objectsByName.get(name);
+        return window.builderState.components?.[name]?.type || o?.userData?.typeName || o?.userData?.type || "";
+      }
+      // how the dragged part mounts: its own anchor, and what it may go on
+      function __plMount(name) {
+        const obj = objectsByName.get(name);
+        if (!obj) return null;
+        const type = __plType(name);
+        if (/^(table_|collision_box)/.test(type)) return null;          // fixed with the bench
+        const ab = __plAnchorsBySolid(obj);
+        const has = (a) => Object.entries(ab).find(([, as]) => as && as[a]);
+        const at = window.builderState.components?.[name]?.attach;
+        let kind;
+        if (has("tool_rack_connection")) kind = "tool";
+        else if (type === "fixture_plate") kind = "plate";
+        else if (/^(tube_|tip_)/.test(type)) kind = "item";
+        else if (/^cap_/.test(type)) kind = "cap";
+        else if (/^(rack_|capholder_)/.test(type)) kind = "carrier";
+        else if (/^(scale_top_|vortex_genie_top_)/.test(type)) kind = "top";
+        else if (has("hole_0") || (at && at.parent_name && /^hole_\d+$/.test(at.child_anchor || ""))) kind = "station";
+        else if (has("center")) kind = "generic";
+        else return null;
+        // a part already mounted keeps the anchor it is mounted by (a decapper on hole_1)
+        if (at && at.parent_name && at.child_anchor && kind !== "plate") return { kind, solid: at.child_solid || null, anchor: at.child_anchor };
+        if (kind === "tool") { const [s] = has("tool_rack_connection"); return { kind, solid: s, anchor: "tool_rack_connection" }; }
+        if (kind === "plate") return { kind, solid: (has("left") || [null])[0], anchor: null };
+        if (kind === "station") { const h = has("hole_0"); return { kind, solid: h ? h[0] : null, anchor: "hole_0" }; }
+        const c = has("center");
+        return c ? { kind, solid: c[0], anchor: "center" } : null;
+      }
+      function __plFits(kind, ptype, an) {
+        switch (kind) {
+          case "tool":    return /^tool_rack/.test(ptype) && an === "place";
+          case "plate":   return ptype === "fixture_plate" && an in __PL_EDGE;
+          case "station": return ptype === "fixture_plate" && /^[A-Z]\d{1,2}$/.test(an);
+          case "item":    return (/^rack_/.test(ptype) && __PL_GRID.test(an)) || (/^(scale_top_|vortex_genie_top_)/.test(ptype) && (an === "place" || __PL_GRID.test(an)));
+          case "cap":     return (/^tube_/.test(ptype) && an === "place") || (/^(capholder_|capfeeder_)/.test(ptype) && (__PL_GRID.test(an) || an === "place"));
+          case "carrier": return /^(adapter_|hotel_)/.test(ptype) && __PL_PLACE.test(an);
+          case "top":     return /^(scale_|vortex_genie)/.test(ptype) && !/^(scale_top_|vortex_genie_top_)/.test(ptype) && __PL_PLACE.test(an);
+          case "generic": return ptype !== "fixture_plate" && !/^tool_rack/.test(ptype) && __PL_PLACE.test(an);
+        }
+        return false;
+      }
+      // an anchor's frame in the part's root frame (anchors of a multi-solid
+      // part are in their solid's frame)
+      function __plAnchorRoot(obj, solid, arr) {
+        const p = new THREE.Vector3(arr[0], arr[1], arr[2]);
+        const q = rodriguesDegToQuaternion(arr[3] || 0, arr[4] || 0, arr[5] || 0);
+        const holder = solid && obj.getObjectByName ? obj.getObjectByName(String(solid)) : null;
+        if (!holder || holder === obj) return { p, q };
+        obj.updateMatrixWorld(true);
+        const pW = holder.localToWorld(p.clone());
+        const hW = new THREE.Quaternion(), oW = new THREE.Quaternion();
+        holder.getWorldQuaternion(hW); obj.getWorldQuaternion(oW);
+        return { p: obj.worldToLocal(pW), q: oW.invert().multiply(hW.multiply(q)) };
+      }
+      // the free anchors of a part that the dragged one fits, in world space
+      function __plCandidates(tname) {
+        const tobj = objectsByName.get(tname);
+        if (!tobj || !__pl.mount) return [];
+        const ptype = __plType(tname);
+        const used = new Set();
+        const skip = new Set([__pl.name, ...__pl.subtree.map(s => s.name)]);
+        for (const [n, m] of Object.entries(window.builderState.components || {})) {
+          const a = m?.attach;
+          if (a && a.parent_name === tname && !skip.has(n)) used.add(a.parent_anchor);
+        }
+        const out = [];
+        tobj.updateMatrixWorld(true);
+        const tq = new THREE.Quaternion(); tobj.getWorldQuaternion(tq);
+        for (const [solid, as] of Object.entries(__plAnchorsBySolid(tobj))) {
+          for (const [an, arr] of Object.entries(as || {})) {
+            if (!Array.isArray(arr) || !__plFits(__pl.mount.kind, ptype, an) || used.has(an)) continue;
+            const r = __plAnchorRoot(tobj, solid, arr);
+            out.push({ target: tname, solid, anchor: an, wp: tobj.localToWorld(r.p.clone()), wq: tq.clone().multiply(r.q) });
+          }
+        }
+        return out;
+      }
+      // where the dragged part goes for one candidate: the snap's math, no side effects
+      function __plPose(c) {
+        const obj = objectsByName.get(__pl.name);
+        const ab = __plAnchorsBySolid(obj);
+        const childAnchor = __pl.mount.kind === "plate" ? __PL_EDGE[c.anchor] : __pl.mount.anchor;
+        const solid = __pl.mount.solid && ab[__pl.mount.solid]?.[childAnchor] ? __pl.mount.solid
+          : (Object.keys(ab).find(s => ab[s]?.[childAnchor]) || null);
+        const arr = solid ? ab[solid][childAnchor] : null;
+        if (!arr) return null;
+        // measured with the part at its start pose (its solids' frames as loaded)
+        const r = __pl.local[`${solid}|${childAnchor}`] || (__pl.local[`${solid}|${childAnchor}`] = __plAnchorRoot(obj, solid, arr));
+        let dq = c.wq.clone();
+        if (__pl.rot) dq.multiply(__pl.rot);
+        const q = dq.multiply(r.q.clone().invert());
+        const p = c.wp.clone().sub(r.p.clone().applyQuaternion(q));
+        return { p, q, childAnchor, childSolid: solid };
+      }
+      function __plSetPose(p, q) {
+        const obj = objectsByName.get(__pl.name);
+        obj.position.copy(p); obj.quaternion.copy(q); obj.updateMatrixWorld(true);
+        const M = obj.matrixWorld;
+        for (const s of __pl.subtree) {
+          const o = objectsByName.get(s.name);
+          if (!o) continue;
+          new THREE.Matrix4().multiplyMatrices(M, s.rel).decompose(o.position, o.quaternion, o.scale);
+          o.updateMatrixWorld(true);
+        }
+        markDirty();
+      }
+      function __plRestore() {
+        const obj = objectsByName.get(__pl.name);
+        if (obj && __pl.start) { obj.position.copy(__pl.start.p); obj.quaternion.copy(__pl.start.q); obj.updateMatrixWorld(true); }
+        for (const s of __pl.subtree) {
+          const o = objectsByName.get(s.name);
+          if (o) { o.position.copy(s.p); o.quaternion.copy(s.q); o.updateMatrixWorld(true); }
+        }
+        markDirty();
+      }
+      function __plClearGlow() {
+        if (__pl.glow) { scene.remove(__pl.glow); __pl.glow.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); __pl.glow = null; }
+        if (__pl.dot) __pl.dot.visible = false;
+        if (__pl.target) { try { __setHoverHighlight(__pl.target, false); } catch (_) {} }
+        __pl.target = null;
+        markDirty();
+      }
+      function __plGlow(tname) {
+        if (__pl.target === tname) return;
+        __plClearGlow();
+        const tobj = objectsByName.get(tname);
+        if (!tobj) return;
+        __pl.target = tname;
+        try { __setHoverHighlight(tname, true); } catch (_) {}
+        // the whole part glows: a see-through box in the accent around it
+        // its visible solids only (not its collision shapes)
+        const box = new THREE.Box3();
+        tobj.updateMatrixWorld(true);
+        tobj.traverseVisible(o => {
+          if (!o.isMesh || o.userData?.__isAnchorPick || o.userData?.isCollision || /collision/i.test(o.name || "")) return;
+          if (o.material && (o.material.wireframe || (o.material.transparent && o.material.opacity < 0.3))) return;
+          o.geometry?.computeBoundingBox?.();
+          if (o.geometry?.boundingBox) box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+        });
+        if (box.isEmpty()) box.setFromObject(tobj);
+        if (box.isEmpty()) return;
+        const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+        const g = new THREE.Group();
+        const geo = new THREE.BoxGeometry(size.x + 4, size.y + 4, size.z + 4);
+        g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x0a84ff, transparent: true, opacity: 0.12, depthWrite: false })));
+        g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x0a84ff })));
+        g.position.copy(mid);
+        g.renderOrder = 950;
+        scene.add(g);
+        __pl.glow = g;
+      }
+      function __plDot(p) {
+        if (!__pl.dot) {
+          __pl.dot = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 12),
+            new THREE.MeshBasicMaterial({ color: 0x0a84ff, depthTest: false, transparent: true, opacity: 0.95 }));
+          __pl.dot.renderOrder = 999;
+          scene.add(__pl.dot);
+        }
+        __pl.dot.position.copy(p);
+        __pl.dot.visible = true;
+      }
+      const __plGround = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+      function __plUpdate(e) {
+        setPointerFromEvent(e);
+        raycaster.setFromCamera(pointer, camera);
+        const skip = new Set([__pl.name, ...__pl.subtree.map(s => s.name)]);
+        const hits = raycaster.intersectObjects(Array.from(pickableMeshes), true);
+        let best = null;
+        for (const h of hits) {
+          if (!h.object?.isMesh || h.object.userData?.__isAnchorPick) continue;
+          const tname = __resolveComponentName(h);
+          if (!tname || skip.has(tname) || __hiddenObjects.has(tname)) continue;
+          if (!__pl.cands.has(tname)) __pl.cands.set(tname, __plCandidates(tname));
+          const cs = __pl.cands.get(tname);
+          if (!cs.length) continue;
+          // the anchor that puts the part nearest the pointer: measured with
+          // the part's own offset from its mounting anchor (a station's hole
+          // is off its middle), so the part lands under the pointer
+          const d0 = __plPose(cs[0]);
+          const off = d0 ? d0.p.clone().sub(cs[0].wp) : new THREE.Vector3();
+          let bd = Infinity;
+          for (const c of cs) {
+            const dd = c.wp.clone().add(off).distanceToSquared(h.point);
+            if (dd < bd) { bd = dd; best = c; }
+          }
+          break;
+        }
+        // nothing it fits under the pointer: the free place nearest the
+        // pointer on screen, if one is close (a tool rack's spot is in the air
+        // above its post)
+        if (!best) {
+          const r = renderer.domElement.getBoundingClientRect();
+          const mx = e.clientX - r.left, my = e.clientY - r.top;
+          let bd = 48 * 48;
+          for (const tname of objectsByName.keys()) {
+            if (skip.has(tname) || __hiddenObjects.has(tname)) continue;
+            if (!__pl.cands.has(tname)) __pl.cands.set(tname, __plCandidates(tname));
+            for (const c of __pl.cands.get(tname)) {
+              const v = c.wp.clone().project(camera);
+              if (v.z > 1) continue;
+              const dx = (v.x + 1) / 2 * r.width - mx, dy = (1 - v.y) / 2 * r.height - my;
+              const dd = dx * dx + dy * dy;
+              if (dd < bd) { bd = dd; best = c; }
+            }
+          }
+        }
+        if (best) {
+          const pose = __plPose(best);
+          if (pose) {
+            __plGlow(best.target);
+            __plSetPose(pose.p, pose.q);
+            __plDot(best.wp);
+            __pl.best = { ...best, childAnchor: pose.childAnchor, childSolid: pose.childSolid };
+            renderer.domElement.style.cursor = "grabbing";
+            return;
+          }
+        }
+        // nothing it fits under the pointer: it rides the bench top there
+        __plClearGlow();
+        __pl.best = null;
+        renderer.domElement.style.cursor = "not-allowed";
+        const at = raycaster.ray.intersectPlane(__plGround, new THREE.Vector3());
+        if (at && __pl.start) __plSetPose(at.add(new THREE.Vector3(0, 0, 20)), __pl.start.q);
+      }
+      function __plEnd() {
+        __plClearGlow();
+        if (__pl.dot) { scene.remove(__pl.dot); __pl.dot.geometry.dispose(); __pl.dot.material.dispose(); __pl.dot = null; }
+        __pl.on = false; window.__sbPlacing = false;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = "default";
+        try { document.body.classList.remove("sb-placing"); } catch (_) {}
+        const hint = document.getElementById("sbPlaceHint");
+        if (hint) hint.hidden = true;
+      }
+      function __plCancel() {
+        if (!__pl.on) return;
+        const { name, isNew } = __pl;
+        __plRestore();
+        __plEnd();
+        if (isNew) {
+          try { __deleteComponentByName(name); } catch (_) {}
+          // the create and its delete cancel out: neither is an undo step
+          try { const st = window.builderState.undoStack; st.pop(); if (st.length && st[st.length - 1]?.kind === "create" && st[st.length - 1].names?.[0] === name) st.pop(); } catch (_) {}
+          try { setSelected(null); updateObjectList(); } catch (_) {}
+        }
+      }
+      function __plDrop() {
+        const b = __pl.best;
+        if (!b) return false;
+        const { name, isNew } = __pl;
+        __plRestore();                    // the snap measures (and undo keeps) the pose it had
+        __plEnd();
+        const type = __plType(name);
+        window.builderState.pending = { name, type, childSolid: b.childSolid, sourceAnchor: b.childAnchor, op: isNew ? "anchor" : "move" };
+        window.builderState.targetName = b.target;
+        window.builderState.mode = "PICK_TARGET_ANCHOR";
+        try { handleAnchorPick(b.target, b.anchor, b.solid); }
+        catch (e) { console.error(e); window.builderState.mode = "IDLE"; window.builderState.pending = null; return false; }
+        try { setSelected(name); } catch (_) {}
+        showToast(`${name} on ${b.target} · ${b.anchor}`);
+        return true;
+      }
+      // start: the part follows the pointer until a click (or, from a press
+      // on it, until the press ends)
+      window.__sbPlaceStart = (name, opts = {}) => {
+        if (__pl.on) __plCancel();
+        const obj = objectsByName.get(name);
+        const mount = obj && __plMount(name);
+        if (!mount) return false;
+        __pl.on = true; window.__sbPlacing = true;
+        __pl.name = name; __pl.isNew = !!opts.isNew; __pl.press = !!opts.press; __pl.mount = mount;
+        __pl.cands = new Map(); __pl.local = {}; __pl.best = null;
+        obj.updateMatrixWorld(true);
+        __pl.start = { p: obj.position.clone(), q: obj.quaternion.clone() };
+        // a rotation the part was given keeps (the offset's rotation, anchor frame)
+        const off = window.builderState.components?.[name]?.attach?.offset;
+        __pl.rot = (Array.isArray(off) && (off[3] || off[4] || off[5])) ? rodriguesDegToQuaternion(off[3] || 0, off[4] || 0, off[5] || 0) : null;
+        const inv = obj.matrixWorld.clone().invert();
+        __pl.subtree = [...__collectDescendants(name)].map(n => {
+          const o = objectsByName.get(n);
+          if (!o) return null;
+          o.updateMatrixWorld(true);
+          return { name: n, p: o.position.clone(), q: o.quaternion.clone(), rel: inv.clone().multiply(o.matrixWorld) };
+        }).filter(Boolean);
+        controls.enabled = false;
+        try { clearAnchors(); } catch (_) {}
+        try { document.body.classList.add("sb-placing"); } catch (_) {}
+        let hint = document.getElementById("sbPlaceHint");
+        if (!hint) {
+          hint = document.createElement("div");
+          hint.id = "sbPlaceHint";
+          hint.className = "sb-place-hint";
+          (document.getElementById("viewerArea") || document.body).appendChild(hint);
+        }
+        hint.textContent = __pl.press ? "Let go over a place it fits: the part it goes on glows. Esc puts it back."
+          : "Point at a place it fits (the part it goes on glows), then click. Esc " + (__pl.isNew ? "cancels." : "puts it back.");
+        hint.hidden = false;
+        if (opts.event) __plUpdate(opts.event);
+        return true;
+      };
+      window.__sbPlaceCancel = __plCancel;
+      // screen point of a part's anchor (tests and tours drive the drag with it)
+      window.__sbScreenOf = (name, anchor) => {
+        const o = objectsByName.get(name);
+        if (!o) return null;
+        let p = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+        if (anchor) {
+          for (const [solid, as] of Object.entries(__plAnchorsBySolid(o))) {
+            if (as && as[anchor]) { o.updateMatrixWorld(true); p = o.localToWorld(__plAnchorRoot(o, solid, as[anchor]).p.clone()); break; }
+          }
+        }
+        const v = p.project(camera), r = renderer.domElement.getBoundingClientRect();
+        return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+      };
+
+      renderer.domElement.addEventListener("pointerdown", (e) => {
+        if (__pl.on) {
+          if (e.button !== 0) return;                       // right / middle: the camera
+          e.stopImmediatePropagation(); e.preventDefault();
+          return;
+        }
+        // a press on the selected part: it can be dragged to a new place
+        if (e.button !== 0 || (window.builderState?.mode || "IDLE") !== "IDLE") return;
+        const sel = window.builderState?.selectedName;
+        if (!sel) return;
+        setPointerFromEvent(e);
+        raycaster.setFromCamera(pointer, camera);
+        // the selected part anywhere under the pointer (a tool sits inside its rack)
+        const onSel = raycaster.intersectObjects(Array.from(pickableMeshes), true)
+          .some(h => h.object?.isMesh && !h.object.userData?.__isAnchorPick && __resolveComponentName(h) === sel);
+        if (!onSel || !__plMount(sel)) return;
+        __pl.armed = { name: sel, x: e.clientX, y: e.clientY };
+        controls.enabled = false;                           // this press moves the part, not the camera
+      }, true);
+      renderer.domElement.addEventListener("pointermove", (e) => {
+        if (__pl.armed && !__pl.on) {
+          if (Math.hypot(e.clientX - __pl.armed.x, e.clientY - __pl.armed.y) < 6) return;
+          const n = __pl.armed.name; __pl.armed = null;
+          window.__sbPlaceStart(n, { press: true, event: e });
+          e.stopImmediatePropagation();
+          return;
+        }
+        if (!__pl.on) return;
+        if (e.buttons & 6) return;                          // the camera, with the other buttons
+        e.stopImmediatePropagation();
+        const now = performance.now();
+        if (now - __pl.lastEvt < 30) return;                // ~30 Hz: raycasts on a big bench are not free
+        __pl.lastEvt = now;
+        __plUpdate(e);
+      }, true);
+      const __plUp = (e) => {
+        if (__pl.armed) { __pl.armed = null; controls.enabled = true; return; }   // a plain click: selection as usual
+        if (!__pl.on || e.button !== 0) return;
+        e.stopImmediatePropagation(); e.preventDefault();
+        __plUpdate(e);
+        if (__plDrop()) return;
+        if (__pl.press) {                                    // let go where nothing fits: back where it was
+          __plCancel();
+          showToast("Not moved: let go over a place it fits (the part it goes on glows).");
+        }
+        // a part following the pointer stays with it until a click where it fits
+      };
+      renderer.domElement.addEventListener("pointerup", __plUp, true);
+      renderer.domElement.addEventListener("pointercancel", (e) => { if (__pl.armed) { __pl.armed = null; controls.enabled = true; } if (__pl.on) { e.stopImmediatePropagation(); __plCancel(); } }, true);
+      window.addEventListener("keydown", (e) => { if (e.key === "Escape" && __pl.on) { e.stopImmediatePropagation(); __plCancel(); } }, true);
 
       function registerPickables(node) {
         node.traverse(o => {
@@ -3123,7 +3520,12 @@ function ensureBuilderBar() {
   if (!actions) return;
 
   const btnRemove = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Delete`, () => removeSelected(), "Delete selected", "btn btn-sm btn-danger");
-  const btnEdit   = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit`, () => moveSelected(), "Re-attach / edit anchoring");
+  const btnEdit   = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Move`, () => {
+    const n = window.builderState?.selectedName;
+    if (!n) return;
+    if (!(window.__sbPlaceStart && window.__sbPlaceStart(n, {}))) moveSelected();
+  }, "Move it: it follows the pointer and clicks into the nearest place it fits");
+  const btnHand = mkAction(`Mount by hand…`, () => moveSelected(), "Choose the anchors yourself");
   const btnFlipX  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4"/><path d="M17 8l4 4-4 4"/><line x1="3" y1="12" x2="21" y2="12" opacity=".3"/></svg> Flip X`, () => flipSelectedAxis("x"), "Flip 90° X");
   const btnFlipY  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-4 4 4 4"/><path d="M16 7l4 4-4 4"/><line x1="12" y1="3" x2="12" y2="21" opacity=".3"/></svg> Flip Y`, () => flipSelectedAxis("y"), "Flip 90° Y");
   const btnFlipZ  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4m0 16v-4M4 12H0m20 0h-4"/><circle cx="12" cy="12" r="4" opacity=".4"/></svg> Flip Z`, () => flipSelectedAxis("z"), "Flip 90° Z");
@@ -3171,7 +3573,23 @@ function ensureBuilderBar() {
     nudgeBtns.push(b);
     nudgeRow.appendChild(b);
   }
-  actions.appendChild(nudgeRow);
+  // Advanced: where it is mounted, mounting by hand, and stepping it hole by hole.
+  const mountBox = document.createElement("details");
+  mountBox.className = "sb-mount";
+  mountBox.innerHTML = '<summary>Mounting</summary><div class="sb-mount-info" id="sbMountInfo"></div>';
+  mountBox.appendChild(btnHand);
+  mountBox.appendChild(nudgeRow);
+  mountBox.addEventListener("toggle", () => {
+    const n = window.builderState?.selectedName;
+    try { window.__sbMountInfo && window.__sbMountInfo(n); } catch (e) {}
+    try {
+      const obj = n && objectsByName.get(n);
+      if (mountBox.open && obj && window.__buildAnchorsFor) window.__buildAnchorsFor(obj);
+      else if (window.__clearAnchors) window.__clearAnchors();
+    } catch (e) {}
+  });
+  window.__sbMountOpen = () => mountBox.open;
+  actions.appendChild(mountBox);
 
   // Row 4 (collision boxes only): X/Y/Z size in mm — live-updates the
   // wireframe and the config. Hidden for every other component type.
@@ -3247,13 +3665,24 @@ function ensureBuilderBar() {
   window.__builderSetActionsEnabled = (enabled) => {
     const sec = document.getElementById("sbPropsSection");
     if (sec) sec.style.display = enabled ? "" : "none";
-    for (const b of [btnRemove, btnEdit, btnFlipX, btnFlipY, btnFlipZ, ...nudgeBtns]) {
+    for (const b of [btnRemove, btnEdit, btnHand, btnFlipX, btnFlipY, btnFlipZ, ...nudgeBtns]) {
       b.disabled = !enabled;
       b.style.opacity = enabled ? "1" : "0.4";
     }
   };
 
   window.__builderSetRectPatternEnabled = () => {};
+
+  // The Mounting section's text: what this part is mounted on, and how.
+  window.__sbMountInfo = (name) => {
+    const el = document.getElementById("sbMountInfo");
+    if (!el) return;
+    const at = name && window.builderState?.components?.[name]?.attach;
+    if (!name) { el.textContent = ""; return; }
+    if (!at || !at.parent_name) { el.textContent = "Not mounted on anything: it stays where it is."; return; }
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    el.innerHTML = `On <b>${esc(at.parent_name)}</b> at <b>${esc(at.parent_anchor || "")}</b>, by its own <b>${esc(at.child_anchor || "")}</b>.`;
+  };
 }
 
 // Shared theme variables for all dynamic panels
@@ -3521,8 +3950,10 @@ if (customName && customName.trim() && !__nameExists(customName.trim())) {
     return name;
   }
 
-  // Show a menu to choose which anchor on the new object to mount from
+  // It follows the pointer and clicks into the nearest place it fits; the
+  // anchor menu is the fallback for parts with no known mounting.
   try {
+    if (window.__sbPlaceStart && window.__sbPlaceStart(name, { isNew: true })) return name;
     openChildAnchorMenu(name, anchorsBySolid);
   } catch (e) {
     console.warn(e);
@@ -4391,11 +4822,63 @@ function __showAllHidden() {
 
 let __lastScrolledSel = null;
 
+// The scene's parts, grouped by what they are: several parts of one type
+// (fixture_plate_1…6, 96 tubes) sit under one collapsible heading named for
+// the type ("Fixture Plate"), closed until opened; a type with one part is a
+// plain row. Display only: the names and the scene are not touched.
+const __sbOpenGroups = new Set();
+let __sbGroupOf = new Map();
+const __EYE_ON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+const __EYE_OFF = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+function __sbObjectRow(name, selected, inGroup) {
+  const isHidden = __hiddenObjects.has(name);
+  const item = document.createElement("div");
+  item.className = "sb-object-item" + (name === selected ? " active" : "") + (inGroup ? " in-group" : "");
+  if (isHidden) item.style.opacity = "0.4";
+
+  const label = document.createElement("span");
+  label.className = "sb-object-label";
+  label.textContent = name;
+  label.title = name;
+
+  const eyeBtn = document.createElement("button");
+  eyeBtn.className = "sb-eye-btn" + (isHidden ? " is-hidden" : "");
+  eyeBtn.title = isHidden ? "Show" : "Hide";
+  eyeBtn.setAttribute("aria-label", `${isHidden ? "Show" : "Hide"} ${name}`);
+  eyeBtn.innerHTML = isHidden ? __EYE_OFF : __EYE_ON;
+  eyeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    __toggleObjectVisibility(name);
+  });
+
+  item.appendChild(label);
+  // Developer mode: a part with settings to fill in (pins, ports,
+  // simulation, a rack's collision box…) shows a settings button;
+  // plain parts (fixture plates) have none. The host page sets __sbMenus.
+  if (SB_DEV && window.__sbMenus?.has(name)) {
+    const menuBtn = document.createElement("button");
+    menuBtn.className = "sb-menu-btn";
+    menuBtn.title = "Settings";
+    menuBtn.setAttribute("aria-label", `Settings of ${name}`);
+    menuBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>';
+    menuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      try { setSelected(name); } catch(e) {}
+      try { window.dispatchEvent(new CustomEvent("sb-menu", { detail: { name } })); } catch(e) {}
+    });
+    item.appendChild(menuBtn);
+  }
+  item.appendChild(eyeBtn);
+  item.addEventListener("click", () => {
+    try { setSelected(name); } catch(e) {}
+  });
+  return item;
+}
+
 function updateObjectList() {
   const list = document.getElementById("sbObjectList");
   if (!list) return;
-  const searchEl = document.getElementById("sbObjectSearch");
-  const filter = (searchEl?.value || "").trim().toLowerCase();
 
   // Show/hide the "Show all hidden" button with count
   const showAllBtn = document.getElementById("sbShowAll");
@@ -4409,65 +4892,63 @@ function updateObjectList() {
     }
   }
   const comps = window.builderState?.components || {};
-  const names = Object.keys(comps).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).filter(n => !filter || n.toLowerCase().includes(filter) || (comps[n]?.type || "").toLowerCase().includes(filter));
+  const names = Object.keys(comps).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   if (!names.length) {
-    list.innerHTML = '<div class="sb-empty">' + (filter ? "No matches" : "No components yet") + '</div>';
+    list.innerHTML = '<div class="sb-empty">No components yet</div>';
     return;
   }
   const selected = window.builderState?.selectedName;
+
+  // type → its parts; a group is a type with more than one part
+  const byType = new Map();
+  for (const n of names) {
+    const t = comps[n]?.type || "other";
+    if (!byType.has(t)) byType.set(t, []);
+    byType.get(t).push(n);
+  }
+  __sbGroupOf = new Map();
+  for (const [t, ns] of byType) if (ns.length > 1) for (const n of ns) __sbGroupOf.set(n, t);
+  // a part selected in the 3D view opens its group, so its row is there to see
+  if (selected && __sbGroupOf.has(selected) && selected !== __lastScrolledSel) __sbOpenGroups.add(__sbGroupOf.get(selected));
+
+  const entries = [...byType.entries()].map(([t, ns]) => ({ t, ns, label: ns.length > 1 ? displayName(t) : ns[0] }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" }));
+
   list.innerHTML = "";
-  for (const name of names) {
-    const isHidden = __hiddenObjects.has(name);
-
-    const item = document.createElement("div");
-    item.className = "sb-object-item" + (name === selected ? " active" : "");
-    if (isHidden) item.style.opacity = "0.4";
-
-    const label = document.createElement("span");
-    label.className = "sb-object-label";
-    label.textContent = name;
-    label.title = name;
-
-    const eyeBtn = document.createElement("button");
-    eyeBtn.className = "sb-eye-btn" + (isHidden ? " is-hidden" : "");
-    eyeBtn.title = isHidden ? "Show" : "Hide";
-    eyeBtn.setAttribute("aria-label", `${isHidden ? "Show" : "Hide"} ${name}`);
-    eyeBtn.innerHTML = isHidden
-      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
-      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
-    eyeBtn.addEventListener("click", (e) => {
+  for (const { t, ns, label } of entries) {
+    if (ns.length === 1) { list.appendChild(__sbObjectRow(ns[0], selected, false)); continue; }
+    const open = __sbOpenGroups.has(t);
+    const allHidden = ns.every(n => __hiddenObjects.has(n));
+    const head = document.createElement("div");
+    head.className = "sb-object-item sb-group" + (open ? " open" : "") + (ns.includes(selected) && !open ? " has-sel" : "");
+    head.setAttribute("role", "button");
+    head.setAttribute("aria-expanded", open ? "true" : "false");
+    head.title = `${ns.length} × ${t}`;
+    head.innerHTML = `<svg class="sb-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>`;
+    const lab = document.createElement("span");
+    lab.className = "sb-object-label";
+    lab.textContent = label;
+    const cnt = document.createElement("span");
+    cnt.className = "sb-group-count";
+    cnt.textContent = ns.length;
+    const eye = document.createElement("button");
+    eye.className = "sb-eye-btn" + (allHidden ? " is-hidden" : "");
+    eye.title = allHidden ? `Show every ${label}` : `Hide every ${label}`;
+    eye.setAttribute("aria-label", eye.title);
+    eye.innerHTML = allHidden ? __EYE_OFF : __EYE_ON;
+    eye.addEventListener("click", (e) => {
       e.stopPropagation();
-      __toggleObjectVisibility(name);
+      // any shown → hide them all; all hidden → show them all
+      for (const n of ns) if (allHidden === __hiddenObjects.has(n)) __toggleObjectVisibility(n);
     });
-
-    item.appendChild(label);
-    // Developer mode: a part with settings to fill in (pins, ports,
-    // simulation, a rack's collision box…) shows a settings button;
-    // plain parts (fixture plates) have none. The host page sets __sbMenus.
-    if (SB_DEV && window.__sbMenus?.has(name)) {
-      const menuBtn = document.createElement("button");
-      menuBtn.className = "sb-menu-btn";
-      menuBtn.title = "Settings";
-      menuBtn.setAttribute("aria-label", `Settings of ${name}`);
-      menuBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>';
-      menuBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        try { setSelected(name); } catch(e) {}
-        try { window.dispatchEvent(new CustomEvent("sb-menu", { detail: { name } })); } catch(e) {}
-      });
-      item.appendChild(menuBtn);
-    }
-    item.appendChild(eyeBtn);
-    item.addEventListener("click", () => {
-      try { setSelected(name); } catch(e) {}
-      // Mirror a viewport click: show the object's anchors + info bar,
-      // so picking from the list behaves like clicking the 3D object.
-      try {
-        const node = objectsByName.get(name);
-        if (node && window.__buildAnchorsFor) window.__buildAnchorsFor(node);
-      } catch(e) {}
+    head.append(lab, cnt, eye);
+    if (allHidden) head.style.opacity = "0.4";
+    head.addEventListener("click", () => {
+      if (__sbOpenGroups.has(t)) __sbOpenGroups.delete(t); else __sbOpenGroups.add(t);
+      updateObjectList();
     });
-    list.appendChild(item);
+    list.appendChild(head);
+    if (open) for (const n of ns) list.appendChild(__sbObjectRow(n, selected, true));
   }
 
   // When the selection came from a viewport click, bring its row into
@@ -4480,17 +4961,6 @@ function updateObjectList() {
   }
 }
 window.updateObjectList = updateObjectList;
-
-// Wire up search input (bind once, retry if element not ready)
-(function __wireObjectSearch() {
-  const el = document.getElementById("sbObjectSearch");
-  if (el && !el.__wired) {
-    el.__wired = true;
-    el.addEventListener("input", () => updateObjectList());
-  } else if (!el) {
-    setTimeout(__wireObjectSearch, 100);
-  }
-})();
 
 function updateSidebarProps(name) {
   const nameEl = document.getElementById("sbPropName");
@@ -4656,6 +5126,7 @@ function setSelected(name) {
   updateSidebarProps(name);
   try { if (window.__builderUpdateHideBtn) window.__builderUpdateHideBtn(); } catch(e) {}
   try { if (window.__builderUpdateSizeRow) window.__builderUpdateSizeRow(name); } catch(e) {}
+  try { if (window.__sbMountInfo) window.__sbMountInfo(name); } catch(e) {}
 
   const enabled = !!(name && (meta || sceneObj));
   if (window.__builderSetActionsEnabled) window.__builderSetActionsEnabled(enabled);
@@ -5705,6 +6176,17 @@ function openInsertMenu() {
   searchWrap.appendChild(searchInput);
   box.appendChild(searchWrap);
 
+  // Developer mode: a part that is not in the catalog yet is built here,
+  // from its model (the host's component builder)
+  if (SB_DEV && window.parent && window.parent.__dvBuildComponent) {
+    const build = document.createElement("button");
+    build.type = "button";
+    build.className = "btn sb-build-tile";
+    build.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><span><b>Build a new component</b><small>Not in the catalog? Make one from its 3D model (.glb, .step, .stl, .obj).</small></span>`;
+    build.addEventListener("click", () => { bg.remove(); try { window.parent.__dvBuildComponent(); } catch (e) { console.warn(e); } });
+    box.appendChild(build);
+  }
+
   // Scrollable content area
   const scrollArea = document.createElement("div");
   scrollArea.style.overflowY = "auto";
@@ -5826,6 +6308,7 @@ function openInsertMenu() {
 
   (async () => {
     let items = [];
+    scrollArea.innerHTML = '<div class="sb-insert-loading">Loading the catalog…</div>';
     try {
       const res = await fetch(SB_API + "/categories" + SB_DEV_Q, { cache: "no-store" });
       const js = await res.json();
@@ -5943,7 +6426,7 @@ async function openCreatePanel(typeName) {
   title.style.marginBottom = "6px";
 
   const hint = document.createElement("div");
-  hint.textContent = "Set options (if any), then click Add.";
+  hint.textContent = "Name it, then Add: it follows the pointer and clicks into the nearest place it fits.";
   hint.style.opacity = "0.7";
   hint.style.fontSize = "13px";
   hint.style.marginBottom = "14px";
@@ -5991,6 +6474,8 @@ async function openCreatePanel(typeName) {
 
   nameRow.appendChild(nameLabel);
   nameRow.appendChild(nameInput);
+  nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); create.click(); } });
+  setTimeout(() => { try { nameInput.focus(); nameInput.select(); } catch (_) {} }, 0);
 
   // options form (auto)
   const form = document.createElement("div");
@@ -6080,7 +6565,9 @@ async function openCreatePanel(typeName) {
     wrap.style.background = _rowBg;
 
     const lab = document.createElement("div");
-    lab.textContent = opt.name;
+    // a plain label: has_tool_changer reads "Tool changer"
+    { const t = String(opt.name || "").replace(/^has_/, "").replace(/_/g, " ").trim();
+      lab.textContent = t ? t[0].toUpperCase() + t.slice(1) : String(opt.name || ""); lab.title = String(opt.name || ""); }
     lab.style.fontSize = "13px";
     lab.style.fontWeight = "650";
     lab.style.opacity = "0.9";
@@ -6089,7 +6576,8 @@ async function openCreatePanel(typeName) {
     if (opt.kind === "bool") {
       input = document.createElement("input");
       input.type = "checkbox";
-      input.checked = !!opt.default;
+      // a new tool comes with its tool changer, so it can go on a tool rack
+      input.checked = (String(opt.name || opt.key || "") === "has_tool_changer" && !isCore) ? true : !!opt.default;
       input.style.transform = "scale(1.25)";
     } else {
       input = document.createElement("input");
@@ -6166,63 +6654,6 @@ async function openCreatePanel(typeName) {
     capWrap.appendChild(__capCheckbox);
     form.appendChild(capWrap);
   }
-
-  // preview: 3 views (isometric, front, side) in a horizontal strip — skip for collision_box (no GLB)
-  const prev = document.createElement("div");
-  prev.style.display = "flex";
-  prev.style.gap = "8px";
-  prev.style.marginBottom = "12px";
-
-  const viewAngles = [
-    { label: "Isometric", dir: [1, 0.8, 1] },
-    { label: "Front",     dir: [0, -1, 0.3] },
-    { label: "Side",      dir: [1, 0, 0.3] },
-  ];
-
-  const previewImgs = [];
-  for (const va of viewAngles) {
-    const wrap = document.createElement("div");
-    wrap.style.flex = "1";
-    wrap.style.border = _rowBord;
-    wrap.style.borderRadius = "12px";
-    wrap.style.background = _rowBg;
-    wrap.style.overflow = "hidden";
-    wrap.style.position = "relative";
-
-    const lbl = document.createElement("div");
-    lbl.textContent = va.label;
-    lbl.style.position = "absolute";
-    lbl.style.top = "6px";
-    lbl.style.left = "8px";
-    lbl.style.fontSize = "10px";
-    lbl.style.fontWeight = "600";
-    lbl.style.opacity = "0.45";
-    lbl.style.textTransform = "uppercase";
-    lbl.style.letterSpacing = "0.3px";
-
-    const img = document.createElement("img");
-    img.style.width = "100%";
-    img.style.height = "140px";
-    img.style.objectFit = "contain";
-    img.alt = va.label;
-
-    wrap.appendChild(lbl);
-    wrap.appendChild(img);
-    prev.appendChild(wrap);
-    previewImgs.push({ img, dir: va.dir, label: va.label });
-  }
-
-  // Render all 3 views after paint
-  setTimeout(async () => {
-    try {
-      const glb = meta.glb || ("/static/CAD/" + typeName + ".glb");
-      for (const pv of previewImgs) {
-        try {
-          pv.img.src = await renderThumbnailFromAngle(typeName, glb, pv.dir);
-        } catch (e) {}
-      }
-    } catch (e) {}
-  }, 0);
 
   const row = document.createElement("div");
   row.style.display = "flex";
@@ -6316,8 +6747,7 @@ async function openCreatePanel(typeName) {
   card.appendChild(title);
   card.appendChild(hint);
   card.appendChild(nameRow);
-  card.appendChild(prev);
-  card.appendChild(form);
+  if (form.childElementCount) card.appendChild(form);
   card.appendChild(row);
   panel.appendChild(card);
   document.body.appendChild(panel);
