@@ -2826,7 +2826,10 @@ if (node) {
         // the W:H crop of this canvas: its half-angles, so the setup fits that crop
         const A = W / H, tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.min(1, camera.aspect / A);
         const dist = R / Math.sin(Math.atan(Math.min(tv, tv * A))) * 1.02;
-        const saved = { p: camera.position.clone(), q: camera.quaternion.clone() };
+        const saved = { p: camera.position.clone(), q: camera.quaternion.clone(), up: camera.up.clone() };
+        // the picture is always upright: the view cube's faces (TOP…) turn the
+        // camera's up, which would roll the picture
+        camera.up.set(0, 0, 1);
         const src = renderer.domElement;
         const k = Math.max(W / src.width, H / src.height), w = W / k, h = H / k;     // centre crop to W:H
         // then centre the setup's outline in the crop and pull in until it fills it
@@ -2873,7 +2876,7 @@ if (node) {
         const out = document.createElement("canvas");
         out.width = W; out.height = H;
         out.getContext("2d").drawImage(src, (src.width - w) / 2, (src.height - h) / 2, w, h, 0, 0, W, H);
-        camera.position.copy(saved.p); camera.quaternion.copy(saved.q);
+        camera.position.copy(saved.p); camera.quaternion.copy(saved.q); camera.up.copy(saved.up);
         renderer.render(scene, camera);
         return out.toDataURL("image/png");
       };
