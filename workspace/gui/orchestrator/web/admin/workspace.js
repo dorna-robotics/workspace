@@ -101,6 +101,13 @@ wsNameEl.textContent = wsName;
 // which one this is.
 const pendantProjectEl = $("pendantProject");
 if (pendantProjectEl) pendantProjectEl.textContent = wsName;
+// its typed title ("Falcon 50 ml test") where it has one
+fetch("/home/api/projects", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+  const t = (j.projects || []).find((p) => p.name === wsName)?.title;
+  if (!t || t === wsName) return;
+  wsNameEl.textContent = t;
+  if (pendantProjectEl) pendantProjectEl.textContent = t;
+}).catch(() => {});
 
 // ---- Toast ----
 // kwargs.js opens the browser from inside a field; give it this page's
@@ -3862,6 +3869,13 @@ function _positionPendant3d() {
 // — calls this afterwards instead of showing the pane itself.
 function _applyPendantTab() {
   const launched = isLaunched(_lastState);
+  // On the operator screen the run's parameters come first: before a launch
+  // Parameters is the only section (the others wait for it), and once the
+  // run is up it steps aside until the next one. Developer mode's HMI tab
+  // (hosted) previews every section and is not gated.
+  const gated = !document.documentElement.classList.contains("hosted");
+  if (gated && !launched && !isBooting(_lastState)) _pendantTab = "params";
+  else if (gated && launched && _pendantTab === "params") _pendantTab = "project";
   const is3d = _pendantTab === "3d";
   const isDevices = _pendantTab === "devices";
   const isParams = _pendantTab === "params";
@@ -3869,6 +3883,12 @@ function _applyPendantTab() {
     const on = t.dataset.ptab === _pendantTab;
     t.classList.toggle("active", on);
     t.setAttribute("aria-selected", on ? "true" : "false");
+    const isP = t.dataset.ptab === "params";
+    t.hidden = gated && launched && isP;
+    const wait = gated && !launched && !isP;
+    t.disabled = wait;
+    t.setAttribute("aria-disabled", wait ? "true" : "false");
+    t.title = wait ? "Set the parameters and launch first" : (t.getAttribute("aria-label") || "");
   });
   const hmi = $("pendantHmi");
   const pane = $("pendant3dPane");

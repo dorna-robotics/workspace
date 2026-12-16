@@ -1349,3 +1349,7 @@ html:not(.ai-ready) .gh-ask { display: none; }
 html.pendant-drawer .app-nav { z-index: 10002; width: 220px !important; border-right: 1px solid var(--border2); }
 html.pendant-drawer .app-nav .app-nav-link span { opacity: 1 !important; width: auto !important; }
 html.pendant-drawer .app-nav-overlay { display: block; z-index: 10001; }
+
+/* Operator screen: the sections that wait for Parameters, and Parameters stepping aside during a run */
+.pendant-tab[hidden] { display: none !important; }
+.pendant-tab:disabled { opacity: 0.4; cursor: not-allowed; }
