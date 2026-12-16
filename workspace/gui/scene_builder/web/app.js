@@ -2148,6 +2148,18 @@ if (node) {
         return true;
       };
       window.__sbPlaceCancel = __plCancel;
+      // the pointer, for a drag that starts outside the view (the catalog)
+      window.addEventListener("pointerdown", (e) => { window.__sbPtrDown = true; window.__sbLastPtr = e; }, true);
+      window.addEventListener("pointermove", (e) => { window.__sbLastPtr = e; }, true);
+      window.addEventListener("pointerup", (e) => {
+        window.__sbPtrDown = false;
+        // a drag let go anywhere but the view (back over the catalog): not added / not moved
+        if (__pl.on && __pl.press && e.target !== renderer.domElement && e.pointerType !== "touch") {
+          const added = __pl.isNew;
+          __plCancel();
+          showToast(added ? "Not added." : "Not moved.");
+        }
+      });
       // By hand, from the part's settings window: any parent, any anchor on
       // the parent, any anchor on the part. anchors: {solid: [names]}.
       window.__sbAnchorsOf = (name) => {
@@ -2225,8 +2237,10 @@ if (node) {
         __plUpdate(e);
         if (__plDrop()) return;
         if (__pl.press) {                                    // let go where nothing fits: back where it was
+          const added = __pl.isNew;
           __plCancel();
-          showToast("Not moved: let go over a place it fits (the part it goes on glows).");
+          showToast(added ? "Not added: let go over a place it fits (the part it goes on glows)."
+                          : "Not moved: let go over a place it fits (the part it goes on glows).");
         }
         // a part following the pointer stays with it until a click where it fits
       };
@@ -4037,7 +4051,9 @@ if (customName && customName.trim() && !__nameExists(customName.trim())) {
   // It follows the pointer and clicks into the nearest place it fits; the
   // anchor menu is the fallback for parts with no known mounting.
   try {
-    if (window.__sbPlaceStart && window.__sbPlaceStart(name, { isNew: true })) return name;
+    const how = window.__sbSpawnHow;
+    const press = !!(how && how.press && window.__sbPtrDown);   // still held: let go to drop
+    if (window.__sbPlaceStart && window.__sbPlaceStart(name, { isNew: true, press, event: press ? (window.__sbLastPtr || how.event) : null })) return name;
     openChildAnchorMenu(name, anchorsBySolid);
   } catch (e) {
     console.warn(e);
@@ -6234,29 +6250,40 @@ function openInsertMenu() {
   // Icon tile menu (Fusion-ish) - centered on screen with search + categories
   const _isLight = (document.documentElement.getAttribute("data-theme") || "dark") === "light";
 
+  // The catalog is a panel over the parts list (never over the 3D view): drag
+  // a part straight into the scene and let go where it fits, or tap it and
+  // click where it goes. It steps aside while a part is being placed and
+  // comes back for the next one. Parts get their default name (rename in the
+  // side list). No backdrop: the scene stays usable.
   let bg = document.getElementById("builderModalBg");
   if (bg) bg.remove();
   bg = document.createElement("div");
   bg.id = "builderModalBg";
-  // ``modal-overlay`` → covers the navbar (opts out of the nav's
-  // sibling margin-shift, see vendor/nav.css).
-  bg.className = "modal-overlay";
-  bg.style.position = "fixed";
-  bg.style.inset = "0";
-  bg.style.background = _isLight ? "rgba(0,0,0,0.20)" : "rgba(0,0,0,0.35)";
-  bg.style.zIndex = "9998";
-  bg.style.display = "flex";
-  bg.style.alignItems = "center";
-  bg.style.justifyContent = "center";
-  bg.addEventListener("click", (e) => { if (e.target === bg) bg.remove(); });
+  bg.className = "sb-cat-dock";
+  const _side = document.querySelector(".sidebar");
+  const _sr = _side ? _side.getBoundingClientRect() : { top: 0, width: 340 };
+  bg.style.top = (Math.max(0, Math.round(_sr.top)) + 8) + "px";
+  bg.style.width = Math.max(Math.round(_sr.width) - 16, 300) + "px";
 
   const box = document.createElement("div");
-  box.className = "sb-insert-box";
+  box.className = "sb-insert-box sb-cat-box";
 
   const header = document.createElement("div");
-  header.className = "sb-insert-title";
-  header.textContent = SB_DEV ? "New component" : "Insert Component";
+  header.className = "sb-insert-title sb-cat-head";
+  const _ht = document.createElement("span");
+  _ht.textContent = SB_DEV ? "New component" : "Insert Component";
+  const _hx = document.createElement("button");
+  _hx.type = "button"; _hx.className = "btn btn-icon sb-cat-x"; _hx.title = "Close (Esc)"; _hx.setAttribute("aria-label", "Close");
+  _hx.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>`;
+  _hx.addEventListener("click", () => bg.remove());
+  header.append(_ht, _hx);
   box.appendChild(header);
+  const _sub = document.createElement("div");
+  _sub.className = "sb-cat-sub";
+  _sub.textContent = (window.matchMedia?.("(pointer: coarse)")?.matches)
+    ? "Drag a part sideways into the scene, or tap it."
+    : "Drag a part into the scene, or click it and then click where it goes.";
+  box.appendChild(_sub);
 
   // Search input with icon
   const searchWrap = document.createElement("div");
@@ -6310,7 +6337,31 @@ function openInsertMenu() {
     const t = document.createElement("button");
     t.className = "sb-tile";
     t.dataset.componentType = name;
-    t.addEventListener("click", () => { bg.remove(); onClick(); });
+    // a press that moves (sideways on a touchscreen, so the list still
+    // scrolls) drags the part out; a press that doesn't is a tap
+    let down = null;
+    t.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      down = { x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType === "touch", dragged: false };
+      try { t.releasePointerCapture(e.pointerId); } catch (_) {}
+    });
+    const move = (e) => {
+      if (!down || down.dragged || e.pointerId !== down.id) return;
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      const go = down.touch ? (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) : Math.hypot(dx, dy) > 6;
+      if (!go) return;
+      down.dragged = true;
+      onClick({ press: true, event: e });
+    };
+    const up = (e) => {
+      if (!down || e.pointerId !== down.id) return;
+      const was = down; down = null;
+      if (!was.dragged && t.contains(e.target)) onClick({ press: false, event: e });
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    t.addEventListener("pointercancel", () => { down = null; });
+    t.addEventListener("click", (e) => e.preventDefault());
 
     const icon = document.createElement("div");
     icon.innerHTML = iconSvg;
@@ -6328,8 +6379,8 @@ function openInsertMenu() {
 
   function mkThumbIcon(modelKey, glbUrl) {
     const wrap = document.createElement("div");
-    wrap.style.width = "96px";
-    wrap.style.height = "96px";
+    wrap.style.width = "72px";
+    wrap.style.height = "72px";
     wrap.style.borderRadius = "12px";
     wrap.style.background = "var(--surface3)";
     wrap.style.display = "flex";
@@ -6385,8 +6436,8 @@ function openInsertMenu() {
 
       const grid = document.createElement("div");
       grid.style.display = "grid";
-      grid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
-      grid.style.gap = "10px";
+      grid.style.gridTemplateColumns = "repeat(auto-fill, minmax(92px, 1fr))";
+      grid.style.gap = "8px";
       grid.style.marginBottom = "8px";
       scrollArea.appendChild(grid);
 
@@ -6427,7 +6478,7 @@ function openInsertMenu() {
 
     for (const type of items) {
       const glb = "/static/CAD/" + type + ".glb";
-      const tile = mkTile({ name: type, iconSvg: "", onClick: () => openCreatePanel(type) });
+      const tile = mkTile({ name: type, iconSvg: "", onClick: (how) => __catAdd(type, how) });
       tile.querySelector("div").replaceWith(mkThumbIcon(type, glb));
       allTiles.push({ type, tile });
     }
@@ -6435,14 +6486,52 @@ function openInsertMenu() {
     renderCatalog("");
   })();
 
+  // Add a part with its defaults and its default name. Parts that need a
+  // value first (the core's rail, a collision box's size) keep the form.
+  let __catBusy = false;
+  async function __catAdd(type, how) {
+    if (type === "core" || type === "collision_box") { bg.remove(); return openCreatePanel(type); }
+    if (__catBusy) return;
+    __catBusy = true;
+    bg.classList.add("away");
+    try {
+      let meta = null;
+      try {
+        const js = await (await fetch(SB_API + "/type_meta?type=" + encodeURIComponent(type), { cache: "no-store" })).json();
+        if (js && js.ok && js.meta) meta = js.meta;
+      } catch (_) {}
+      const opts = {};
+      for (const o of (meta && Array.isArray(meta.options) ? meta.options : [])) {
+        const k = String((o && (o.name || o.key)) || "");
+        if (!o || o.kind !== "bool" || !k || k === "simulation") continue;
+        // a new tool comes with its tool changer, so it can go on a tool rack
+        opts[k] = k === "has_tool_changer" ? true : !!o.default;
+      }
+      window.__sbSpawnHow = { press: !!how?.press, event: how?.event || null };
+      await spawnComponent(type, meta, opts, null);
+      try { if (window.__updateConfigPreview) window.__updateConfigPreview(); } catch (_) {}
+      // no drag-and-snap for this part (the anchor steps run over the parts
+      // list): the catalog makes way
+      if (!window.__sbPlacing) bg.remove();
+    } catch (e) { console.error(e); showToast("Add failed: " + (e?.message || e)); }
+    finally { window.__sbSpawnHow = null; __catBusy = false; }
+  }
+  // away while a part is being placed, back for the next one
+  const __catWatch = setInterval(() => {
+    if (!document.body.contains(bg)) { clearInterval(__catWatch); return; }
+    bg.classList.toggle("away", !!window.__sbPlacing || __catBusy);
+  }, 150);
+
   searchInput.addEventListener("input", () => renderCatalog(searchInput.value));
-  searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { bg.remove(); }
-  });
+  const __catKey = (e) => {
+    if (!document.body.contains(bg)) { window.removeEventListener("keydown", __catKey, true); return; }
+    if (e.key === "Escape" && !window.__sbPlacing) bg.remove();
+  };
+  window.addEventListener("keydown", __catKey, true);
 
   bg.appendChild(box);
   document.body.appendChild(bg);
-  setTimeout(() => { try { searchInput.focus(); } catch(_) {} }, 0);
+  if (!window.matchMedia?.("(pointer: coarse)")?.matches) setTimeout(() => { try { searchInput.focus(); } catch(_) {} }, 0);
 }
 
 // Simple "Create" panel.
@@ -6519,7 +6608,7 @@ async function openCreatePanel(typeName) {
   title.style.marginBottom = "6px";
 
   const hint = document.createElement("div");
-  hint.textContent = "Name it, then Add: it follows the pointer and clicks into the nearest place it fits.";
+  hint.textContent = "Set it up, then Add: it follows the pointer and clicks into the nearest place it fits.";
   hint.style.opacity = "0.7";
   hint.style.fontSize = "13px";
   hint.style.marginBottom = "14px";
@@ -6567,8 +6656,9 @@ async function openCreatePanel(typeName) {
 
   nameRow.appendChild(nameLabel);
   nameRow.appendChild(nameInput);
+  // the default name; renaming is in the side list
+  nameRow.style.display = "none";
   nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); create.click(); } });
-  setTimeout(() => { try { nameInput.focus(); nameInput.select(); } catch (_) {} }, 0);
 
   // options form (auto)
   const form = document.createElement("div");
