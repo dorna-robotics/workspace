@@ -1823,6 +1823,10 @@ if (node) {
         else if (has("hole_0") || (at && at.parent_name && /^hole_\d+$/.test(at.child_anchor || ""))) kind = "station";
         else if (has("center")) kind = "generic";
         else return null;
+        // a project's own part that is no known kind (rack, tube, cap, tool,
+        // a station on plate holes…) is mounted the old way: its anchor, then
+        // the parent's (the anchor menu)
+        if (kind === "generic" && window.__sbOwnTypes?.has(type)) return null;
         // a part already mounted keeps the anchor it is mounted by (a decapper on hole_1)
         if (at && at.parent_name && at.child_anchor && kind !== "plate") return { kind, solid: at.child_solid || null, anchor: at.child_anchor };
         if (kind === "tool") { const [s] = has("tool_rack_connection"); return { kind, solid: s, anchor: "tool_rack_connection" }; }
@@ -2104,6 +2108,27 @@ if (node) {
         return true;
       };
       window.__sbPlaceCancel = __plCancel;
+      // By hand, from the part's settings window: any parent, any anchor on
+      // the parent, any anchor on the part. anchors: {solid: [names]}.
+      window.__sbAnchorsOf = (name) => {
+        const o = objectsByName.get(name);
+        if (!o) return {};
+        const out = {};
+        for (const [solid, as] of Object.entries(__plAnchorsBySolid(o))) out[solid] = Object.keys(as || {});
+        return out;
+      };
+      window.__sbMountTo = (name, parent, parentSolid, parentAnchor, childSolid, childAnchor) => {
+        if (!objectsByName.get(name) || !objectsByName.get(parent)) return "unknown part";
+        if (name === parent || __collectDescendants(name).has(parent)) return "a part can't go on itself or on what sits on it";
+        if (__pl.on) __plCancel();
+        window.builderState.pending = { name, type: __plType(name), childSolid, sourceAnchor: childAnchor, op: "move" };
+        window.builderState.targetName = parent;
+        window.builderState.mode = "PICK_TARGET_ANCHOR";
+        try { handleAnchorPick(parent, parentAnchor, parentSolid); }
+        catch (e) { window.builderState.mode = "IDLE"; window.builderState.pending = null; return String(e.message || e); }
+        try { setSelected(name); } catch (_) {}
+        return "";
+      };
       // screen point of a part's anchor (tests and tours drive the drag with it)
       window.__sbScreenOf = (name, anchor) => {
         const o = objectsByName.get(name);
@@ -3577,7 +3602,9 @@ function ensureBuilderBar() {
   const mountBox = document.createElement("details");
   mountBox.className = "sb-mount";
   mountBox.innerHTML = '<summary>Mounting</summary><div class="sb-mount-info" id="sbMountInfo"></div>';
-  mountBox.appendChild(btnHand);
+  // choosing any parent and anchors by hand is in the part's settings / info
+  // window in Developer mode; the builder on its own keeps the old way here
+  if (!SB_DEV) mountBox.appendChild(btnHand);
   mountBox.appendChild(nudgeRow);
   mountBox.addEventListener("toggle", () => {
     const n = window.builderState?.selectedName;

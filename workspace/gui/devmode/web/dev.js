@@ -289,6 +289,7 @@ function pushMenus() {
   if (!w || !info) return;
   try {
     w.__sbMenus = new Set(info.components.filter(c => c.menu).map(c => c.name));
+    w.__sbOwnTypes = new Set(info.own_types || []);    // this project's own parts (Build component)
     w.updateObjectList?.();
   } catch (_) {}
 }
@@ -460,7 +461,45 @@ function partInfoHtml(name, type) {
   const at = m.attach;
   const row = (k, v) => `<div class="dv-info-row"><span>${k}</span><b>${v}</b></div>`;
   return `<div class="dv-info">${row("Name", esc(name))}${t ? row("Type", esc(t)) : ""}${
-    at?.parent_name ? row("Mounted on", `${esc(at.parent_name)} · ${esc(at.parent_anchor || "")}`) : row("Mounted on", "nothing (free)")}</div>`;
+    at?.parent_name ? row("Mounted on", `${esc(at.parent_name)} · ${esc(at.parent_anchor || "")}`) : row("Mounted on", "nothing (free)")}${
+    at?.parent_name ? row("By its", esc(at.child_anchor || "")) : ""}</div>
+    <details class="dv-mount"><summary>Change mounting by hand</summary>
+      <label class="dv-kw"><span>Parent</span><select class="input" data-m="parent"></select></label>
+      <label class="dv-kw"><span>Parent's anchor</span><select class="input" data-m="pa"></select></label>
+      <label class="dv-kw"><span>This part's anchor</span><select class="input" data-m="ca"></select></label>
+      <div class="dv-mount-foot"><button class="btn btn-primary" type="button" data-m="go">Mount</button><span class="dv-msg" data-m="msg"></span></div>
+    </details>`;
+}
+// The by-hand mounting under a part's info: any parent, any of its anchors,
+// any anchor of the part (the builder snaps it: __sbMountTo).
+function wireMount(body, name) {
+  const box = body.querySelector(".dv-mount");
+  const w = document.getElementById("sbFrame")?.contentWindow;
+  if (!box || !w?.__sbMountTo) { box?.remove(); return; }
+  const sel = (k) => box.querySelector(`[data-m="${k}"]`);
+  const at = w.builderState?.components?.[name]?.attach || {};
+  const opts = (el, items, cur) => { el.innerHTML = items.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(l)}</option>`).join(""); };
+  const anchors = (n) => Object.entries(w.__sbAnchorsOf(n) || {}).flatMap(([solid, as]) => as.map(a => [`${solid}|${a}`, Object.keys(w.__sbAnchorsOf(n)).length > 1 ? `${a} (${solid})` : a]));
+  const fill = () => {
+    const names = Object.keys(w.builderState?.components || {}).filter(n => n !== name).sort();
+    opts(sel("parent"), names.map(n => [n, n]), sel("parent").value || at.parent_name);
+    const p = sel("parent").value;
+    const pa = anchors(p);
+    opts(sel("pa"), pa, pa.find(([v]) => v.endsWith("|" + at.parent_anchor) && p === at.parent_name)?.[0]);
+    const ca = anchors(name);
+    opts(sel("ca"), ca, sel("ca").value || ca.find(([v]) => v.endsWith("|" + at.child_anchor))?.[0]);
+  };
+  box.addEventListener("toggle", () => { if (box.open) fill(); }, { once: true });
+  sel("parent").onchange = () => { const p = sel("parent").value; const pa = anchors(p); opts(sel("pa"), pa, pa[0]?.[0]); };
+  sel("go").onclick = () => {
+    const [ps, pa] = (sel("pa").value || "").split("|"), [cs, ca] = (sel("ca").value || "").split("|");
+    const msg = sel("msg");
+    if (!sel("parent").value || !pa || !ca) { msg.className = "dv-msg bad"; msg.textContent = "Choose a parent and both anchors."; return; }
+    const err = w.__sbMountTo(name, sel("parent").value, ps, pa, cs, ca);
+    msg.className = "dv-msg" + (err ? " bad" : " ok");
+    msg.textContent = err || `Mounted on ${sel("parent").value} · ${pa}.`;
+    if (!err) { const i = body.querySelector(".dv-info"); if (i) i.outerHTML = partInfoHtml(name).split("<details")[0]; }
+  };
 }
 async function openParams(name, force = false) {
   const open = document.getElementById("dvParams");
@@ -487,6 +526,7 @@ async function openParams(name, force = false) {
   }
   if (!s.fields.length) {
     body.innerHTML = partInfoHtml(name, s.type) + `<div class="muted">No settings: it is placed, not connected.</div>`;
+    wireMount(body, name);
     foot.hidden = true;
     return;
   }
@@ -495,6 +535,7 @@ async function openParams(name, force = false) {
   body.innerHTML = partInfoHtml(name, s.type)
     + (nc ? `<div class="dv-msg bad" role="alert">${esc(nc.text)}</div>` : "") + rest.map(f => fieldHtml(f, ports)).join("")
     + (io.length ? `<div class="dv-grp">I/O wiring</div>` + io.map(f => fieldHtml(f, ports)).join("") : "");
+  wireMount(body, name);
   foot.hidden = false;
   foot.innerHTML = `<button class="btn btn-primary" data-save>Save</button><span class="dv-msg" data-msg></span>`;
   const msg = foot.querySelector("[data-msg]");

@@ -422,3 +422,8 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-info-row { display: flex; justify-content: space-between; gap: var(--space-3); min-width: 0; }
 .dv-info-row span { color: var(--muted); flex: none; }
 .dv-info-row b { font-family: var(--mono); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-mount { margin-bottom: var(--space-3); }
+.dv-mount > summary { cursor: pointer; font-size: var(--text-sm); padding: var(--space-1) 0; }
+.dv-mount[open] > summary { margin-bottom: var(--space-2); }
+.dv-mount-foot { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.dv-mount > .dv-kw { margin-bottom: var(--space-2); }
