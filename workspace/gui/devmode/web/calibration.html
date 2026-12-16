@@ -324,6 +324,7 @@ function show(id) {
 const PROJECT = new URLSearchParams(location.search).get("project") || "";
 async function loadPlan(refresh) {
   show("vOpen");
+  $("#openMsg").innerHTML = '<span class="spin" style="display:inline-block;vertical-align:-2px;margin-right:8px"></span>Building this project\'s calibration plan from its scene and recipes…';
   $("#openErr").hidden = true; $("#btnRetry").hidden = true; $("#openMsg").hidden = false;
   try {
     const r = await fetch(`/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/plan${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
@@ -410,7 +411,19 @@ function openProject(p) {
     renderSetup();
   } else setFilter("need");
   picked = true;
-  show("vSetup");
+  // The loading screen stays until the bench pictures are in and the system
+  // has answered, so the page opens complete (at most a minute: then it opens
+  // anyway and the table says what it still waits for).
+  if (setupReady()) { show("vSetup"); return; }
+  $("#openMsg").innerHTML = '<span class="spin" style="display:inline-block;vertical-align:-2px;margin-right:8px"></span>Loading the bench pictures and asking the system where it is…';
+  const t0 = Date.now();
+  clearInterval(openProject._wait);
+  openProject._wait = setInterval(() => {
+    if (!$("#vOpen").hidden && (setupReady() || Date.now() - t0 > 60000)) {
+      clearInterval(openProject._wait);
+      show("vSetup"); renderSetup();
+    } else if ($("#vOpen").hidden) clearInterval(openProject._wait);
+  }, 250);
 }
 
 /* ── bench map (top view, y up) ── */
