@@ -569,6 +569,8 @@ $("newGo").addEventListener("click", () => busy($("newGo"), "Creating…", async
     const r = await home("/new", { method: "POST", body: JSON.stringify({ chassis, name: $("newName").value.trim(), save_to_github: gh }) });
     hideModal("newModal");
     $("newName").value = "";
+    // a new project starts at its scene
+    if (hasDev) { location.href = `/dev/?project=${encodeURIComponent(r.added[0].name)}#scene`; return; }
     toast(`Created ${r.added[0].name}. ` + (gh ? "Its first version is being saved to GitHub." : loggedIn ? "It is not on GitHub until you press Save to GitHub." : ""), "ok");
     await loadProjects(); await refreshStatuses();
   } catch (e) { showErr("newErr", String(e.message || e)); }

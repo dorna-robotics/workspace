@@ -877,12 +877,18 @@ function makeRenderer(opts, mountEl) {
       window.addEventListener("keyup",   (e) => { if (e.key === "Shift") __rulerSetShift(false); });
       window.addEventListener("blur",    ()  => __rulerSetShift(false));
 
+      // a hit on something not shown: switched off, or a hidden part
+      function __hitHidden(h) {
+        for (let o = h.object; o; o = o.parent) if (o.visible === false) return true;
+        try { const n = __resolveComponentName(h); if (n && __hiddenObjects.has(n)) return true; } catch (_) {}
+        return false;
+      }
       function pickFirstMesh(forceAnchors) {
         raycaster.setFromCamera(pointer, camera);
         const targets = pickableMeshes.size
           ? Array.from(pickableMeshes)
           : scene.children;
-        const hits = raycaster.intersectObjects(targets, true);
+        const hits = raycaster.intersectObjects(targets, true).filter(h => !__hitHidden(h));
         if (!hits.length) return null;
 
         const allowAnchor = forceAnchors || wantAnchorHitZones() || __rulerShift;
@@ -901,8 +907,15 @@ function makeRenderer(opts, mountEl) {
         return null;
       }
 
+      // test hook: what a click at (clientX, clientY) picks
+      window.__sbPickAt = (x, y, anchors) => {
+        setPointerFromEvent({ clientX: x, clientY: y });
+        const h = pickFirstMesh(anchors);
+        if (!h) return null;
+        return { part: __resolveComponentName(h), anchor: h.object?.userData?.anchorName || null, owner: h.object?.userData?.ownerName || null };
+      };
       // ---- Quick-click filter (left button only) ----
-      const CLICK_MS = 250;
+      const CLICK_MS = 2000;     // a press that does not move is a tap: a tablet tap, or a busy frame, can take well over 250 ms
       const CLICK_PX = 6;
       let downInfo = null; // {button,x,y,time}
 
@@ -1825,6 +1838,10 @@ if (node) {
         if (!obj) return null;
         const type = __plType(name);
         if (/^(table_|collision_box)/.test(type)) return null;          // fixed with the bench
+        // a project's own part (built or uploaded for this project) is always
+        // mounted the old way, whatever it is called: its anchor, then the
+        // parent's. Names are the customer's, so they say nothing reliable.
+        if (window.__sbOwnTypes?.has(type)) return null;
         const ab = __plAnchorsBySolid(obj);
         const has = (a) => Object.entries(ab).find(([, as]) => as && as[a]);
         const at = window.builderState.components?.[name]?.attach;
@@ -1838,10 +1855,6 @@ if (node) {
         else if (has("hole_0") || (at && at.parent_name && /^hole_\d+$/.test(at.child_anchor || ""))) kind = "station";
         else if (has("center")) kind = "generic";
         else return null;
-        // a project's own part that is no known kind (rack, tube, cap, tool,
-        // a station on plate holes…) is mounted the old way: its anchor, then
-        // the parent's (the anchor menu)
-        if (kind === "generic" && window.__sbOwnTypes?.has(type)) return null;
         // a part already mounted keeps the anchor it is mounted by (a decapper on hole_1)
         if (at && at.parent_name && at.child_anchor && kind !== "plate") return { kind, solid: at.child_solid || null, anchor: at.child_anchor };
         if (kind === "tool") { const [s] = has("tool_rack_connection"); return { kind, solid: s, anchor: "tool_rack_connection" }; }
@@ -2051,6 +2064,7 @@ if (node) {
         if (__pl.dot) { scene.remove(__pl.dot); __pl.dot.geometry.dispose(); __pl.dot.material.dispose(); __pl.dot = null; }
         __pl.on = false; window.__sbPlacing = false;
         controls.enabled = true;
+        try { controls.enableRotate = true; } catch (_) {}
         renderer.domElement.style.cursor = "default";
         try { document.body.classList.remove("sb-placing"); } catch (_) {}
         const hint = document.getElementById("sbPlaceHint");
@@ -2091,7 +2105,8 @@ if (node) {
         const obj = objectsByName.get(name);
         const mount = obj && __plMount(name);
         if (!mount) return false;
-        __pl.on = true; window.__sbPlacing = true;
+        __pl.on = true; window.__sbPlacing = true; __pl.multi = false;
+        try { controls.enableRotate = false; } catch (_) {}
         __pl.name = name; __pl.isNew = !!opts.isNew; __pl.press = !!opts.press; __pl.mount = mount;
         __pl.cands = new Map(); __pl.local = {}; __pl.best = null;
         obj.updateMatrixWorld(true);
@@ -2117,8 +2132,17 @@ if (node) {
           hint.className = "sb-place-hint";
           (document.getElementById("viewerArea") || document.body).appendChild(hint);
         }
-        hint.textContent = __pl.press ? "Let go over a place it fits: the part it goes on glows. Esc puts it back."
-          : "Point at a place it fits (the part it goes on glows), then click. Esc " + (__pl.isNew ? "cancels." : "puts it back.");
+        const touch = window.matchMedia?.("(pointer: coarse)")?.matches;
+        const txt = touch
+          ? "Drag it with one finger to a place it fits (the part it goes on glows) and let go. Two fingers move the view."
+          : __pl.press ? "Let go over a place it fits: the part it goes on glows. Esc puts it back."
+          : "Point at a place it fits (the part it goes on glows), then click. Right-drag moves the view. Esc " + (__pl.isNew ? "cancels." : "puts it back.");
+        hint.innerHTML = "";
+        const ht = document.createElement("span"); ht.textContent = txt; hint.appendChild(ht);
+        const hb = document.createElement("button");
+        hb.type = "button"; hb.className = "btn btn-sm"; hb.textContent = "Cancel";
+        hb.addEventListener("click", (ev) => { ev.stopPropagation(); __plCancel(); });
+        hint.appendChild(hb);
         hint.hidden = false;
         if (opts.event) __plUpdate(opts.event);
         return true;
@@ -2159,8 +2183,17 @@ if (node) {
         return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
       };
 
+      // touches on the view while placing: one finger moves the part, two
+      // fingers are the camera (pan / pinch), and the part waits for them
+      const __plTouches = new Set();
       renderer.domElement.addEventListener("pointerdown", (e) => {
         if (__pl.on) {
+          if (e.pointerType === "touch") {
+            if (e.isPrimary) { __plTouches.clear(); __pl.multi = false; }   // a new gesture: no finger is still down
+            __plTouches.add(e.pointerId);
+            if (__plTouches.size >= 2) { __pl.multi = true; return; }   // the camera gets both fingers
+            return;                                         // one finger: the camera sees it too (rotate is off)
+          }
           if (e.button !== 0) return;                       // right / middle: the camera
           e.stopImmediatePropagation(); e.preventDefault();
           return;
@@ -2171,6 +2204,7 @@ if (node) {
       renderer.domElement.addEventListener("pointermove", (e) => {
         if (!__pl.on) return;
         if (e.buttons & 6) return;                          // the camera, with the other buttons
+        if (e.pointerType === "touch" && (__pl.multi || __plTouches.size >= 2)) return;   // two fingers: the camera
         e.stopImmediatePropagation();
         const now = performance.now();
         if (now - __pl.lastEvt < 30) return;                // ~30 Hz: raycasts on a big bench are not free
@@ -2178,8 +2212,16 @@ if (node) {
         __plUpdate(e);
       }, true);
       const __plUp = (e) => {
-        if (!__pl.on || e.button !== 0) return;
-        e.stopImmediatePropagation(); e.preventDefault();
+        if (e.pointerType === "touch") {
+          // the camera saw this finger go down, so it sees it lift too
+          __plTouches.delete(e.pointerId);
+          if (__pl.multi) { if (!__plTouches.size) __pl.multi = false; return; }   // the end of a camera move
+          if (!__pl.on) return;
+          try { downInfo = null; } catch (_) {}            // lifting to place is not also a tap on what is under it
+        } else {
+          if (!__pl.on || e.button !== 0) return;
+          e.stopImmediatePropagation(); e.preventDefault();
+        }
         __plUpdate(e);
         if (__plDrop()) return;
         if (__pl.press) {                                    // let go where nothing fits: back where it was
@@ -2189,7 +2231,11 @@ if (node) {
         // a part following the pointer stays with it until a click where it fits
       };
       renderer.domElement.addEventListener("pointerup", __plUp, true);
-      renderer.domElement.addEventListener("pointercancel", (e) => { if (__pl.on) { e.stopImmediatePropagation(); __plCancel(); } }, true);
+      // a touch the browser takes over (a gesture) is not a cancel of the placement
+      renderer.domElement.addEventListener("pointercancel", (e) => {
+        if (e.pointerType === "touch") { __plTouches.delete(e.pointerId); if (!__plTouches.size) __pl.multi = false; return; }
+        if (__pl.on) { e.stopImmediatePropagation(); __plCancel(); }
+      }, true);
       window.addEventListener("keydown", (e) => { if (e.key === "Escape" && __pl.on) { e.stopImmediatePropagation(); __plCancel(); } }, true);
 
       function registerPickables(node) {
@@ -4381,19 +4427,23 @@ function openAttachModal(childName, anchorsBySolid, opts = {}) {
     try { return Math.round(document.querySelector(".sidebar").getBoundingClientRect().width); }
     catch (e) { return 340; }
   })();
-  const HEADER_H  = 52;
-  const MODAL_W   = 380;
+  const SIDE_TOP = (() => {
+    try { return Math.max(0, Math.round(document.querySelector(".sidebar").getBoundingClientRect().top)); }
+    catch (e) { return 52; }
+  })();
   const DIM       = "var(--panel-dim)";
   const DIVIDER   = "var(--panel-divider)";
 
   const modal = document.createElement("div");
   modal.id = "attachModal";
   Object.assign(modal.style, {
+    // docked over the parts list, so the whole 3D view stays clear for
+    // clicking the part to attach to and its anchors
     position: "fixed",
-    left: (SIDEBAR_W + 14) + "px",
-    top: (HEADER_H + 12) + "px",
-    width: MODAL_W + "px",
-    maxHeight: "80vh",
+    left: "8px",
+    top: (SIDE_TOP + 8) + "px",
+    width: Math.max(SIDEBAR_W - 16, 300) + "px",
+    maxHeight: `calc(100vh - ${SIDE_TOP + 16}px)`,
     overflow: "hidden",
     display: "flex",
     flexDirection: "column",
@@ -4416,6 +4466,7 @@ function openAttachModal(childName, anchorsBySolid, opts = {}) {
   let targetSolid = null;
 
   // ── Cancel ────────────────────────────────────────────────────────────────
+  window.__sbAttachCancel = () => doCancel();
   function doCancel() {
     if (opts.op !== "move") {
       try {
@@ -8057,6 +8108,14 @@ function saveConfig() {
 // For a host page (Developer mode): open the catalog, and read the
 // scene per file the way Download writes it.
 window.__sbOpenInsert = () => openInsertMenu();
+// Leaving the Scene tab closes what is open in it: the New component window,
+// the anchor steps of an attach (a new part not yet attached goes, as with
+// Cancel), and a part following the pointer.
+window.__sbCloseOverlays = () => {
+  try { document.getElementById("builderModalBg")?.remove(); } catch (_) {}
+  try { if (document.getElementById("attachModal")) window.__sbAttachCancel?.(); } catch (_) {}
+  try { window.__sbPlaceCancel?.(); } catch (_) {}
+};
 window.__sbConfigByFile = () => { __assignUntaggedToActive(); return buildConfigByFile(); };
 
 ensureBuilderBar();

@@ -52,6 +52,7 @@ function setAiContext() {
 // ── the rail ─────────────────────────────────────────────────────────
 function showTab(t) {
   if (!TABS.includes(t)) t = "scene";
+  if (t !== "scene") { try { $("#sbFrame")?.contentWindow?.__sbCloseOverlays?.(); } catch (_) {} }
   tab = t;
   $$("#dvRail button").forEach(b => { b.classList.toggle("on", b.dataset.tab === t); b.setAttribute("aria-selected", b.dataset.tab === t); });
   $("#dvMain").dataset.tab = t;
