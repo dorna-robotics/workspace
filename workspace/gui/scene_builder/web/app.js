@@ -4929,7 +4929,11 @@ function __sbObjectRow(name, selected, inGroup) {
 
   const label = document.createElement("span");
   label.className = "sb-object-label";
-  label.textContent = name;
+  // a tool rack is named after the tool it holds (the workflow's tool name):
+  // the list says it is the rack, e.g. "syringe tool rack". Label only; the
+  // part keeps its name everywhere else.
+  const __t = window.builderState?.components?.[name]?.type || "";
+  label.textContent = /^tool_rack/.test(__t) && !/rack/i.test(name) ? `${name} tool rack` : name;
   label.title = name;
 
   const eyeBtn = document.createElement("button");
