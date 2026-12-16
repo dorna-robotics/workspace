@@ -448,6 +448,17 @@ function loadPorts() {
   fetch("/dev/api/ports").then(r => r.json()).then(j => { ports = j.ports || []; }).catch(() => {});
 }
 
+// The top of a part's settings window: what it is and what it is mounted on.
+function partInfoHtml(name, type) {
+  let bs = null;
+  try { bs = document.getElementById("sbFrame")?.contentWindow?.builderState; } catch (_) {}
+  const m = bs?.components?.[name] || {};
+  const t = type || m.type || "";
+  const at = m.attach;
+  const row = (k, v) => `<div class="dv-info-row"><span>${k}</span><b>${v}</b></div>`;
+  return `<div class="dv-info">${row("Name", esc(name))}${t ? row("Type", esc(t)) : ""}${
+    at?.parent_name ? row("Mounted on", `${esc(at.parent_name)} · ${esc(at.parent_anchor || "")}`) : row("Mounted on", "nothing (free)")}</div>`;
+}
 async function openParams(name, force = false) {
   const open = document.getElementById("dvParams");
   if (open && open.dataset.comp === name && !force) return;
@@ -472,13 +483,13 @@ async function openParams(name, force = false) {
     if (s.kind === "camera") { camKinds.set(name, true); return openParams(name, true); }
   }
   if (!s.fields.length) {
-    body.innerHTML = `<div class="muted">${esc(s.type)} has no settings: it is placed, not connected.</div>`;
+    body.innerHTML = partInfoHtml(name, s.type) + `<div class="muted">No settings: it is placed, not connected.</div>`;
     foot.hidden = true;
     return;
   }
   const io = s.fields.filter(f => f.group === "io"), rest = s.fields.filter(f => f.group !== "io");
   const nc = info?.components.find(c => c.name === name)?.no_connection;
-  body.innerHTML = `<div class="muted dv-small">${esc(s.type)}</div>`
+  body.innerHTML = partInfoHtml(name, s.type)
     + (nc ? `<div class="dv-msg bad" role="alert">${esc(nc.text)}</div>` : "") + rest.map(f => fieldHtml(f, ports)).join("")
     + (io.length ? `<div class="dv-grp">I/O wiring</div>` + io.map(f => fieldHtml(f, ports)).join("") : "");
   foot.hidden = false;

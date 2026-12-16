@@ -415,3 +415,10 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 /* The rail is the order a project is built in: Scene, then Workflow, then
    HMI, then Calibration. A small arrow between the steps says so. */
 .dv-step-arrow { display: flex; justify-content: center; color: var(--muted); opacity: 0.7; margin: -2px 0; pointer-events: none; }
+
+/* A part's settings window opens with what it is */
+.dv-info { display: flex; flex-direction: column; gap: 2px; margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md); background: var(--surface2); font-size: var(--text-sm); }
+.dv-info-row { display: flex; justify-content: space-between; gap: var(--space-3); min-width: 0; }
+.dv-info-row span { color: var(--muted); flex: none; }
+.dv-info-row b { font-family: var(--mono); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
