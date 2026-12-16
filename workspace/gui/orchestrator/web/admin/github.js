@@ -6,7 +6,7 @@
 // /orchestrator/api/workspace/<n>/github).
 //
 //   rows       Repository + Check, Saved on this system + Save to GitHub,
-//              On GitHub + Push / Pull, Imported from + Get latest (the project's
+//              On GitHub + Pull (Save to GitHub also uploads what is left), Imported from + Get latest (the project's
 //              own origin: project_git.py via /workspace/<n>/version)
 //   history    the saved versions, one picked from a dropdown: Restore (versions.js)
 //
@@ -130,8 +130,10 @@ export function extLink(u) {
 }
 
 // the same rows as Settings (account.css): a title, a line, its one button. The
-// next thing to do is blue (Pull, else Push, else Save to GitHub); a button with
-// nothing to do is off
+// next thing to do is blue (Pull, else Save to GitHub); a button with nothing to
+// do is off. Save to GitHub also uploads versions saved here but not on GitHub
+// (a failed upload, a restore, a merge, Dorna AI's): with no new edits it only
+// uploads them
 const row = (t, d, b = "", cls = "") => `<div class="set-row${cls ? " " + cls : ""}"><div class="set-row-main"><div class="set-row-t">${t}</div><div class="set-row-d">${d}</div></div>${b}</div>`;
 const btn = (act, label, extra = "", primary = false) => `<button class="btn${primary ? " btn-primary" : ""}" data-gh="${act}"${extra}>${esc(label)}</button>`;
 
@@ -146,11 +148,11 @@ function render() {
     line = `GitHub has ${plural(g.behind, "newer change")}, made outside this system. Nothing changes here until you pull.`;
     act = g.run_active ? btn("pull", "Pull", ` disabled title="A run is in progress. Pull after it finishes."`)
       : btn("pull", busy === "pull" ? "Pulling…" : "Pull", "", true);
-  } else if (g.ahead || (!g.on_github && g.head)) {
+  } else if (unpushed()) {
     line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
-    act = btn("push", busy === "push" ? "Pushing…" : "Push", "", true);
   } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
-  const next = !act && (n || !g.git);       // nothing to pull or push: saving is the next step
+  const canSave = !!(n || !g.git || unpushed());
+  const next = !act && canSave;             // nothing to pull: saving is the next step
   if (!act) act = btn("pull", "Pull", ` disabled title="Up to date"`);
   const saved = n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet.";
   const files = (fs) => fs.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
@@ -158,12 +160,12 @@ function render() {
   body.innerHTML = `
     <div class="set-group">
       ${row("Repository", extLink(g.url), btn("check", busy === "check" ? "Checking…" : "Check", ` title="Look on GitHub for changes made outside this system"`))}
-      ${row("Saved on this system", esc(saved), btn("save", "Save to GitHub", n || !g.git ? "" : " disabled", next))}
+      ${row("Saved on this system", esc(saved), btn("save", busy === "save" ? "Saving…" : "Save to GitHub", canSave ? "" : " disabled", next))}
       ${row("On GitHub", esc(line), act)}
       ${g.origin ? row("Imported from", extLink(g.origin), btn("latest", "Get latest", ` title="Bring in the newest version from the repository it was imported from"`)) : ""}
       ${both || conflicts ? row("Changed on two systems", "Dorna AI brings GitHub's changes in, combines the edits that overlap (asking you where they truly disagree) and pushes, after you approve.", btn("ask", "Ask Dorna AI"), "gh-ask") : ""}
     </div>
-    ${both && !conflicts ? `<div class="ver-sub">Pull merges them with this project's own versions. Then push the result.</div>` : ""}
+    ${both && !conflicts ? `<div class="ver-sub">Pull merges them with this project's own versions. Then Save to GitHub sends the result.</div>` : ""}
     ${g.behind && g.launched ? warn("The project is launched. After a pull it keeps the old files until you relaunch it.") : ""}
     ${conflicts ? warn(conflicts.unsaved
       ? `GitHub changed ${files(conflicts.files)}, which also ${conflicts.files.length === 1 ? "has" : "have"} unsaved changes here. Nothing was changed. Save to GitHub, then pull again, or ask Dorna AI.`
@@ -173,7 +175,7 @@ function render() {
     busy: busy.startsWith("restore:") ? busy.slice(8) : busy,
     blocked: g.run_active ? "A run is in progress. Restore after it finishes." : "",
     changes: n, onRestore: (v) => act_("restore:" + v.rev, () => restore(v)) });
-  const acts = { check: () => act_("check", () => load(true)), save, push: () => act_("push", push),
+  const acts = { check: () => act_("check", () => load(true)), save,
                  pull: () => act_("pull", pull), latest: originLatest, ask };
   body.querySelectorAll("[data-gh]").forEach((b) => b.addEventListener("click", acts[b.dataset.gh]));
   buttons([]);
@@ -183,7 +185,9 @@ async function act_(what, fn) {
   busy = what; render();
   try { await fn(); } catch (e) { toast(msg(e), "bad"); } finally { busy = ""; await load(false); }
 }
-async function push() { await post({ cmd: "push" }); toast("Pushed to GitHub", "ok"); }
+// versions saved on this system that GitHub doesn't have yet
+const unpushed = () => !!(gh && gh.git && !gh.behind && (gh.ahead || (!gh.on_github && gh.head)));
+async function push() { await post({ cmd: "push" }); toast("Saved to GitHub", "ok"); }
 async function restore(v) {
   const r = await post({ cmd: "restore", rev: v.rev });
   conflicts = null;
@@ -194,7 +198,7 @@ async function pull() {
   const r = await post({ cmd: "pull" });
   conflicts = (r.conflicts || []).length ? { files: r.conflicts, unsaved: !!r.unsaved } : null;
   if (conflicts) { toast(r.unsaved ? "Not pulled: save your changes first" : "Not pulled: GitHub and this project changed the same lines", "bad"); return; }
-  toast(r.pulled ? (r.merged ? "Pulled and merged with this project's versions. Push the result." : "Pulled the changes from GitHub") : "Already up to date", "ok");
+  toast(r.pulled ? (r.merged ? "Pulled and merged with this project's versions. Save to GitHub to send the result." : "Pulled the changes from GitHub") : "Already up to date", "ok");
   if (r.bench?.length) toast("This system's own settings file was made (scene/bench.j2, simulation on). Put this system's addresses in it.", "warn");
 }
 // hand it to the assistant (vendor/ai_chat.js takes "ask-ai"): it reconciles with
@@ -214,6 +218,8 @@ async function load(fetchIt) {
   catch (e) { failed(e, () => load(true)); }
 }
 async function save() {
+  // no new edits, only versions left behind: just upload them
+  if (!(gh.changes || []).length && gh.git && unpushed()) return act_("save", push);
   let text = "";
   try { text = (await post({ cmd: "draft" })).message; } catch (e) { toast(msg(e), "bad"); return; }
   if (!text) { toast("Nothing changed since the last version", ""); return; }
