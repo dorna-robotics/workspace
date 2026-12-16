@@ -99,9 +99,24 @@ def folder(proj, ctype):
 
 
 def project_types(proj):
+    """The project's own parts: in its components/ folder and not in the
+    library (a library part copied into a project is still a library part)."""
     comp = Path(proj) / "components"
+    if not comp.is_dir():
+        return []
+    lib = _library_files()
     return sorted(d.name for d in comp.iterdir() if d.is_dir() and TYPE_RE.match(d.name)
-                  and (d / f"{d.name}.py").is_file()) if comp.is_dir() else []
+                  and (d / f"{d.name}.py").is_file() and d.name not in lib)
+
+
+def _library_files():
+    """Every type name with a <type>.py in the platform's component library."""
+    try:
+        import gui.scene_builder.server as sb
+        root = Path(sb.COMPONENTS_DIR)
+    except Exception:
+        return set()
+    return {f.stem for f in root.rglob("*.py") if f.stem != "__init__"}
 
 
 def _check_type(ctype):
