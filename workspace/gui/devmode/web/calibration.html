@@ -42,6 +42,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 
 /* ── open ── */
 .open-card { max-width: 720px; margin: 8vh auto 0; }
+#vOpen .cal-wait { margin: 8vh auto 0; }
+#vOpen .cal-wait .open-err { color: var(--text); }
+#vOpen .cal-wait .pn-actions:has(> [hidden]:only-child) { display: none; }
 .open-card label { display: block; font-size: var(--text-sm); color: var(--muted); margin-bottom: var(--space-2); }
 .open-row { display: flex; gap: var(--space-3); }
 .recent { margin-top: var(--space-5); }
@@ -175,11 +178,14 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 
   <!-- ═══ 1 · open ═══ -->
   <section class="view" id="vOpen">
-    <div class="panel open-card">
+    <!-- the launch card's look (orchestrator style.css .pn-card / .lc-*) -->
+    <div class="pn-card cal-wait" data-level="info" role="status" aria-live="polite">
+      <div class="pn-ico" id="openIco"><div class="lc-spin" aria-hidden="true"></div></div>
+      <span class="pn-level" id="openLevel">Loading · <span class="lc-clock" id="openClock">0:00</span></span>
       <h2>Calibration</h2>
-      <p class="muted" id="openMsg"><span class="spin" style="display:inline-block;vertical-align:-2px;margin-right:8px"></span>Building this project's calibration plan from its scene and recipes…</p>
-      <div class="open-err" id="openErr" hidden></div>
-      <div class="actions"><button class="btn" id="btnRetry" hidden>Try again</button></div>
+      <div class="lc-now" id="openNow"><span class="lc-now-text" id="openMsg">Building the calibration plan from the scene and recipes</span></div>
+      <p class="open-err" id="openErr" hidden></p>
+      <div class="pn-actions"><button class="btn btn-primary" id="btnRetry" hidden>Try again</button></div>
     </div>
   </section>
 
@@ -322,19 +328,43 @@ function show(id) {
   if (id === "vSetup" && !chkLoop) { chkLoop = true; probeCheck().finally(() => { chkLoop = false; }); }   // the probe check, live while setup shows
 }
 const PROJECT = new URLSearchParams(location.search).get("project") || "";
+// The loading card: the launch card's spinner, clock and current step.
+let openT0 = 0, openTick = null;
+function openWait(step) {
+  const card = $("#vOpen .cal-wait");
+  card.dataset.level = "info";
+  $("#openIco").innerHTML = '<div class="lc-spin" aria-hidden="true"></div>';
+  $("#openErr").hidden = true; $("#btnRetry").hidden = true; $("#openNow").hidden = false;
+  $("#openMsg").textContent = step;
+  $("#openLevel").innerHTML = 'Loading · <span class="lc-clock" id="openClock"></span>';
+  if (!openTick) {
+    openT0 = Date.now();
+    openTick = setInterval(() => { if ($("#vOpen").hidden) { clearInterval(openTick); openTick = null; } else openClock(); }, 1000);
+  }
+  openClock();
+}
+function openClock() {
+  const t = Math.floor((Date.now() - openT0) / 1000);
+  $("#openClock").textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+}
+function openFailed(msg) {
+  clearInterval(openTick); openTick = null;
+  $("#vOpen .cal-wait").dataset.level = "error";
+  $("#openIco").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+  $("#openLevel").textContent = "Not loaded";
+  $("#openNow").hidden = true;
+  $("#openErr").textContent = msg; $("#openErr").hidden = false; $("#btnRetry").hidden = false;
+}
 async function loadPlan(refresh) {
   show("vOpen");
-  $("#openMsg").innerHTML = '<span class="spin" style="display:inline-block;vertical-align:-2px;margin-right:8px"></span>Building this project\'s calibration plan from its scene and recipes…';
-  $("#openErr").hidden = true; $("#btnRetry").hidden = true; $("#openMsg").hidden = false;
+  openWait("Building the calibration plan from the scene and recipes");
   try {
     const r = await fetch(`/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/plan${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || r.statusText);
     openProject(j);
   } catch (e) {
-    $("#openMsg").hidden = true;
-    $("#openErr").textContent = `The calibration plan did not build: ${e.message}`;
-    $("#openErr").hidden = false; $("#btnRetry").hidden = false;
+    openFailed(`The calibration plan did not build: ${e.message}`);
   }
 }
 // The tool changer by hand: Release (unlock — the tool comes free) and Attach
@@ -415,7 +445,7 @@ function openProject(p) {
   // has answered, so the page opens complete (at most a minute: then it opens
   // anyway and the table says what it still waits for).
   if (setupReady()) { show("vSetup"); return; }
-  $("#openMsg").innerHTML = '<span class="spin" style="display:inline-block;vertical-align:-2px;margin-right:8px"></span>Loading the bench pictures and asking the system where it is…';
+  openWait("Loading the bench pictures and asking the system where it is");
   const t0 = Date.now();
   clearInterval(openProject._wait);
   openProject._wait = setInterval(() => {
