@@ -6253,7 +6253,7 @@ function openInsertMenu() {
   // The catalog is a panel over the parts list (never over the 3D view): drag
   // a part straight into the scene and let go where it fits, or tap it and
   // click where it goes. It steps aside while a part is being placed and
-  // comes back for the next one. Parts get their default name (rename in the
+  // closes once it is placed. Parts get their default name (rename in the
   // side list). No backdrop: the scene stays usable.
   let bg = document.getElementById("builderModalBg");
   if (bg) bg.remove();
@@ -6516,10 +6516,15 @@ function openInsertMenu() {
     } catch (e) { console.error(e); showToast("Add failed: " + (e?.message || e)); }
     finally { window.__sbSpawnHow = null; __catBusy = false; }
   }
-  // away while a part is being placed, back for the next one
+  // away while a part is being placed; closed once it is placed (or the
+  // placing is cancelled): New component opens it again
+  let __catSeen = false;
   const __catWatch = setInterval(() => {
     if (!document.body.contains(bg)) { clearInterval(__catWatch); return; }
-    bg.classList.toggle("away", !!window.__sbPlacing || __catBusy);
+    const placing = !!window.__sbPlacing;
+    if (placing) __catSeen = true;
+    if (__catSeen && !placing && !__catBusy) { clearInterval(__catWatch); bg.remove(); return; }
+    bg.classList.toggle("away", placing || __catBusy);
   }, 150);
 
   searchInput.addEventListener("input", () => renderCatalog(searchInput.value));

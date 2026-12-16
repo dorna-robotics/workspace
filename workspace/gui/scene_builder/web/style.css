@@ -1146,7 +1146,8 @@ html.sb-dev #btnNew { display: none !important; }
 .sb-cat-dock.away { transform: translateX(calc(-100% - 16px)); opacity: 0; pointer-events: none; }
 .sb-cat-dock .sb-cat-box { width: 100%; max-width: none; height: auto; max-height: none; flex: 1; min-height: 0; }
 .sb-cat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sb-cat-x { min-width: 44px; min-height: 44px; }
+.sb-cat-x { width: 44px; height: 44px; min-width: 44px; padding: 0; display: inline-grid; place-items: center; line-height: 0; }
+.sb-cat-x svg { display: block; }
 .sb-cat-sub { font-size: var(--text-sm); color: var(--muted); margin: -4px 0 4px; }
 .sb-cat-dock .sb-tile { touch-action: pan-y; -webkit-user-select: none; user-select: none; padding: 10px 6px; }
 .sb-cat-dock .sb-tile img { -webkit-user-drag: none; pointer-events: none; }
