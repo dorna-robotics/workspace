@@ -182,7 +182,7 @@ html.nav-expanded .app-nav ~ .launch-card {
   justify-content: center;
   background: none;
   border: none;
-  color: var(--muted);
+  color: var(--text);
   padding: 6px;
   border-radius: var(--radius-sm);
   cursor: pointer;

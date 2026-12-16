@@ -878,7 +878,7 @@ select.input { cursor: pointer; }
   border: none;
   border-radius: var(--radius-sm, 8px);
   background: none;
-  color: var(--muted);
+  color: var(--text);
   cursor: pointer;
   transition:
     color      var(--motion-fast, 0.12s) var(--ease, ease),
