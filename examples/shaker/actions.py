@@ -12,11 +12,11 @@ the planner's resource management is visible on the Gantt:
   Unload(t): shaker slot → back to rack slot    (resource: robot)
 
 ``batch_size`` operator kwarg sets how many tubes to run. The shaker
-holds two tubes, so ``plan_window: 2`` slices the batch into pairs:
-each slice loads both slots, shakes once, unloads both. Tube ``t``
-uses shaker slot A1/A2 by ``t % 2``, so consecutive slices reuse the
-slots without ever colliding in time (same transient-slot idea as
-bna's ``_ReusableSlots``, small enough here to be a plain list).
+holds two tubes: tube ``t`` uses slot A1/A2 by ``t % 2``, and each
+slot is a capacity fact (``slot_free``) — a tube waits for its slot,
+so the next pair loads only as the last one is unloaded. A shake
+couples a pair (``t // 2``): its ``pre`` spans the pair, so it waits
+until both are seated (same shape as the phased example's shaker).
 """
 
 from __future__ import annotations
@@ -31,13 +31,24 @@ in_shaker = predicate("in_shaker")   # tube sitting in a shaker slot
 shaken    = predicate("shaken")      # tube has been shaken
 done      = predicate("done")        # tube back in its rack slot
 
+# Transient shaker slots — tube t passes through slot t % 2. A slot is a
+# resource like the robot's hand: a capacity fact, taken by Load and
+# given back by Unload.
+SHAKER_SLOTS = ["A1", "A2"]
+slot_free = {i: predicate(f"slot_free_{i}", capacity=True) for i in range(len(SHAKER_SLOTS))}
+
 
 TUBE_RACK = "rack_amber_40ml_2x4_1"
 
-# Transient shaker slots — tube t passes through slot t % 2.
-SHAKER_SLOTS = ["A1", "A2"]
-
 SHAKE_DURATION = 10   # seconds per mechanical shake cycle
+
+
+def _pair(action, tube):
+    """The tubes that share a shake with ``tube``: its pair ``tube // 2``,
+    those of them in the batch."""
+    k = tube // len(SHAKER_SLOTS)
+    tubes = action._ctx_all_objects().get("tube", [])
+    return [t for t in tubes if t // len(SHAKER_SLOTS) == k] or [tube]
 
 
 def _progress_pct(action) -> int:
@@ -55,10 +66,10 @@ def setup(**kwargs):
     batch_size = int(kwargs.get("batch_size", 1))
     tubes = list(range(batch_size))
 
-    # Initial state is *empty* — ``Start.eff`` seeds ``in_rack(t)`` for
-    # every tube, which gates the whole plan behind Start without
-    # adding ``& started`` to every per-tube pre.
-    facts: set = set()
+    # ``Start.eff`` seeds ``in_rack(t)`` for every tube, which gates the
+    # whole plan behind Start without adding ``& started`` to every
+    # per-tube pre. The shaker's slots start free.
+    facts = {(slot_free[i].name,) for i in slot_free}
 
     def item_done(state, tube):
         return (done.name, tube) in state
@@ -68,10 +79,6 @@ def setup(**kwargs):
             (started.name,) in state
             and (parked.name,) in state
         )
-
-    # ``shaken(t)`` is added by Shake's state-aware eff, so
-    # auto-derivation can't see it — list the per-tube progress
-    # markers explicitly (same note as bna's setup).
 
     return {
         "initial_facts": frozenset(facts),
@@ -91,9 +98,6 @@ class Start(Action):
         return ~started()
 
     def eff(self):
-        # Seed the FULL tube list, not the current slice — later
-        # slices need their ``in_rack`` facts too (``_ctx_all_objects``
-        # reads the launcher's un-sliced snapshot for exactly this).
         tubes = self._ctx_all_objects().get("tube", [])
         seeds = [+started()]
         for t in tubes:
@@ -128,7 +132,8 @@ class Start(Action):
 
 
 class Load(Action):
-    """Pick tube t from the rack and set it into shaker slot t % 2."""
+    """Pick tube t from the rack and set it into shaker slot t % 2 —
+    once that slot is free."""
 
     params    = ["tube"]
     duration  = 20
@@ -136,10 +141,10 @@ class Load(Action):
     tool      = "gripper"
 
     def pre(self, tube):
-        return in_rack(tube) & ~in_shaker(tube)
+        return in_rack(tube) & slot_free[tube % 2]()
 
     def eff(self, tube):
-        return {"loaded": (-in_rack(tube), +in_shaker(tube))}
+        return {"loaded": (-in_rack(tube), +in_shaker(tube), -slot_free[tube % 2]())}
 
     def execute(self, tube):
         rt  = self.ctx.runtime
@@ -157,54 +162,44 @@ class Load(Action):
 
 
 class Shake(Action):
-    """One mechanical shake — shakes every tube loaded on the shaker.
+    """One mechanical shake — shakes both tubes of a pair at once.
 
-    Batched by design: the device shakes both slots in one cycle, so
-    this action has no ``tube`` param. ``pre`` requires every tube of
-    the current slice to be loaded and unshaken; ``eff`` marks all of
-    them shaken (state-aware — only tubes actually ``in_shaker``).
+    The device shakes both slots in one cycle, so the shake couples the
+    pair: parameterised by a tube (two identical params-free shakes
+    cannot be told apart), its ``pre`` spans the tube's pair — every
+    tube of it seated and unshaken — and its ``eff`` marks the pair
+    shaken. The pair is static (``tube // 2``), so planner and replay
+    agree whatever the order.
 
     ``resource = "shaker"`` (not the robot!) is the point of this
     example: on the Gantt the shake occupies the shaker lane while the
     robot lane is free for the scheduler.
     """
 
-    params   = []
+    params   = ["tube"]
     duration = SHAKE_DURATION
     resource = "shaker"
 
-    def _destined_tubes(self):
-        # Current slice only — with plan_window 2 that is exactly the
-        # pair occupying the two shaker slots.
-        return list(self._ctx_objects().get("tube", []))
-
-    def pre(self):
-        destined = self._destined_tubes()
-        if not destined:
-            return False
-        if all((shaken.name, t) in self.state for t in destined):
-            return False
-        expr = in_shaker(destined[0]) & ~shaken(destined[0])
-        for t in destined[1:]:
-            expr = expr & in_shaker(t) & ~shaken(t)
+    def pre(self, tube):
+        expr = ~shaken(tube)
+        for t in _pair(self, tube):
+            expr = expr & in_shaker(t)
         return expr
 
-    def eff(self):
-        return {"shaken": tuple(
-            +shaken(t) for t in self._destined_tubes()
-            if (in_shaker.name, t) in self.state
-        )}
+    def eff(self, tube):
+        return {"shaken": tuple(+shaken(t) for t in _pair(self, tube))}
 
-    def execute(self):
+    def execute(self, tube):
         rt = self.ctx.runtime
-        rt.step(f"shake: {SHAKE_DURATION} s cycle")
+        rt.step(f"shake {len(_pair(self, tube))} tube(s): {SHAKE_DURATION} s cycle")
         rt.step(_progress_pct(self), level="progress")
         self.ctx.recipes["shaker"].shake(duration=SHAKE_DURATION)
         return "shaken"
 
 
 class Unload(Action):
-    """Pick the shaken tube off the shaker and return it to its rack slot."""
+    """Pick the shaken tube off the shaker and return it to its rack
+    slot — its shaker slot is free for the next pair."""
 
     params    = ["tube"]
     duration  = 20
@@ -215,7 +210,7 @@ class Unload(Action):
         return in_shaker(tube) & shaken(tube)
 
     def eff(self, tube):
-        return {"unloaded": (-in_shaker(tube), +done(tube))}
+        return {"unloaded": (-in_shaker(tube), +slot_free[tube % 2](), +done(tube))}
 
     def execute(self, tube):
         rt  = self.ctx.runtime

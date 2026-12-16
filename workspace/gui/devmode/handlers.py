@@ -650,7 +650,7 @@ class ComponentAIHandler(_Base):
         except anthropic.RateLimitError:
             msg = "The assistant is busy right now — wait a moment and try again."
         except anthropic.APIConnectionError:
-            msg = "Couldn't reach the Dorna server — check this robot's internet connection."
+            msg = "Couldn't reach the Dorna server — check this system's internet connection."
         except anthropic.APIStatusError as e:
             msg = f"Dorna AI couldn't answer (error {e.status_code}). Try again in a moment."
         except BAD_INPUT as e:

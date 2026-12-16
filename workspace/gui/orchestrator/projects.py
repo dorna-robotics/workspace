@@ -44,6 +44,15 @@ CHASSIS = {"core_500": "Core 500", "core_1000": "Core 1000"}
 THUMB_REL = os.path.join(".workspace", "thumb.png")
 THUMB_MAX_BYTES = 4 * 1024 * 1024
 
+# An import whose "Also save it to GitHub" box was left unticked: its folder is
+# listed in this file (outside every project, so git never sees it), which keeps
+# github.first_version() from saving it by itself; a person's Save to GitHub
+# (github.save / push) takes it off the list.
+GITHUB_HOLD_FILE = "github-not-saved.json"
+# The first version of this used a mark inside the project; it is only removed now.
+GITHUB_HOLD_REL = os.path.join(".workspace", "github-not-saved")
+_hold_lock = threading.Lock()
+
 # What a copy leaves behind: the run's output and the console, not the project.
 COPY_SKIP = {"log", "records", "replays", "captures", "_uploads", "__pycache__", ".git"}
 
@@ -340,7 +349,71 @@ def save_thumb(orch, name: str, data_url: str) -> Dict:
 
 # ---------------------------------------------------------------- register
 
-def _register(orch, name: str, main_py: str, label: str = "") -> Dict:
+def _holds_read() -> set:
+    import json
+    try:
+        with open(data_path(GITHUB_HOLD_FILE)) as f:
+            v = json.load(f)
+        return {str(p) for p in v} if isinstance(v, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def _holds_write(holds: set) -> None:
+    import json
+    path = data_path(GITHUB_HOLD_FILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(sorted(holds), f, indent=1)
+    os.replace(tmp, path)
+
+
+def github_held(d: str) -> bool:
+    """Imported with "Also save it to GitHub" unticked, and not saved to GitHub since."""
+    return os.path.realpath(d) in _holds_read()
+
+
+def hold_github(d: str) -> None:
+    """Folder ``d``: its first version waits for a person's Save to GitHub.
+    Kept outside the project, so a read-only folder or the project's own
+    ignore rules never matter."""
+    try:
+        with _hold_lock:
+            holds = _holds_read()
+            holds.add(os.path.realpath(d))
+            _holds_write(holds)
+    except OSError as e:
+        raise ProjectError(f"Couldn't note that this project waits for Save to GitHub ({e.strerror or e}).")
+
+
+def release_github(d: str) -> None:
+    """From now on the project in ``d`` is saved to GitHub like any other."""
+    rd = os.path.realpath(d)
+    try:
+        with _hold_lock:
+            holds = _holds_read()
+            if rd in holds:
+                holds.discard(rd)
+                _holds_write(holds)
+    except OSError:
+        pass
+    old = os.path.join(d, GITHUB_HOLD_REL)          # the earlier in-project mark
+    try:
+        if os.path.islink(old) or os.path.isfile(old):
+            os.remove(old)
+    except OSError:
+        pass
+
+
+def _register(orch, name: str, main_py: str, label: str = "", github: bool = True) -> Dict:
+    # Decided before the card exists: no background pass can pick it up first.
+    # Ticked clears an earlier hold (a folder imported before with the box unticked).
+    if github:
+        release_github(os.path.dirname(main_py))
+    else:
+        hold_github(os.path.dirname(main_py))
+
     def add():
         port = orch.free_port()
         orch.add_workspace(name, main_py, port, label=label, sync_remote=False, persist=True)
@@ -365,16 +438,151 @@ def find_projects(root: str, depth: int = 2) -> List[str]:
     return found
 
 
-def _register_found(orch, root: str, base: str) -> List[Dict]:
+# The files launch.yaml may name, each relative to the project folder.
+_LAUNCH_FILES = ("recipes", "actions", "checks", "default", "setup", "pendant")
+
+
+def format_problems(d: str) -> List[str]:
+    """What keeps folder ``d`` from being a Workspace project (empty: it is one):
+    main.py and launch.yaml, launch.yaml readable, and every file it names there."""
+    out = []
+    if not os.path.isfile(os.path.join(d, "main.py")):
+        out.append("it has no main.py")
+    lp = os.path.join(d, "launch.yaml")
+    if not os.path.isfile(lp):
+        return out + ["it has no launch.yaml"]
+    try:
+        import yaml
+        with open(lp) as f:
+            cfg = yaml.safe_load(f)
+    except Exception as e:
+        return out + [f"its launch.yaml can't be read ({str(e).splitlines()[0][:120]})"]
+    if not isinstance(cfg, dict):
+        return out + ["its launch.yaml holds no settings"]
+    scene = cfg.get("scene")
+    if not scene:
+        out.append("its launch.yaml names no scene")
+    named = [*(scene if isinstance(scene, list) else [scene] if scene else []),
+             *(cfg.get(k) for k in _LAUNCH_FILES)]
+    missing = [f for f in named if isinstance(f, str) and f and not os.path.isabs(f)
+               and not os.path.exists(os.path.join(d, f))]
+    if missing:
+        out.append("launch.yaml names " + ", ".join(missing) + (", which is" if len(missing) == 1 else ", which are")
+                   + " not in it")
+    return out
+
+
+def check_format(d: str, what: str = "That folder") -> None:
+    bad = format_problems(d)
+    if bad:
+        raise ProjectError(f"{what} isn't a Workspace project: {'; '.join(bad)}. "
+                           "A project folder holds main.py, launch.yaml and the files launch.yaml names.")
+
+
+# Import ▸ On this system: the project folders this system holds that aren't
+# on the page yet. Where people keep them: the projects folder, each home
+# folder, USB and other drives (/media, /mnt).
+_SCAN_SKIP = COPY_SKIP | {"node_modules", "venv", ".venv", "env", "site-packages", "dist-packages",
+                          "build", "dist", "snap", "trash"}
+_SCAN_MAX_DIRS = 20000
+_SCAN_MAX_S = 6.0
+
+
+def _scan(root: str, depth: int, skip: set, out: List[str], budget: dict) -> None:
+    """Folders under ``root`` (itself included, ``depth`` levels down) with a main.py;
+    a found folder's own subfolders are not searched."""
+    stack = [(root, 0)]
+    while stack:
+        cur, level = stack.pop()
+        if budget["dirs"] <= 0 or time.monotonic() > budget["until"]:
+            budget["cut"] = True
+            return
+        budget["dirs"] -= 1
+        real = os.path.realpath(cur)
+        if real in skip:
+            continue
+        try:
+            entries = list(os.scandir(cur))
+        except OSError:
+            continue
+        if any(e.name == "main.py" and e.is_file() for e in entries):
+            out.append(real)
+            continue
+        if level >= depth:
+            continue
+        subs = sorted((e for e in entries if not e.name.startswith(".") and e.name not in _SCAN_SKIP
+                       and e.is_dir(follow_symlinks=False)), key=lambda e: e.name.lower(), reverse=True)
+        stack.extend((e.path, level + 1) for e in subs)
+
+
+def _where(d: str, pdir: str, homes: Dict[str, str]) -> str:
+    """The folder holding ``d``, in words: Projects folder, Home > Downloads, USB drive NAME > ..."""
+    parent = os.path.dirname(d)
+    if parent == pdir:
+        return "Projects folder"
+    if _inside(parent, pdir):
+        return "Projects folder > " + " > ".join(os.path.relpath(parent, pdir).split(os.sep))
+    for home, user in homes.items():
+        if _inside(parent, home):
+            rel = os.path.relpath(parent, home)
+            return f"{user}'s home" + ("" if rel == "." else " > " + " > ".join(rel.split(os.sep)))
+    parts = parent.strip(os.sep).split(os.sep)
+    if parts[0] == "media" and len(parts) >= 3:          # /media/<user>/<drive>/...
+        return " > ".join([f"Drive {parts[2]}", *parts[3:]])
+    if parts[0] == "mnt" and len(parts) >= 2:
+        return " > ".join([f"Drive {parts[1]}", *parts[2:]])
+    return parent
+
+
+def system_projects(orch) -> Dict:
+    """``{projects: [{name, path, where, ok, why}], cut}``: folders with a main.py
+    in the projects folder that aren't on the page, the importable ones first. ``why`` says in words
+    what keeps one from being a project; ``cut``: the search stopped early."""
+    pdir = os.path.realpath(projects_dir())
+    registered, inside = set(), []
+    for ws in list(orch.workspaces.values()):
+        if ws.is_remote() or not ws.path_to_file:
+            continue
+        d = os.path.realpath(os.path.dirname(ws.path_to_file))
+        registered.add(d)
+        inside.append(d)
+    homes = {}
+    try:
+        for e in os.scandir("/home"):
+            if e.is_dir(follow_symlinks=False) and not e.name.startswith("."):
+                homes[os.path.realpath(e.path)] = e.name
+    except OSError:
+        pass
+    skip = {os.path.realpath(REPO_ROOT), os.path.realpath(data_path("trash"))}
+    budget = {"dirs": _SCAN_MAX_DIRS, "until": time.monotonic() + _SCAN_MAX_S, "cut": False}
+    found: List[str] = []
+    _scan(pdir, 2, skip, found, budget)                   # the projects folder only: anything else is Browse…
+    out, seen = [], set()
+    for d in found:
+        if d in seen or d in registered or any(_inside(d, r) for r in inside) or _inside(d, REPO_ROOT):
+            continue
+        seen.add(d)
+        bad = format_problems(d)
+        out.append({"name": os.path.basename(d), "path": d, "where": _where(d, pdir, homes),
+                    "ok": not bad, "why": ("It isn't a Workspace project: " + "; ".join(bad) + ".") if bad else ""})
+    out.sort(key=lambda r: (not r["ok"], r["name"].lower()))
+    return {"projects": out, "cut": budget["cut"]}
+
+
+def _register_found(orch, root: str, base: str, github: bool = True) -> List[Dict]:
     found = find_projects(root)
     if not found:
-        raise ProjectError("No project found — a project folder holds main.py and launch.yaml.")
+        bad = format_problems(root)
+        raise ProjectError("That isn't a Workspace project: " + "; ".join(bad or ["no project folder found"])
+                           + ". A project folder holds main.py, launch.yaml and the files launch.yaml names.")
+    for d in found:
+        check_format(d, "That project" if d == root else os.path.relpath(d, root))
     added = []
     for d in found:
         nm = base if d == root else unique_name(orch, os.path.basename(d))
         if nm in orch.workspaces:
             nm = unique_name(orch, nm)
-        added.append(_register(orch, nm, os.path.join(d, "main.py")))
+        added.append(_register(orch, nm, os.path.join(d, "main.py"), github=github))
     return added
 
 
@@ -421,7 +629,7 @@ def _unit_values(scene_dir: str, chassis: str, src_chassis: str) -> None:
 
 
 @locked
-def new_project(orch, chassis: str, name: str = "") -> Dict:
+def new_project(orch, chassis: str, name: str = "", github: bool = True) -> Dict:
     if chassis not in CHASSIS:
         raise ProjectError(f"Choose one of: {', '.join(CHASSIS.values())}.")
     src_chassis = os.path.join(CHASSIS_DIR, f"{chassis}.j2")
@@ -450,7 +658,7 @@ def new_project(orch, chassis: str, name: str = "") -> Dict:
             f.write(text.replace("base — layout on the shared core_500 chassis.",
                                  f"{name} — layout on the shared {chassis} chassis."))
         give_back(target)
-        out = _register(orch, name, os.path.join(target, "main.py"), label=CHASSIS[chassis])
+        out = _register(orch, name, os.path.join(target, "main.py"), label=CHASSIS[chassis], github=github)
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
         raise
@@ -463,7 +671,7 @@ GIT_URL_RE = re.compile(r"^(https://[\w.-]+/[\w.~/-]+?|git@[\w.-]+:[\w.~/-]+?)(\
 
 
 @locked
-def import_git(orch, url: str, name: str = "") -> Dict:
+def import_git(orch, url: str, name: str = "", github: bool = True) -> Dict:
     url = (url or "").strip()
     if not GIT_URL_RE.match(url):
         raise ProjectError("Paste a repository link, e.g. https://github.com/<owner>/<repo>.")
@@ -485,14 +693,14 @@ def import_git(orch, url: str, name: str = "") -> Dict:
         msg = (p.stderr or p.stdout).strip().splitlines()
         raise ProjectError("git clone failed: " + (msg[-1] if msg else f"exit {p.returncode}"))
     try:
-        return {"status": "ok", "added": _register_found(orch, target, name)}
+        return {"status": "ok", "added": _register_found(orch, target, name, github)}
     except ProjectError:
         shutil.rmtree(target, ignore_errors=True)
         raise
 
 
 @locked
-def import_zip(orch, filename: str, body: bytes, name: str = "") -> Dict:
+def import_zip(orch, filename: str, body: bytes, name: str = "", github: bool = True) -> Dict:
     root = projects_dir()
     stage = tempfile.mkdtemp(prefix=".import-", dir=root)
     try:
@@ -517,14 +725,17 @@ def import_zip(orch, filename: str, body: bytes, name: str = "") -> Dict:
         top = [e for e in os.listdir(out_dir) if not e.startswith(".")] if os.path.isdir(out_dir) else []
         src = os.path.join(out_dir, top[0]) if len(top) == 1 and os.path.isdir(os.path.join(out_dir, top[0])) else out_dir
         if not find_projects(src):
-            raise ProjectError("No project in the zip — a project folder holds main.py and launch.yaml.")
+            raise ProjectError("That zip isn't a Workspace project: " + "; ".join(format_problems(src))
+                               + ". Zip the folder that holds main.py and launch.yaml.")
+        for d in find_projects(src):
+            check_format(d, "The project in that zip")
         stem = os.path.basename(src) if src != out_dir else os.path.splitext(os.path.basename(filename or "project"))[0]
         name = check_name(name) if name else unique_name(orch, stem)
         target = _free_target(orch, name)
         shutil.move(src, target)
         give_back(target)
         try:
-            return {"status": "ok", "added": _register_found(orch, target, name)}
+            return {"status": "ok", "added": _register_found(orch, target, name, github)}
         except Exception:
             shutil.rmtree(target, ignore_errors=True)
             raise
@@ -533,7 +744,7 @@ def import_zip(orch, filename: str, body: bytes, name: str = "") -> Dict:
 
 
 @locked
-def import_path(orch, path: str, name: str = "") -> Dict:
+def import_path(orch, path: str, name: str = "", github: bool = True) -> Dict:
     path = os.path.realpath(os.path.expanduser((path or "").strip()))
     if os.path.isfile(path):
         path = os.path.dirname(path)
@@ -542,18 +753,37 @@ def import_path(orch, path: str, name: str = "") -> Dict:
     if not os.path.isfile(os.path.join(path, "main.py")):
         found = find_projects(path)
         if len(found) != 1:
-            raise ProjectError("No single project there — point at the folder holding main.py and launch.yaml."
+            raise ProjectError("No single project there. Choose the folder that holds main.py and launch.yaml."
                                if not found else
-                               f"{len(found)} projects there — point at one of: "
+                               f"{len(found)} projects there. Choose one of: "
                                + ", ".join(os.path.relpath(d, path) for d in found))
         path = found[0]
+    check_format(path)
     for other, ws in orch.workspaces.items():
         if ws.path_to_file and os.path.realpath(ws.path_to_file) == os.path.join(path, "main.py"):
             raise ProjectError(f"That project is already on the page as {other}.")
     name = check_name(name) if name else unique_name(orch, os.path.basename(path))
     if name in orch.workspaces:
         raise ProjectError(f"A project named {name} already exists.")
-    return {"status": "ok", "added": [_register(orch, name, os.path.join(path, "main.py"))]}
+    root = os.path.realpath(projects_dir())
+    if _inside(path, root):              # already in the projects folder: added where it is
+        return {"status": "ok", "added": [_register(orch, name, os.path.join(path, "main.py"), github=github)],
+                "copied": False}
+    # Anywhere else (home, a drive): copied into the projects folder, like a
+    # GitHub link or a zip, so unplugging a drive never takes the project away.
+    target = _free_target(orch, name)
+    try:
+        shutil.copytree(path, target, symlinks=True, ignore=shutil.ignore_patterns(*(COPY_SKIP - {".git"})))
+    except (OSError, shutil.Error) as e:
+        shutil.rmtree(target, ignore_errors=True)
+        raise ProjectError(f"Couldn't copy the project into the projects folder: {getattr(e, 'strerror', None) or e}")
+    give_back(target)
+    try:
+        out = _register(orch, name, os.path.join(target, "main.py"), github=github)
+    except Exception:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    return {"status": "ok", "added": [out], "copied": True}
 
 
 # ---------------------------------------------------------------- copy / rename / delete
@@ -588,6 +818,13 @@ def rename_project(orch, name: str, new: str) -> Dict:
     if new in orch.workspaces:
         raise ProjectError(f"A project named {new} already exists.")
     ws = orch.workspaces[name]
+    # GitHub first: a name GitHub already has stops the rename before anything moves.
+    # Any other GitHub trouble only means GitHub keeps the old name (said in the answer).
+    from . import github as G
+    try:
+        gh_kept = G.rename_repo(name, new)
+    except G.GitError as ex:
+        raise ProjectError(str(ex))
     why = folder_owned(orch, name)
     moved_from = moved_to = None
     main_py = ws.path_to_file
@@ -597,8 +834,12 @@ def rename_project(orch, name: str, new: str) -> Dict:
             dest = os.path.join(os.path.dirname(d), new)
             if os.path.exists(dest):
                 raise ProjectError(f"{dest} already exists.")
+            held = github_held(d)
             os.rename(d, dest)
             moved_from, moved_to = d, dest
+            if held:                       # the hold follows the folder
+                release_github(d)
+                hold_github(dest)
             main_py = os.path.join(dest, os.path.relpath(os.path.realpath(ws.path_to_file), d))
         else:
             why = "its folder is named differently from the project"
@@ -609,7 +850,8 @@ def rename_project(orch, name: str, new: str) -> Dict:
             os.rename(moved_to, moved_from)
         raise
     return {"status": "ok", "name": new, "folder_renamed": bool(moved_to),
-            "path_to_file": main_py, "folder_kept_why": "" if moved_to else (why or "")}
+            "path_to_file": main_py, "folder_kept_why": "" if moved_to else (why or ""),
+            "github_kept_why": gh_kept}
 
 
 @locked
@@ -627,6 +869,7 @@ def delete_project(orch, name: str, confirm: str) -> Dict:
             os.makedirs(trash, exist_ok=True)
             trashed = os.path.join(trash, f"{name}-{time.strftime('%Y%m%d-%H%M%S')}")
             shutil.move(d, trashed)
+            release_github(d)
     try:
         on_loop(orch.remove_workspace, name)
     except Exception:

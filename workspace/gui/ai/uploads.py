@@ -107,7 +107,7 @@ def _index_path(sid):
 
 def records(sid):
     """The chat's uploads; each one's ``path`` is where it is now (the chat may
-    have come from another robot, or be a copy of another chat)."""
+    have come from another system, or be a copy of another chat)."""
     try:
         recs = json.loads(_index_path(sid).read_text()) or []
     except (OSError, ValueError, UploadError):

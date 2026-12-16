@@ -5,9 +5,12 @@
 // Workflow is the project page (with simulation switches on its devices)
 // plus the AI builder's Flowchart and the builder's Recipes and Replay.
 // HMI shows the operator's screen; Calibration is its own page.
-import { apiFetch, esc, stateVariant, stateLabel, isLaunched, wireCommand, toast, notify, unnotify } from "/orchestrator/api.js";
+import { apiFetch, esc, stateVariant, stateLabel, isLaunched, isBooting, isRunning, isStarted, canStart, deviceFaultGate, wireCommand, toast, notify, unnotify } from "/orchestrator/api.js";
+import { renderKwargsForm, readKwargsForm, validateKwargsForm } from "/orchestrator/kwargs.js";
 import { openFlowchart, closeFlowchart, preloadFlowchart } from "/dev/flow.js";
 import { openCameraWindow } from "/dev/camwin.js";
+import { openFileBrowser } from "/orchestrator/files.js";
+import { openGithub } from "/orchestrator/github.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -19,6 +22,7 @@ const TABS = ["scene", "workflow", "hmi", "calibration"];
 let info = null;          // /info
 let status = {};          // orchestrator status
 let tab = null;
+let sceneSnap = null;     // the scene as last loaded or saved (the Launch question, Save's dot)
 
 function banner(html, bad = false) {
   const b = $("#dvBanner");
@@ -56,7 +60,7 @@ function showTab(t) {
   setAiContext();
   ({ scene: openScene, workflow: openWorkflow, hmi: openHmi, calibration: openCalibration })[t]();
   syncFrame(); placeView();
-  renderRun(); showWfMsg();
+  showWfMsg();
 }
 $$("#dvRail button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -126,10 +130,15 @@ async function openScene() {
   await loadScene();
 }
 
+let frameLoaded = false;   // the builder page has fired load (and syncFrame has set its view)
 function syncFrame() {
-  const w = $("#sbFrame").contentWindow;
+  const frame = $("#sbFrame"), w = frame.contentWindow;
   const doc = w && w.document;
-  if (!doc || !doc.getElementById("sbTabs")) return;      // not loaded yet: its load handler calls again
+  const ready = frameLoaded && doc && doc.getElementById("sbTabs");
+  // on Workflow and Calibration the builder shows its 3D view alone (or a side panel): until it has been
+  // told so, its own Scene sidebar would show squeezed over the page, so it stays hidden
+  frame.style.visibility = ready || tab === "scene" ? "" : "hidden";
+  if (!ready) return;                                     // not loaded yet: its load handler calls again
   const want = tab === "workflow" ? (side || "scene") : "scene";
   if (doc.documentElement.getAttribute("data-sbtab") !== want) doc.querySelector(`#sbTabs button[data-tab="${want}"]`)?.click();
   doc.documentElement.classList.toggle("sb-viewonly", (tab === "workflow" && !side) || tab === "calibration");
@@ -206,6 +215,7 @@ window.addEventListener("resize", placeView);
 // stale builder copy saved back would undo them.
 async function loadScene() {
   const frame = $("#sbFrame");
+  sceneSnap = null;                    // a fresh load: its scene is the saved one
   try {
     await fetch("/scene-builder/api/reset", { method: "POST" });
     await loadInfo();
@@ -227,8 +237,11 @@ async function loadScene() {
   }
   onSelect({});
   setSaveReady(false);
+  frameLoaded = false;
+  syncFrame();
   frame.src = `/scene-builder/index.html?devmode=1&project=${encodeURIComponent(PROJECT)}&t=${Date.now()}`;
   frame.addEventListener("load", () => {
+    frameLoaded = true;
     const w = frame.contentWindow;
     w.addEventListener("sb-select", e => onSelect(e.detail || {}));
     w.addEventListener("sb-menu", e => e.detail?.name && openParams(e.detail.name));
@@ -240,8 +253,8 @@ async function loadScene() {
     waitForScene(w).then(ok => {
       syncFrame();                                // the import put the builder back on Scene
       setSaveReady(ok);
-      if (!ok) return banner("The scene did not finish loading in the builder — Reload the page to try again.", true);
-      meshesSettled(w).then((ok) => { if (ok && !thumbDone) saveThumb(true); });
+      if (!ok) return banner("The scene did not finish loading in the builder. Reload the page to try again.", true);
+      meshesSettled(w).then((ok) => { if (ok && !thumbDone) saveThumb(); });
     });
   }, { once: true });
 }
@@ -284,12 +297,9 @@ function pushMenus() {
 function onSelect({ name, type }) {
   sbSel = name ? { name, type } : null;
   const menu = !!name && hasMenu(name);
-  $("#sbSel").textContent = !name ? "Components with settings show a settings button in the list."
-    : `${name} · ${type || "component"}` + (menu ? "" : " — no settings");
   $("#sbParams").hidden = !menu;
-  $("#sbEditPart").hidden = !info?.own_types.includes(type);
-  if (menu) openParams(name);
-  else { endColEdit(); document.getElementById("dvParams")?.querySelector("[data-close]")?.click(); }
+  // selecting (in the 3D view or the list) only selects: a part's settings open from
+  // its settings button in the side list (sb-menu) or the bar's button, never by themselves
 }
 
 $("#sbNew").onclick = () => {
@@ -298,14 +308,14 @@ $("#sbNew").onclick = () => {
 };
 $("#sbParams").onclick = () => sbSel && openParams(sbSel.name, true);
 $("#sbBuild").onclick = () => buildComponent(null);
-$("#sbEditPart").onclick = () => sbSel && buildComponent(sbSel.type);
-$("#sbThumb").onclick = () => saveThumb(false);
 
-$("#sbSave").onclick = async () => {
+$("#sbSave").onclick = () => saveScene();
+// true when the scene files hold the builder's scene afterwards
+async function saveScene() {
   const w = $("#sbFrame").contentWindow;
-  if (!w || !w.__sbConfigByFile) return;
+  if (!w || !w.__sbConfigByFile) return false;
   const btn = $("#sbSave");
-  if (!w.__projectBundle || w.__importBusy !== false) return;
+  if (!w.__projectBundle || w.__importBusy !== false) return false;
   btn.disabled = true;
   try {
     const files = w.__sbConfigByFile();
@@ -315,18 +325,21 @@ $("#sbSave").onclick = async () => {
     if (r.added.length) parts.push(`added ${r.added.length}`);
     if (r.changed.length) parts.push(`changed ${r.changed.length}`);
     if (r.removed.length) parts.push(`removed ${r.removed.length}`);
-    const what = parts.length ? `Saved to ${r.files.join(", ")}: ${parts.join(", ")}.` : "Nothing to save — the files already match.";
+    const what = parts.length ? `Saved to ${r.files.join(", ")}: ${parts.join(", ")}.` : "Nothing to save. The files already match.";
     const skip = r.skipped.length ? ` Not saved, because the scene file computes them with a template (edit the file itself): ${r.skipped.join(", ")}.` : "";
     banner(esc(what + skip) + (r.relaunch && parts.length ? " Relaunch the project to use it." : ""));
-    saveThumb(true);
+    sceneMark();
+    saveThumb();
     loadInfo();
+    return true;
   } catch (e) {
-    banner(`Save failed: ${esc(e.message)} <button class="btn btn-sm" id="sbReload">Reload the Scene builder</button>`, true);
+    banner(`Save failed: ${esc(e.message)} <button class="btn" id="sbReload">Reload the Scene builder</button>`, true);
     $("#sbReload")?.addEventListener("click", () => { banner(""); loadScene(); });
+    return false;
   } finally {
     btn.disabled = false;
   }
-};
+}
 
 // The component builder (compbuilder.js, loaded on first use — it brings
 // three.js): a dialog over the Scene tab. A saved part is registered with
@@ -343,7 +356,7 @@ async function buildComponent(type) {
     } catch (_) {}
     onSelect(sbSel || {});
     if (r.deleted) return banner(`Deleted the component ${esc(r.deleted)} (components/${esc(r.deleted)}/).`);
-    banner(`Saved ${esc(r.type)} to components/${esc(r.type)}/ — it is in New component now.`
+    banner(`Saved ${esc(r.type)} to components/${esc(r.type)}/. It is in New component now.`
       + (type ? " Parts already placed show the change when the Scene builder reloads." : ""));
     $("#sbFrame").contentWindow?.__sbOpenInsert?.();
   }, inUse: (t) => Object.entries($("#sbFrame").contentWindow?.builderState?.components || {})   // saved or not
@@ -372,19 +385,17 @@ async function meshesSettled(w, ms = 180000, still = 3) {
   return false;
 }
 
-async function saveThumb(quiet) {
+// the project's picture on the Projects page: the 3D view, saved by itself
+// once its meshes settle
+async function saveThumb() {
   const png = snapshot();
-  if (!png) { if (!quiet) banner("The 3D view is not ready yet.", true); return; }
+  if (!png) return;
   try {
     const r = await fetch(`/home/api/projects/${encodeURIComponent(PROJECT)}/thumb`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: png }),
     });
-    if (!r.ok) throw new Error(r.status);
-    thumbDone = true;
-    if (!quiet) banner("Saved this view as the project's picture.");
-  } catch (_) {
-    if (!quiet) banner("The Projects page cannot take a picture on this unit yet.", true);
-  }
+    if (r.ok) thumbDone = true;
+  } catch (_) { /* no picture this time; the next load tries again */ }
 }
 
 // Settings window. /info carries every part's window (its schema), so
@@ -422,7 +433,7 @@ async function openParams(name, force = false) {
     if (s.kind === "camera") { camKinds.set(name, true); return openParams(name, true); }
   }
   if (!s.fields.length) {
-    body.innerHTML = `<div class="muted">${esc(s.type)} has no settings — it is placed, not connected.</div>`;
+    body.innerHTML = `<div class="muted">${esc(s.type)} has no settings: it is placed, not connected.</div>`;
     foot.hidden = true;
     return;
   }
@@ -491,7 +502,7 @@ function wireColbox(el, name, f, win) {
   list.innerHTML = Object.entries(el._boxes).map(([sol, bs]) => bs.map((_, i) =>
     (multi ? `<div class="section-label">${esc(sol)} · box ${i + 1}</div>` : "")
     + row("Size (mm)", "scale", sol, i) + row("Center (mm)", "pose", sol, i)).join("")).join("")
-    + `<button class="btn btn-ghost btn-sm" data-colbox-reset>Use the ${f.default && Object.keys(f.default).length ? "library's" : "model's"} box</button>`;
+    + `<button class="btn" data-colbox-reset>Use the ${f.default && Object.keys(f.default).length ? "library's" : "model's"} box</button>`;
   const fill = () => {
     for (const inp of list.querySelectorAll("input[data-cb]")) {
       if (inp === document.activeElement) continue;
@@ -506,7 +517,7 @@ function wireColbox(el, name, f, win) {
     sb()?.__sbColBoxEdit?.(name, on.checked ? el._boxes : null, changed, frame ? { from: wr.right - fr.left, to: fr.width } : null);
   };
   on.onchange = () => {
-    on.nextElementSibling.textContent = on.checked ? "Shown in the 3D view — drag a face" : "Off";
+    on.nextElementSibling.textContent = on.checked ? "Shown in the 3D view, drag a face" : "Off";
     list.hidden = !on.checked;
     if (on.checked) {
       colEditEnd = () => sb()?.__sbColBoxEdit?.(null);
@@ -544,7 +555,7 @@ function wireColbox(el, name, f, win) {
 function paramsSaved(r) {
   if (!(r.builder_keys || []).length) baseSig = r.scene_sig;
   else {
-    banner(`Saved ${esc(r.builder_keys.join(", "))}. The Scene builder still shows the old value — reload it before you move anything (its unsaved changes are dropped). <button class="btn btn-sm" id="sbReload">Reload the Scene builder</button>`);
+    banner(`Saved ${esc(r.builder_keys.join(", "))}. The Scene builder still shows the old value. Reload it before you move anything (its unsaved changes are dropped). <button class="btn btn-sm" id="sbReload">Reload the Scene builder</button>`);
     $("#sbReload")?.addEventListener("click", () => { banner(""); loadScene(); });
   }
   if (r.changed.length) loadInfo();
@@ -553,14 +564,14 @@ function paramsSaved(r) {
 // I/O wiring: [[pin, value, wait], …] as rows of pin · 0/1 · wait (s).
 const PINS = 16;
 function ioRow([pin, val, wait] = [null, 1, 0.25]) {
-  const pinOpts = `<option value="" ${pin == null ? "selected" : ""}>—</option>` +
+  const pinOpts = `<option value="" ${pin == null ? "selected" : ""}>None</option>` +
     Array.from({ length: PINS }, (_, i) => `<option value="${i}" ${pin === i ? "selected" : ""}>Out ${i}</option>`).join("");
-  const valOpts = ["", 0, 1].map(v => `<option value="${v}" ${(val ?? "") === v ? "selected" : ""}>${v === "" ? "—" : v ? "1 · on" : "0 · off"}</option>`).join("");
+  const valOpts = ["", 0, 1].map(v => `<option value="${v}" ${(val ?? "") === v ? "selected" : ""}>${v === "" ? "None" : v ? "1 · on" : "0 · off"}</option>`).join("");
   return `<div class="dv-io-row">
     <select class="input" data-io="pin" aria-label="Output pin">${pinOpts}</select>
     <select class="input" data-io="val" aria-label="Value">${valOpts}</select>
     <input class="input" data-io="wait" inputmode="decimal" value="${esc(wait ?? 0)}" aria-label="Wait (s)"/><span class="muted dv-small">s</span>
-    <button class="btn btn-ghost btn-icon" data-io-del title="Remove this step"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    <button class="btn btn-icon" data-io-del title="Remove this step" aria-label="Remove this step"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
   </div>`;
 }
 function ioValue(el) {
@@ -620,14 +631,14 @@ function fieldHtml(f, portList = []) {
     const rows = Array.isArray(v) && v.length ? v : [[null, 1, 0.25]];
     input = `<div class="dv-io" id="${id}" data-key="${esc(f.key)}">
       <div class="dv-io-head muted dv-small"><span>Pin</span><span>Value</span><span>Wait</span></div>
-      ${rows.map(ioRow).join("")}<button class="btn btn-ghost btn-sm" data-io-add>+ Add a step</button></div>`;
+      ${rows.map(ioRow).join("")}<button class="btn" data-io-add>+ Add a step</button></div>`;
   } else if (f.kind === "bool") {
     input = `<label class="switch"><input type="checkbox" id="${id}" data-key="${esc(f.key)}" ${f.value ? "checked" : ""}/>
       <span>${f.key === "simulation" ? (f.value ? "Simulated" : "Real device") : (f.value ? "On" : "Off")}</span></label>`;
   } else if (f.kind === "enum") {
     const opts = (f.options || []).slice();
     if (!opts.includes(v)) opts.unshift(v);          // unset ("") or a value the list does not know
-    input = `<select class="input" id="${id}" data-key="${esc(f.key)}">${opts.map(o => `<option value="${esc(o)}" ${o === v ? "selected" : ""}>${esc(o || "— none —")}</option>`).join("")}</select>`;
+    input = `<select class="input" id="${id}" data-key="${esc(f.key)}">${opts.map(o => `<option value="${esc(o)}" ${o === v ? "selected" : ""}>${esc(o || "None")}</option>`).join("")}</select>`;
   } else if (f.kind === "serial") {
     input = `<input class="input mono" id="${id}" data-key="${esc(f.key)}" list="${id}_l" value="${esc(v)}" placeholder="/dev/serial/by-id/…" spellcheck="false"/>
       <datalist id="${id}_l">${portList.map(p => `<option value="${esc(p.port)}">${esc(p.description)}</option>`).join("")}</datalist>`;
@@ -673,11 +684,14 @@ async function setView(v) {
   side = v === "recipes" || v === "replay" ? v : null;
   if (v) { $("#dvMain").dataset.wv = v; openScene(); } else delete $("#dvMain").dataset.wv;
   $$("#wfSeg button").forEach(b => b.classList.toggle("on", b.dataset.wv === v));
+  $("#wfSel").value = v;
   syncFrame(); placeView();
-  renderRun(); showWfMsg();
+  showWfMsg();
   if (v === "flow") openChart();
 }
 $$("#wfSeg button").forEach(b => b.onclick = () => setView(b.dataset.wv));
+// a portrait tablet: the same four views as a dropdown (the switch doesn't fit)
+$("#wfSel").onchange = async (e) => { await setView(e.target.value); e.target.value = wv; };
 
 async function openChart() {
   try { wf = await api("/workflow"); } catch (e) { banner(`Flowchart: ${esc(e.message)}`, true); }
@@ -706,6 +720,21 @@ function openHmi() {
 }
 $("#hmiOpen").href = `${pageUrl()}&pendant=1`;
 $("#hmiReload").onclick = () => { $("#hmiFrame").src = `${pageUrl()}&pendant=1&hosted=1`; };
+// The project's two screens, Main and Parameters: the bar's switch presses the
+// pendant's own tab (its rail is hidden here) and follows it when the page
+// changes it itself (Parameters before launch, Main once launched).
+const hmiDoc = () => $("#hmiFrame").contentDocument;
+function hmiSync() {
+  const on = hmiDoc()?.querySelector(".pendant-tab.active")?.dataset.ptab;
+  if (on && on !== "project" && on !== "params") hmiDoc().querySelector('.pendant-tab[data-ptab="project"]')?.click();
+  $$("#hmiSeg button").forEach(b => b.classList.toggle("on", b.dataset.ptab === (on === "params" ? "params" : "project")));
+}
+$$("#hmiSeg button").forEach(b => b.onclick = () => { hmiDoc()?.querySelector(`.pendant-tab[data-ptab="${b.dataset.ptab}"]`)?.click(); hmiSync(); });
+$("#hmiFrame").addEventListener("load", () => {
+  const rail = hmiDoc()?.getElementById("pendantRail");
+  if (rail) new MutationObserver(hmiSync).observe(rail, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  hmiSync();
+});
 
 // ── 4 · Calibration ─────────────────────────────────────────────────
 function openCalibration() {
@@ -722,7 +751,7 @@ function setCalView(on) {
   b.setAttribute("aria-pressed", on);
   b.classList.toggle("btn-primary", on);
   b.querySelector("span").textContent = on ? "Hide 3D" : "Show 3D";
-  b.title = on ? "Close the 3D view; the calibration page takes the full width again" : "The bench in 3D beside the calibration page, following the real robot";
+  b.title = on ? "Close the 3D view; the calibration page takes the full width again" : "The bench in 3D beside the calibration page, following the real system";
   syncFrame(); placeView();
   liveTick();
 }
@@ -766,7 +795,7 @@ async function liveTick() {
         w.__sbJointsChip?.(r.joints);
         w.__markDirty?.();
         const src = simJ ? "sim" : "real";
-        if (liveSeen !== src) liveMsg(simJ ? "sim" : "ok", simJ ? "Live: the simulated calibration run" : "Live: the real robot");
+        if (liveSeen !== src) liveMsg(simJ ? "sim" : "ok", simJ ? "Live: the simulated calibration run" : "Live: the real system");
         liveSeen = src;
       } else {
         liveMsg("warn", `Not live: ${r.error || "no answer"}`);
@@ -832,7 +861,7 @@ function watchLine(line, onChange) {
 function relayBuilder(w) {
   const doc = w.document;
   const take = (card) => {
-    const text = [card.querySelector(".msg-title")?.textContent, card.querySelector(".msg-text")?.textContent].filter(Boolean).join(" — ");
+    const text = [card.querySelector(".msg-title")?.textContent, card.querySelector(".msg-text")?.textContent].filter(Boolean).join(". ");
     if (text) toast(text, card.dataset.level || "info");
     card.querySelector(".msg-x")?.click();
   };
@@ -852,18 +881,18 @@ function relayBuilder(w) {
   }
   const ls = w.document.getElementById("sbLoadStatus");       // "Importing scene n/N"
   if (ls) new MutationObserver(() => {
-    const t = ls.style.display === "none" ? "" : ls.textContent.trim();
-    if (t) notify({ id: "sbload", level: "info", label: "Scene", text: t }); else unnotify("sbload");
-  }).observe(ls, { attributes: true, childList: true, subtree: true, characterData: true });
+    const t = ls.hidden || ls.style.display === "none" ? "" : ls.textContent.trim();
+    // the builder shows it over its own 3D view (never in the top bar); done: back to Scene
+    if (!t) { syncFrame(); setTimeout(sceneMark, 300); }       // a finished load puts the builder back on Scene: Recipes / Replay stay
+  }).observe(ls, { attributes: true, attributeFilter: ["hidden", "style"], childList: true, subtree: true, characterData: true });
 }
 
 let wfMsg = null, wfKey = "";
 function relayWorkflow() {
   const d = $("#wfFrame").contentDocument;
-  watchLine(d?.getElementById("deskMsg"), (m) => { wfMsg = m; showWfMsg(); });
-  const ctl = d?.getElementById("controls");
-  if (ctl) new MutationObserver(renderRun).observe(ctl, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
-  renderRun();
+  // embedded, the project page's messages go to its head row's line, and that row is
+  // hidden here (two bars at most): they show in this page's top bar instead
+  watchLine(d?.getElementById("deskHeadMsg") || d?.getElementById("deskMsg"), (m) => { wfMsg = m; showWfMsg(); });
 }
 const onProjectPage = () => tab === "workflow" && !wv;
 // To the project page; false when it couldn't go (an unsaved flowchart kept open).
@@ -872,58 +901,171 @@ async function goProjectPage() {
   await setView("");
   return onProjectPage();
 }
+// ── the bar's right end: Files, GitHub, the same on every tab ─
+// The project page's own windows, opened here, over whichever tab is up.
+$("#dvFiles").onclick = () => openFileBrowser({ wsName: PROJECT, mode: "browse", toast, title: `Files of ${PROJECT}` });
+$("#dvGithub").onclick = () => openGithub(PROJECT);       // logged out: the dialog's 401 says so
+// GitHub's dot while the project has changes not saved to GitHub (as on its card)
+async function ghDot() {
+  let s = null;
+  try { s = (await apiFetch("/github_summary"))?.[PROJECT]; } catch (_) {}
+  const b = $("#dvGithub"), what = !s?.unsaved ? "" : s.linked ? "changes not saved to GitHub" : "not on GitHub yet";
+  b.classList.toggle("gh-unsaved", !!what);
+  b.title = `GitHub: save versions, push, pull, restore${what ? `. Now: ${what}.` : ""}`;
+}
+window.addEventListener("github-changed", ghDot);
+
+// ── Running the project: the bar's left end, on every tab ────────────
+// Launch (the run's parameters first, when the project has any), then the
+// run controls, as on the project page (workspace.js renderControls): one
+// place, so the Workflow (Project, Flowchart, Replay) can be watched while
+// it runs. Park and Kill are hold-to-activate (wireCommand).
+const cmdApi = () => `/workspace/${encodeURIComponent(PROJECT)}/cmd`;
+const sendCmd = (cmd, kwargs) => apiFetch(cmdApi(), { method: "POST", body: JSON.stringify(kwargs ? { cmd, kwargs } : { cmd }) });
+let runKey = "";
+function setLaunch(s) {
+  const st = String(s || "").toUpperCase(), booting = isBooting(st) || status._orch?.boot?.phase === "starting";
+  const up = isLaunched(st), parking = st === "PARKING", active = isRunning(st) || parking;
+  const key = `${st}|${booting}|${!!status.replan}`;
+  if (key === runKey) return;
+  runKey = key;
+  const box = $("#dvRun");
+  box.innerHTML = "";
+  const add = (label, cmd, cls, opts = {}) => {
+    const b = document.createElement("button");
+    b.className = `btn ${cls || ""}`.trim();
+    b.innerHTML = `<span class="dv-blbl">${esc(label)}</span>`;
+    b.setAttribute("aria-label", label);
+    if (opts.title) b.title = opts.title;
+    if (opts.disabled) b.disabled = true;
+    wireCommand(b, cmd, opts.run || (async () => { await sendCmd(cmd); await pollStatus(); }));
+    box.appendChild(b);
+    return b;
+  };
+  if (st === "UNKNOWN") return;
+  if (booting) {
+    box.innerHTML = `<span class="dv-run-note">Starting…</span>`;
+    return;
+  }
+  if (!up) {
+    const b = document.createElement("button");
+    b.className = "btn btn-primary";
+    b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg><span class="dv-blbl">Launch</span>`;
+    b.title = "Launch the project: set its run parameters, then it is ready to Start";
+    b.setAttribute("aria-label", "Launch");
+    b.onclick = launchFlow;
+    box.appendChild(b);
+    return;
+  }
+  add(isStarted(st) ? "Resume" : "Start", "start", "btn-primary", { disabled: !canStart(st), run: async () => {
+    if (!await deviceFaultGate(PROJECT, isStarted(st) ? "Resume" : "Start")) return false;
+    let kw;
+    try { kw = (await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/launch_config`)).kwargs_values; } catch (_) {}
+    await sendCmd("start", kw && Object.keys(kw).length ? kw : undefined);
+    await pollStatus();
+  } });
+  add("Pause", "pause", "", { disabled: !active });
+  add("Park", "park", "btn-warn", { disabled: !active || parking });
+  add("Replan", "replan", "", { disabled: !active, title: "Take items out of the run and plan again (on the Workflow's Project view)", run: async () => {
+    // the Replan choice lives on the project page: open it there and press its Replan
+    if (!(await goProjectPage())) return false;
+    const d = $("#wfFrame").contentDocument;
+    const rb = [...(d?.querySelectorAll("#controls button") || [])].find((x) => /^Replan/.test(x.textContent));
+    rb ? rb.click() : toast("Replan isn't available right now", "warn");
+    return false;
+  } });
+  add("Kill", "kill", "btn-danger", { title: "Stop the run and close the project's program (hold)" });
+}
+
+// Launch: the scene saved first if it has edits, then the run's parameters (the
+// project's own setup screen or the form from launch.yaml) over the page, then
+// launch. A project with no parameters launches straight away.
+let launchOv = null;
+async function launchFlow() {
+  if (sceneUnsaved()) {
+    const ok = await window.confirmDialog?.({ title: "Save the scene first?", icon: "warning", variant: "primary",
+      message: "The scene has changes not saved to the project. Launch runs the saved scene files.",
+      confirm: "Save and continue", cancel: "Cancel" });
+    if (!ok) return;
+    if (!(await saveScene())) return;
+  }
+  let cfg;
+  try { cfg = await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/launch_config`); }
+  catch (e) { toast(`Couldn't read the run's parameters: ${e.message || e}`, "bad"); return; }
+  const schema = cfg.kwargs_schema || {};
+  const hasParams = !!schema._setup || Object.keys(schema).some((k) => !k.startsWith("_"));
+  if (!hasParams) return doLaunch(null);
+  if (!launchOv) {
+    launchOv = document.createElement("div");
+    launchOv.className = "modal-overlay";
+    launchOv.innerHTML = `<div class="modal dv-launch" role="dialog" aria-modal="true" aria-labelledby="dvLaunchTitle">
+        <div class="modal-head"><h3 id="dvLaunchTitle"></h3>
+          <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+        <div class="modal-body"><div class="hint">Set the run's parameters. Set &amp; Launch saves them and launches the project; then Start begins the run.</div>
+          <div class="kwargs-form" id="dvLaunchForm"></div></div>
+        <div class="modal-foot"><button class="btn" data-close>Cancel</button><div class="spacer"></div>
+          <button class="btn" id="dvLaunchReset">Reset all</button><button class="btn btn-primary" id="dvLaunchGo">Set &amp; Launch</button></div></div>`;
+    document.body.appendChild(launchOv);
+    const shut = () => launchOv.classList.remove("show");
+    launchOv.addEventListener("click", (e) => { if (e.target === launchOv || e.target.closest("[data-close]")) shut(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && launchOv.classList.contains("show")) shut(); });
+  }
+  const form = $("#dvLaunchForm");
+  $("#dvLaunchTitle").textContent = `Launch ${info?.label || PROJECT}`;
+  form._kwargsSig = null;
+  renderKwargsForm(form, schema, cfg.kwargs_values || {}, false, PROJECT);
+  $("#dvLaunchReset").onclick = () => { form._kwargsSig = null; renderKwargsForm(form, schema, {}, false, PROJECT); };
+  const go = $("#dvLaunchGo");
+  go.onclick = async () => {
+    const errs = validateKwargsForm(form, schema);
+    if (errs.length) { toast(errs[0].key ? `${errs[0].message} (${errs[0].key})` : errs[0].message, "bad"); return; }
+    const vals = readKwargsForm(form);
+    go.disabled = true; go.textContent = "Launching…"; form.inert = true;
+    try {
+      if (await doLaunch(vals)) launchOv.classList.remove("show");
+    } finally { go.disabled = false; go.innerHTML = "Set &amp; Launch"; form.inert = false; }
+  };
+  launchOv.classList.add("show");
+}
+async function doLaunch(vals) {
+  try {
+    if (vals) await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/kwargs`, { method: "POST", body: JSON.stringify({ kwargs_values: vals }) });
+    await sendCmd("launch");
+    await pollStatus();
+    return true;
+  } catch (e) { toast(`Not launched: ${e.message || e}`, "bad"); return false; }
+}
+
+// The scene as last loaded or saved: Launch asks first when the builder holds edits not saved.
+// (sceneSnap is declared at the top: loadScene clears it)
+function sceneNow() {
+  try {
+    const w = $("#sbFrame").contentWindow;
+    if (!w?.__sbConfigByFile || !w.__projectBundle || w.__importBusy !== false) return null;
+    return JSON.stringify(w.__sbConfigByFile());
+  } catch (_) { return null; }
+}
+const sceneMark = () => { sceneSnap = sceneNow(); sceneDot(); };
+function sceneUnsaved() { const n = sceneNow(); return n != null && sceneSnap != null && n !== sceneSnap; }
+function sceneDot() {
+  if (sceneSnap == null) { sceneSnap = sceneNow(); return; }      // loaded since: that is the saved scene
+  const u = sceneUnsaved(), b = $("#sbSave");
+  b.classList.toggle("dv-unsaved", u);
+  if (!b.disabled) b.title = u ? "The scene has changes not saved to the project. Write them into its scene files."
+    : "Write the builder's scene into the project's scene files";
+}
+setInterval(() => { if (tab === "scene" && !document.hidden) sceneDot(); }, 2000);
+
 function showWfMsg() {
-  const m = wfMsg && (wfMsg.urgent || wfMsg.level === "warn") ? wfMsg : null;
-  $('#dvRail [data-tab="workflow"]').classList.toggle("attn", !!m && !onProjectPage());
-  const k = m && !onProjectPage() ? `${m.level}|${m.text}` : "";
+  const here = onProjectPage();
+  const m = wfMsg && (here || wfMsg.urgent || wfMsg.level === "warn") ? wfMsg : null;
+  $('#dvRail [data-tab="workflow"]').classList.toggle("attn", !!m && !here);
+  const k = m ? `${here}|${m.level}|${m.text}` : "";
   if (k === wfKey) return;
   wfKey = k;
   if (!k) return unnotify("wf");
   notify({ id: "wf", level: m.level, label: "Workflow", text: m.text,
-           actions: [{ label: "Open Workflow", primary: true, wire: (b) => { b.onclick = () => { unnotify("wf"); goProjectPage(); }; } }] });
-}
-
-// The strip mirrors the sidebar's buttons. A tap presses the sidebar's
-// own (its gates, run parameters and sounds); Park and Kill are held here
-// (a hold can't be passed on) and send the command. Start with a device
-// down, and Replan, open their dialogs — on the project page.
-function renderRun() {
-  const box = $("#dvRun");
-  const ctl = $("#wfFrame").contentDocument?.getElementById("controls");
-  box.hidden = !ctl || !ctl.children.length || onProjectPage();
-  if (box.hidden) return;
-  const src = [...ctl.children].filter(el => el.matches("button, .ctrl-starting") && el.textContent.trim() !== "Parameters");
-  const key = src.map(el => `${el.textContent}|${el.disabled}`).join(";");
-  if (box.dataset.key === key) return;
-  box.dataset.key = key;
-  box.innerHTML = "";
-  for (const el of src) {
-    const label = el.textContent.trim();
-    if (!el.matches("button")) { box.insertAdjacentHTML("beforeend", `<span class="muted dv-small">${esc(label)}</span>`); continue; }
-    const verb = label.toLowerCase();
-    const b = document.createElement("button");
-    b.className = el.className.split(/\s+/).filter(c => /^btn/.test(c)).join(" ");
-    b.textContent = label;
-    b.disabled = el.disabled;
-    if (el.title && !/^Hold /.test(el.title)) b.title = el.title;
-    if (verb === "park" || verb === "kill") {
-      wireCommand(b, verb, async () => {
-        await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/cmd`, { method: "POST", body: JSON.stringify({ cmd: verb }) });
-        pollStatus();
-      });
-    } else {
-      b.onclick = async () => {
-        let there = verb === "replan";
-        if (verb === "start" || verb === "resume") {
-          const st = await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/status`).catch(() => ({}));
-          there = !!st.devices_summary?.blocking;
-        }
-        if (there && !(await goProjectPage())) return;    // its dialog opens where it shows
-        el.click();
-      };
-    }
-    box.appendChild(b);
-  }
+           actions: here ? [] : [{ label: "Open Workflow", primary: true, wire: (b) => { b.onclick = () => { unnotify("wf"); goProjectPage(); }; } }] });
 }
 
 // Tools: the bench's other programs, as the old start page linked them —
@@ -944,7 +1086,7 @@ function setTools() {
   };
   link("#toolJupyter", `http://${h}:8888/doc/workspaces/auto`);
   const lab = field(robot, "ip") || (net && `${net}.10`);
-  link("#toolLab", lab && `http://${lab}/`, "Set the robot's ip in its Settings (Scene)");
+  link("#toolLab", lab && `http://${lab}/`, "Set the system's IP address in its Settings (Scene)");
   link("#toolVision", srv ? `http://${field(srv, "ip")}:${field(srv, "port") || 80}/playground` : net && `http://${net}.40/`,
        "No vision server: add a vision_server component and set its IP address (Scene)");
 }
@@ -974,7 +1116,7 @@ function noConnection() {
   const one = bad[0];
   notify({ id: "noconn", level: "bad", label: "Devices",
            title: bad.length === 1 ? `${one.name} has no connection set` : `${bad.length} devices have no connection set`,
-           text: bad.map(c => `${c.name} — ${c.no_connection.text}`).join(" "),
+           text: bad.map(c => `${c.name}: ${c.no_connection.text}`).join(" "),
            actions: [{ label: `Open ${one.name}'s Settings`, primary: true,
                        wire: (b) => { b.onclick = () => window.__dvOpenSettings(one.name); } }] });
 }
@@ -988,7 +1130,9 @@ async function pollStatus() {
   const s = status.state || "NOT_LAUNCHED";
   const pill = $("#dvState");
   pill.className = `pill ${stateVariant(s)}`;
+  pill.title = stateLabel(s);                 // a narrow bar shows the dot only
   pill.innerHTML = `<span class="dot ${stateVariant(s)}"></span><span>${esc(stateLabel(s))}</span>`;
+  setLaunch(s);
 }
 
 async function boot() {
@@ -999,14 +1143,50 @@ async function boot() {
   try {
     await loadInfo();
   } catch (e) {
-    banner(`${esc(e.message)} — <a href="/">back to projects</a>`, true);
+    banner(`${esc(e.message)}. <a href="/">back to projects</a>`, true);
     return;
   }
   await pollStatus();
   setInterval(pollStatus, 2000);
+  ghDot();
+  setInterval(ghDot, 30000);
   loadWorkflowPage();
   let t = location.hash.slice(1);
   if (!TABS.includes(t)) { try { t = localStorage.getItem("dv_tab"); } catch (_) {} }
   showTab(t);
 }
 boot();
+
+// ── the bar fits by measuring, not by a fixed width ──────────────────
+// Each step (dev.css data-fit) gives a little room: the long words, the state
+// pill's word, the words of Tools/Files/GitHub, of Launch/Reload/Open,
+// the tabs' padding. Only the steps needed are taken; the project's name
+// shortens only when the bar is full even then.
+const FIT_STEPS = 7;
+let fitQueued = false;
+function fitBar() {
+  fitQueued = false;
+  const bar = $("#dvBar");
+  if (!bar || !bar.clientWidth) return;
+  bar.classList.add("dv-measure");
+  const pr = parseFloat(getComputedStyle(bar).paddingRight) || 0;
+  const need = () => {                 // the content's own width (fractions too), the spacer closed
+    const b = bar.getBoundingClientRect(), last = [...bar.children].filter((c) => c.offsetParent).pop();
+    return last ? last.getBoundingClientRect().right + pr - b.left <= b.width : true;
+  };
+  let lv = 0;
+  for (; lv <= FIT_STEPS; lv++) {
+    bar.dataset.fit = Array.from({ length: lv }, (_, i) => String(i + 1)).join(" ");
+    if (need()) break;
+  }
+  bar.classList.remove("dv-measure");
+}
+function queueFit() { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitBar); } }
+{
+  const bar = $("#dvBar");
+  new ResizeObserver(queueFit).observe(bar);
+  new MutationObserver((ms) => { if (ms.some((m) => m.target !== bar)) queueFit(); })
+    .observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  new MutationObserver(queueFit).observe($("#dvMain"), { attributes: true, attributeFilter: ["data-tab", "data-wv"] });
+  document.fonts?.ready?.then(queueFit);
+}

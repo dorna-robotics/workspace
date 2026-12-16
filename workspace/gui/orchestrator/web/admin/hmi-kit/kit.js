@@ -86,18 +86,21 @@ export const kitCss = `
 .hmi input[type=number] { -moz-appearance:textfield; appearance:textfield; }
 /* a unit dropdown ("ppm"/"ppb") must always show in full */
 .hmi select.unit { flex:0 0 auto; width:80px; padding-left:8px; padding-right:4px; }
-.hmi .row { display:flex; gap:var(--space-3); align-items:center; }
+.hmi .row { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; }
+/* a row of buttons in a narrow column: each keeps its words on one line, the row wraps */
+.hmi .row > button { flex:1 1 auto; }
 .hmi .row > input[type=number] { flex:1 1 auto; min-width:0; width:auto; }
 
 /* buttons — the platform's .btn */
-.hmi button { cursor:pointer; font:inherit; font-size:var(--text-md); font-weight:500;
+.hmi button { cursor:pointer; font:inherit; font-size:var(--text-md); font-weight:500; white-space:nowrap;
   padding:7px 14px; border:none; border-radius:var(--radius-sm);
   background:var(--surface2); color:var(--text);
   transition:background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
 .hmi button:hover { background:var(--surface3); }
 .hmi button:focus-visible { outline:none; box-shadow:var(--glow); }
-.hmi button.del { background:none; color:var(--muted); padding:4px 8px; }
-.hmi button.del:hover { color:var(--red); background:none; }
+.hmi button:disabled { opacity:.45; cursor:not-allowed; }
+.hmi button.del { color:var(--muted); padding:4px 8px; }
+.hmi button.del:hover { color:var(--red); }
 .hmi button.pos { font-family:ui-monospace,Menlo,Consolas,monospace; }
 .hmi button.pos.armed { background:var(--accent); color:#fff; }
 .hmi button.pos.armed:hover { background:var(--accent-h); }
@@ -228,11 +231,11 @@ export const esc = (s) => String(s == null ? "" : s)
   .replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // Volumes print as mL with trailing zeros trimmed: 1.234 / 0.0056 mL.
-export const mL = (v) => (v == null || !isFinite(v)) ? "—"
+export const mL = (v) => (v == null || !isFinite(v)) ? "-"
   : ((v >= 1 ? v.toFixed(3) : v.toFixed(4)).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") + " mL");
 
-// Concentration with its unit, em-dash when absent.
-export const fmtC = (v, u) => (v == null || v === "") ? "—" : `${v} ${u}`;
+// Concentration with its unit, a dash when absent.
+export const fmtC = (v, u) => (v == null || v === "") ? "-" : `${v} ${u}`;
 
 // The two units every concentration field offers.
 export const toPpb = (v, u) => u === "ppm" ? v * 1000 : v;

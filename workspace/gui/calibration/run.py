@@ -45,7 +45,6 @@ import traceback
 
 VIEW_PORT = 5996        # the bench's Display has nowhere to stream here; any free port
 STATUS_S = 0.25
-SIM_SPEED = 16.0        # a simulated run's clock (workspace.simclock.SPEEDS' fastest)
 LIFT_MM = 150.0
 # A tool rack's jig is in its tool seat: up off the jig, then out of the rack's open front.
 RACK_LIFT = [[0, 0, 20], [0.0, 130.0, 40]]
@@ -68,8 +67,6 @@ class Runner:
         self.bench = Bench(self.project_dir, port=VIEW_PORT)
         core = self.core
         if self.sim:
-            from workspace import simclock
-            simclock.set_speed(SIM_SPEED)                # nothing real waits on a simulated run
             # Nothing a simulated run measures is kept: its points go to a copy.
             cal = core.calibration
             fd, tmp = tempfile.mkstemp(prefix="calibration_sim_", suffix=".json")

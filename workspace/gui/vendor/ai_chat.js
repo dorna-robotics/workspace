@@ -1,6 +1,6 @@
 // The Dorna Robotics assistant — a side panel docked at the right (the page
 // narrows beside it), opened and collapsed from the top bar, on every page
-// once this robot is logged in (hidden in offline mode).
+// once this system is logged in (hidden in offline mode).
 // Talks to /ai/api (gui/ai/handlers.py): POST /chat streams NDJSON events
 // (text / think / tool / tool_done / image / excerpt / approve / approval /
 // ui / error / done). A picture a tool showed is drawn inline (click to
@@ -48,7 +48,8 @@
   }
 
   const ls = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
-               set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} } };
+               set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+               del(k) { try { localStorage.removeItem(k); } catch (_) {} } };
   let sid = ls.get(SID_KEY);
   let busy = false, loaded = false, enabled = false;
   let atts = [], attKey = 0;      // the files for the next message: {key, file, state: up|ok|bad, pct, rec, error, preview, xhr}
@@ -76,6 +77,9 @@
   const SPEAKER_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg>`;
   const PEN_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>`;
   const TRASH_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>`;
+  const CHEVRON_ICON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
+  const COPY_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>`;
+  const CHECK_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
   const CLOSE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
 
   // ── DOM ──────────────────────────────────────────────────────────
@@ -97,8 +101,10 @@
   }
   function syncToggles() {
     const open = enabled && !root.hidden;
+    // one tile on screen: the top bar's opens the panel and steps aside while
+    // it is open — the same tile at the panel's top left closes it
     for (const b of toggles) {
-      b.hidden = !enabled;
+      b.hidden = !enabled || open;
       b.setAttribute("aria-pressed", String(open));
       b.title = open ? "Collapse Dorna Robotics AI (Esc)" : "Open Dorna Robotics AI";
     }
@@ -108,19 +114,20 @@
   root.className = "ai-panel"; root.hidden = true;
   root.setAttribute("aria-label", "Dorna Robotics AI");
   root.innerHTML = `
-    <div class="ai-resize" title="Drag to resize"></div>
     <div class="ai-head">
-      <span class="ws-brand" aria-label="Dorna Robotics"><span class="ws-brand-mark"></span><span class="ws-brand-word"></span><span class="ws-brand-app">Robotics</span></span>
-      <span class="spacer"></span>
+      <button class="ai-tab" type="button" title="Collapse (Esc)" aria-label="Collapse Dorna Robotics AI">${TILE_ICON}</button>
+      <button class="ai-title" type="button" title="Recent chats" aria-label="Recent chats"><span class="ai-title-t">New chat</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
       <button class="ai-iconbtn ai-hist-btn" type="button" title="Recent chats" aria-label="Recent chats" aria-expanded="false">${HISTORY_ICON}</button>
       <button class="ai-iconbtn ai-new" type="button" title="New chat" aria-label="New chat">${NEW_ICON}</button>
-      <button class="ai-iconbtn ai-hide" type="button" title="Collapse (Esc)" aria-label="Collapse Dorna Robotics AI">${CLOSE_ICON}</button>
 
     </div>
     <div class="ai-hist" role="menu" aria-label="Recent chats" hidden></div>
     <div class="ai-log" aria-live="polite"></div>
+    <button class="ai-latest" type="button" title="Jump to the latest message" aria-label="Jump to the latest message" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg><span class="ai-latest-dot" aria-hidden="true"></span></button>
     <div class="ai-compose">
-      <div class="ai-out" role="status" hidden><b>Out of AI credits</b>Contact the Dorna team to add more. Your projects keep running as usual.</div>
+      <div class="ai-out" role="status" hidden><b>Out of AI credits</b>Contact the Dorna team (sales@dorna.ai) to add more. Your projects keep running as usual.</div>
       <div class="ai-atts" hidden></div>
       <div class="ai-compose-row">
         <button class="ai-iconbtn ai-attach" type="button" title="Attach files — images, PDFs, 3D models, vision models (up to 100 MB each)" aria-label="Attach files">${CLIP_ICON}</button>
@@ -130,7 +137,7 @@
       </div>
       <div class="ai-bar"><button class="ai-iconbtn ai-speak" type="button" aria-pressed="false">${SPEAKER_ICON}<span>Read aloud</span></button>
         <span class="spacer"></span><span class="ai-hint">Enter to send</span>
-        <button class="btn btn-ghost btn-sm ai-stop" type="button" hidden>Stop</button></div>
+        <button class="btn btn-sm ai-stop" type="button" hidden>Stop</button></div>
       <input class="ai-file" type="file" multiple hidden/>
     </div>
     <div class="ai-drop" hidden><div>Drop files to attach</div></div>`;
@@ -171,7 +178,61 @@
     flush(); close();
     return out.join("");
   }
-  const scrollDown = () => { log.scrollTop = log.scrollHeight; };
+  // Follow the conversation only while the reader is at the bottom: scrolled
+  // up to read something, an answer streaming in doesn't pull them away — a
+  // "jump to latest" button shows instead (with a dot once there's more below).
+  const latestBtn = $(".ai-latest");
+  let atBottom = true;
+  const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  function syncLatest(more) {
+    latestBtn.hidden = atBottom;
+    if (atBottom) latestBtn.classList.remove("more");
+    else if (more) latestBtn.classList.add("more");
+    latestBtn.style.bottom = ($(".ai-compose").offsetHeight + 14) + "px";
+  }
+  const scrollDown = (force) => {
+    if (force === true || atBottom) { log.scrollTop = log.scrollHeight; atBottom = true; syncLatest(); }
+    else syncLatest(true);
+  };
+  log.addEventListener("scroll", () => { atBottom = nearBottom(); syncLatest(); }, { passive: true });
+  // at the latest message, stay there while the view settles: the panel
+  // opening or resizing, the composer growing, a picture loading late
+  const pinLatest = () => { if (atBottom && !root.hidden) log.scrollTop = log.scrollHeight; };
+  new ResizeObserver(pinLatest).observe(log);
+  log.addEventListener("load", pinLatest, true);   // images in answers (load doesn't bubble: capture)
+  latestBtn.onclick = () => { log.scrollTo({ top: log.scrollHeight, behavior: "smooth" }); atBottom = true; syncLatest(); };
+  // copy to the clipboard — the robot's pages are plain http on the network,
+  // where navigator.clipboard isn't there: a hidden textarea then
+  async function copyText(t) {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); return true; } } catch (_) {}
+    const ta = document.createElement("textarea");
+    ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (_) {}
+    ta.remove();
+    return ok;
+  }
+  function copyBtn(get, label) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ai-copy"; b.title = label || "Copy"; b.setAttribute("aria-label", label || "Copy");
+    b.innerHTML = `${COPY_ICON}<span>Copy</span>`;
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      const ok = await copyText(typeof get === "function" ? get() : String(get || ""));
+      b.innerHTML = ok ? `${CHECK_ICON}<span>Copied</span>` : `${COPY_ICON}<span>Couldn't copy</span>`;
+      b.classList.toggle("done", ok);
+      clearTimeout(b._t); b._t = setTimeout(() => { b.innerHTML = `${COPY_ICON}<span>Copy</span>`; b.classList.remove("done"); }, 1600);
+    };
+    return b;
+  }
+  // the chat's name in the header (the name in Recent chats)
+  let title = null;
+  function setTitle(t) {
+    title = t ? String(t).replace(/\s+/g, " ").trim().slice(0, 80) : null;
+    const el = $(".ai-title-t");
+    el.textContent = title || "New chat";
+    $(".ai-title").title = (title ? title + " — " : "") + "Recent chats";
+  }
   // an image from /ai/api: a plain src, or — when the orchestrator token is
   // on (an <img> can't send its header) — fetched with it into a blob URL
   function authImg(img, url) {
@@ -267,7 +328,34 @@
     }
     return c;
   }
-  function userBubble(text, files) {
+  // a time in the chat: the robot's clock, the platform's format (vendor/time.js)
+  function stampWhen(el, at, text, title) {
+    el.textContent = text || DornaTime.clock(at);
+    el.title = title || DornaTime.clock(at, true);
+  }
+  // a long text shows its first lines, fading out, with "Show more" under
+  // it; the button (or a click on `hit`) opens / closes the rest. Long = it
+  // overflows now, measured again whenever its size changes. One rule for
+  // every long thing in the chat: your message, an approval's command.
+  function clamp(box, text, hit) {
+    box.classList.add("ai-clamp"); text.classList.add("ai-clamp-text");
+    const more = document.createElement("button");
+    more.type = "button"; more.className = "ai-more";
+    const sync = () => {
+      const open = box.classList.contains("open");
+      more.innerHTML = `<span>${open ? "Show less" : "Show more"}</span>${CHEVRON_ICON}`;
+      more.setAttribute("aria-expanded", String(open));
+    };
+    const toggle = () => { box.classList.toggle("open"); sync(); };
+    more.onclick = (e) => { e.stopPropagation(); toggle(); };
+    text.after(more); sync();
+    new ResizeObserver(() => box.classList.toggle("long", box.classList.contains("open") || text.scrollHeight > text.clientHeight + 1)).observe(text);
+    hit.addEventListener("click", (e) => {
+      if (e.target.closest(".ai-file-chip, button, a, details") || String(getSelection())) return;   // a control, or selecting text
+      if (box.classList.contains("long")) toggle();
+    });
+  }
+  function userBubble(text, files, at) {
     log.querySelector(".ai-empty")?.remove();
     const d = document.createElement("div");
     d.className = "ai-msg user";
@@ -280,7 +368,27 @@
     const t = document.createElement("div");
     t.className = "ai-msg-text"; t.textContent = text;
     d.appendChild(t);
-    log.appendChild(d); scrollDown();
+    clamp(d, t, d);
+    // one turn = your message + everything that answers it; the message row
+    // is sticky inside its turn, so it stays on top while its answer scrolls
+    const turn = document.createElement("section");
+    turn.className = "ai-turn";
+    const meta = document.createElement("div");      // the row above it: when you asked; Copy on hover
+    meta.className = "ai-meta";
+    const when = document.createElement("span");
+    when.className = "ai-when";
+    if (at) stampWhen(when, at, null, "Asked " + DornaTime.clock(at, true));
+    meta.append(copyBtn(text, "Copy your message"), when);
+    const wrap = document.createElement("div");
+    wrap.className = "ai-turn-user";
+    wrap.append(meta, d);
+    turn.appendChild(wrap);
+    log.appendChild(turn); scrollDown(true);
+  }
+  // where the next answer / note goes: the open turn, or the log before any message
+  function host() {
+    const last = log.lastElementChild;
+    return last && last.classList.contains("ai-turn") ? last : log;
   }
   // a local line in the log (not sent, not saved)
   function note(msg, bad) {
@@ -288,7 +396,7 @@
     const d = document.createElement("div");
     d.className = "ai-note" + (bad ? " bad" : "");
     d.textContent = msg;
-    log.appendChild(d); scrollDown();
+    host().appendChild(d); scrollDown();
     return d;
   }
   function sealTools(el) {
@@ -315,14 +423,35 @@
   function assistantBubble() {
     const d = document.createElement("div");
     d.className = "ai-msg assistant";
-    log.appendChild(d);
+    const meta = document.createElement("div");      // the row above it: when it answered
+    meta.className = "ai-meta";
+    const ansWhen = document.createElement("span");
+    ansWhen.className = "ai-when";
+    meta.appendChild(ansWhen);
+    d.appendChild(meta);
+    host().appendChild(d);
     const api = {
-      el: d, textEl: null, textBuf: "", toolsEl: null, tools: {}, thinkEl: null,
+      el: d, textEl: null, textBuf: "", toolsEl: null, tools: {}, thinkEl: null, parts: [],
       seal() { sealTools(api.toolsEl); },
+      at: null,
+      stamp(at) { api.at = at || null; },
+      // the answer's own row under it: Copy (its words, as written)
+      finish() {
+        d.querySelector(":scope > .ai-acts")?.remove();
+        const words = api.parts.map((p) => p.text.trim()).filter(Boolean).join("\n\n");
+        if (api.at) stampWhen(ansWhen, api.at, null, "Answered " + DornaTime.clock(api.at, true));
+        else meta.remove();                             // a chat from before times were kept
+        if (!words) return;
+        const acts = document.createElement("div");
+        acts.className = "ai-acts";
+        acts.appendChild(copyBtn(() => words, "Copy this answer"));
+        d.appendChild(acts);
+      },
       text(delta) {
         api.thinkDone();
-        if (!api.textEl) { api.seal(); api.toolsEl = null; api.textEl = document.createElement("div"); api.textEl.className = "ai-text"; d.appendChild(api.textEl); api.textBuf = ""; }
+        if (!api.textEl) { api.seal(); api.toolsEl = null; api.textEl = document.createElement("div"); api.textEl.className = "ai-text"; d.appendChild(api.textEl); api.textBuf = ""; api.parts.push({ text: "" }); }
         api.textBuf += delta;
+        api.parts[api.parts.length - 1].text = api.textBuf;
         api.textEl.innerHTML = md(api.textBuf);
         scrollDown();
       },
@@ -338,6 +467,12 @@
         scrollDown();
       },
       thinkDone() { if (api.thinkEl) { api.thinkEl.querySelector("summary").textContent = "Thought process"; api.thinkEl = null; } },
+      // The working sign (three dots, last in the answer): on while the turn
+      // runs and nothing else in the answer moves. Words or thinking arriving
+      // take it away (readEvents); quiet() puts it back once the assistant goes
+      // silent again — unless an action runs (its own dot pulses) or an
+      // approval waits for the user.
+      quiet() { if (!d.querySelector('.ai-tool.running, .ai-approve[data-state="pending"]')) api.pending(); },
       pending() {
         if (d.querySelector(".ai-pending")) return;
         const p = document.createElement("div");
@@ -400,15 +535,30 @@
         return api.block(el);
       },
       // a hardware action waiting for the user: Approve / Decline
-      approve(id, label, text, state, live) {
+      // the card says what happens if approved, in plain words; the exact
+      // command / path / values sit under "Details" (with Copy)
+      approve(id, label, text, state, live, info) {
         let el = d.querySelector(`.ai-approve[data-id="${CSS.escape(id)}"]`);
         if (!el) {
+          info = info || {};
           el = document.createElement("div");
           el.className = "ai-approve"; el.dataset.id = id;
+          if (info.what) el.dataset.what = info.what;
           el.setAttribute("role", "group"); el.setAttribute("aria-label", "Approve this action");
-          el.innerHTML = `<div class="ai-ap-head"><span class="ai-ap-mark" aria-hidden="true">!</span><span class="ai-ap-q">Approve this action?</span></div>
-            <div class="ai-ap-text"></div><div class="ai-ap-foot"></div>`;
-          el.querySelector(".ai-ap-text").textContent = text || toolText(label);
+          el.innerHTML = `<div class="ai-ap-head"><span class="ai-ap-mark" aria-hidden="true"></span>
+              <div class="ai-ap-hd"><div class="ai-ap-k"></div><div class="ai-ap-title"></div><div class="ai-ap-proj"></div></div></div>
+            <details class="ai-ap-more"><summary>Details</summary><div class="ai-ap-body"><div class="ai-ap-text"></div></div></details>
+            <div class="ai-ap-foot"></div>`;
+          const detail = text || toolText(label);
+          const title = el.querySelector(".ai-ap-title");
+          title.textContent = info.title || detail;
+          clamp(el, title, title);
+          el.querySelector(".ai-ap-text").textContent = detail;
+          el.querySelector(".ai-ap-body").appendChild(copyBtn(detail, "Copy the details"));
+          if (!info.title) el.querySelector(".ai-ap-more").remove();   // an older card: its text is the title
+          const proj = info.project ? String(info.project).replace(/_+/g, " ") : "";
+          const pe = el.querySelector(".ai-ap-proj");
+          if (proj) pe.textContent = proj; else pe.remove();
           api.block(el);
         }
         api.approvalState(id, state, live);
@@ -419,7 +569,7 @@
         if (!el) return;
         el.dataset.state = state;
         el.querySelector(".ai-ap-mark").textContent = state === "approved" ? "✓" : state === "pending" && live ? "!" : "×";
-        el.querySelector(".ai-ap-q").textContent = state === "pending" && live ? "Approve this action?" : "Dorna Robotics AI asked to do this";
+        el.querySelector(".ai-ap-k").textContent = state === "pending" && live ? "Approve?" : state === "approved" ? "Approved" : "Not run";
         const foot = el.querySelector(".ai-ap-foot");
         if (state === "pending" && live) {
           foot.innerHTML = `<button type="button" class="btn btn-sm ai-ap-no">Decline</button><button type="button" class="btn btn-primary btn-sm ai-ap-ok">Approve</button>`;
@@ -450,8 +600,9 @@
     log.innerHTML = "";
     let b = null;
     items.forEach((it, n) => {
-      if (it.role === "user") { userBubble(it.text, it.files); return; }
+      if (it.role === "user") { userBubble(it.text, it.files, it.at); return; }
       b = assistantBubble();
+      b.stamp(it.at);
       const live = running && n === items.length - 1;
       for (const p of it.blocks || []) {
         if (p.kind === "text") b.text(p.text);
@@ -459,11 +610,11 @@
         else if (p.kind === "error") b.error(p.text);
         else if (p.kind === "image") b.image(p.shot, p.caption);
         else if (p.kind === "excerpt") b.excerpt(p);
-        else if (p.kind === "approve") b.approve(p.id, p.label, p.text, p.state, live);
+        else if (p.kind === "approve") b.approve(p.id, p.label, p.text, p.state, live, p);
       }
-      if (!live) b.seal();
+      if (!live) { b.seal(); b.finish(); }
     });
-    scrollDown();
+    scrollDown(true);
     return b;
   }
 
@@ -486,7 +637,7 @@
         method: "POST", headers: hdrs(true),
         body: JSON.stringify({ session: sid, text, context: Object.assign(pageContext(), extra || {}), attachments: ready.map((a) => a.rec.id) }),
       });
-      if (res.status === 401) { bubble.error("This robot isn't logged in any more — log in again (top right)."); window.dornaAccount?.refresh(true); return; }
+      if (res.status === 401) { bubble.error("This system isn't logged in any more — log in again (top right)."); window.dornaAccount?.refresh(true); return; }
       if (res.status === 409) {
         bubble.el.previousElementSibling?.remove(); bubble.el.remove();
         input.value = text;
@@ -507,7 +658,8 @@
       bubble.error("Connection lost: " + e.message);
     } finally {
       if (!following) {
-        bubble.unpend(); bubble.thinkDone(); bubble.seal();
+        bubble.unpend(); bubble.thinkDone(); bubble.seal(); bubble.finish();
+        if (!title) setTitle(text);
         setBusy(false);
         speakAnswer(bubble.el);
         window.dispatchEvent(new CustomEvent("ai-turn"));
@@ -516,6 +668,9 @@
     }
   }
 
+  // after these the turn goes on with nothing arriving for a while: the
+  // assistant is writing its next action, or waiting for its next words
+  const QUIET = new Set(["tool_pending", "tool_done", "approval", "image", "excerpt", "ui"]);
   async function readEvents(res, bubble) {
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
@@ -528,8 +683,9 @@
         const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
         if (!line) continue;
         let ev; try { ev = JSON.parse(line); } catch (_) { continue; }
-        if (ev.t !== "session" && ev.t !== "tool_pending") bubble.unpend();
+        if (ev.t !== "session" && ev.t !== "tool_pending" && ev.t !== "asked") bubble.unpend();
         handle(ev, bubble);
+        if (QUIET.has(ev.t)) bubble.quiet();
       }
     }
   }
@@ -537,6 +693,12 @@
   function handle(ev, bubble) {
     switch (ev.t) {
       case "session": if (ev.id && ev.id !== sid) { sid = ev.id; ls.set(SID_KEY, sid); } break;
+      case "asked": {                                   // the robot received the question
+        const w = bubble.el.closest(".ai-turn")?.querySelector(".ai-turn-user .ai-when");
+        if (w) stampWhen(w, ev.at, null, "Asked " + DornaTime.clock(ev.at, true));
+        break;
+      }
+      case "done": bubble.stamp(ev.at); break;
       case "text": bubble.text(ev.d); break;
       case "think": bubble.think(ev.d); break;
       case "tool": bubble.tool(ev.id, ev.label, "running"); break;
@@ -544,7 +706,7 @@
       case "error": bubble.error(ev.message); break;
       case "image": bubble.image(ev.shot, ev.caption); break;
       case "excerpt": bubble.excerpt(ev); break;
-      case "approve": bubble.approve(ev.id, ev.label, ev.text, "pending", true); break;
+      case "approve": bubble.approve(ev.id, ev.label, ev.text, "pending", true, ev); break;
       case "approval": bubble.approvalState(ev.id, ev.ok ? "approved" : "declined", false, ev.why); break;
       case "ui": onUi(ev); break;
     }
@@ -585,13 +747,14 @@
 
   async function follow(from, bubble) {
     setBusy(true);
+    bubble.quiet();
     try {
       const res = await fetch(API + "/attach?id=" + encodeURIComponent(sid) + "&from=" + from, { headers: hdrs(false) });
       if (res.ok && res.body) await readEvents(res, bubble);
     } catch (e) {
       bubble.error("Connection lost: " + e.message);
     } finally {
-      bubble.thinkDone(); bubble.seal();
+      bubble.unpend(); bubble.thinkDone(); bubble.seal(); bubble.finish();
       setBusy(false);
       window.dispatchEvent(new CustomEvent("ai-turn"));
     }
@@ -600,12 +763,13 @@
   async function loadSession() {
     const r = await fetch(API + "/session" + (sid ? "?id=" + encodeURIComponent(sid) : ""), { headers: hdrs(false) });
     if (r.status === 401) { window.dornaAccount?.refresh(true); return; }
-    if (r.status === 403) { loaded = true; log.innerHTML = ""; assistantBubble().error(((await r.json().catch(() => ({}))).error || "Not allowed")); return; }
+    if (r.status === 403) { loaded = true; log.innerHTML = ""; assistantBubble().error(((await r.json().catch(() => ({}))).error || "Not allowed") + " — set the orchestrator token in the admin page."); return; }
     const j = await r.json();
     sid = j.id; ls.set(SID_KEY, sid);
     loaded = true;
+    setTitle(j.title);
     const last = renderTranscript(j.transcript, j.busy);
-    if (j.robot) note(`This chat is from ${j.robot}. Your next message carries it on here, as this robot's own copy.`);
+    if (j.robot) note(`This chat is from ${j.robot}. Your next message carries it on here, as this system's own copy.`);
     if (j.busy) follow(j.live_seq || 0, last || assistantBubble());
   }
 
@@ -621,6 +785,10 @@
     ls.set(OPEN_KEY, open ? "1" : "0");
     if (!open) { talking = false; rec?.abort(); tts?.cancel(); }
     if (open && enabled) {
+      // opening the chat starts at the latest message (a hidden panel
+      // loses its scroll position; this is the one place it is set back)
+      atBottom = true;
+      requestAnimationFrame(() => scrollDown(true));
       if (!loaded) loadSession().catch((e) => { log.innerHTML = ""; assistantBubble().error("Couldn't reach Dorna Robotics AI: " + e.message); });
       setTimeout(() => input.focus(), 50);
     }
@@ -656,7 +824,7 @@
   });
   sendBtn.onclick = () => { const t = input.value; input.value = ""; send(t); };
   stopBtn.onclick = () => fetch(API + "/cancel", { method: "POST", headers: hdrs(true), body: JSON.stringify({ session: sid }) });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !root.hidden && !document.querySelector(".confirm-overlay.show")) setOpen(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !root.hidden && !document.querySelector(".confirm-overlay.show, .set-overlay, .acct-overlay")) setOpen(false); });
   // ── voice: talk to it, and hear it answer ────────────────────────
   // The mic dictates into the box (the words show as they are heard) and
   // sends when you stop talking; an answer to a spoken question is read
@@ -669,7 +837,7 @@
   if (!Rec || !window.isSecureContext) {
     micBtn.disabled = true;
     micBtn.title = !Rec ? "Talking needs a browser with speech recognition (Chrome, Edge or Safari)"
-      : "The microphone only works over https or on this robot itself (localhost)";
+      : "The microphone only works over https or on this system itself (localhost)";
   } else micBtn.title = "Talk — sends when you stop";
   speakBtn.hidden = !tts;
   const setSpeak = (on) => { speakBtn.setAttribute("aria-pressed", String(on)); speakBtn.title = on ? "Stop reading answers aloud" : "Read answers aloud"; ls.set(SPEAK_KEY, on ? "1" : "0"); };
@@ -731,16 +899,9 @@
   }
   stopBtn.addEventListener("click", () => { talking = false; tts?.cancel(); rec?.abort(); });
 
-  // ── recent chats: the account's last 10 on this robot ────────────
+  // ── recent chats: the account's last 10 on this system ────────────
   const histBtn = $(".ai-hist-btn"), hist = $(".ai-hist");
-  function ago(t) {
-    const s = Math.max(0, Date.now() / 1000 - (t || 0));
-    if (s < 60) return "just now";
-    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-    if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
-    return new Date(t * 1000).toLocaleDateString();
-  }
+  const ago = (t) => DornaTime.ago(t);   // vendor/time.js
   function closeHist() { hist.hidden = true; histBtn.setAttribute("aria-expanded", "false"); }
   async function openHist() {
     hist.hidden = false; histBtn.setAttribute("aria-expanded", "true");
@@ -766,7 +927,7 @@
       <button type="button" class="ai-iconbtn ai-hist-act del" title="Delete" aria-label="Delete this chat">${TRASH_ICON}</button>`;
     row.querySelector(".t").textContent = x.title;
     row.querySelector(".m").textContent = [x.project ? x.project.replace(/_+/g, " ") : "", x.robot ? `from ${x.robot}` : "", ago(x.saved)].filter(Boolean).join(" · ");
-    if (x.robot) row.querySelector(".ren").remove();          // another robot's chat: renamed there
+    if (x.robot) row.querySelector(".ren").remove();          // another system's chat: renamed there
     row.querySelector(".ai-hist-item").onclick = async () => {
       closeHist();
       if (busy || x.id === sid) return;
@@ -787,7 +948,7 @@
         const name = box.value.trim();
         if (save && name && name !== x.title) {
           const ok = await editChat({ id: x.id, title: name });
-          if (ok) x.title = name;
+          if (ok) { x.title = name; if (x.id === sid) setTitle(name); }
         }
         t.textContent = x.title; box.replaceWith(item); row.classList.remove("editing");
       };
@@ -800,7 +961,7 @@
     };
     row.querySelector(".del").onclick = async () => {
       const ask = window.confirmDialog
-        ? confirmDialog({ title: "Delete this chat?", message: `“${x.title}” and the files attached to it are deleted from your account, on every robot. Files already saved into a project stay there.`, confirm: "Delete", icon: "remove", variant: "danger" })
+        ? confirmDialog({ title: "Delete this chat?", message: `“${x.title}” and the files attached to it are deleted from your account, on every system. Files already saved into a project stay there.`, confirm: "Delete", icon: "remove", variant: "danger" })
         : Promise.resolve(window.confirm(`Delete “${x.title}”?`));
       if (!(await ask)) return;
       const del = row.querySelector(".del"); del.disabled = true;
@@ -838,14 +999,50 @@
     const j = await r.json();
     sid = j.id; ls.set(SID_KEY, sid);
     clearAtts(true);
+    setTitle(null);
     emptyState(); input.focus();
   }
-  $(".ai-hide").onclick = () => setOpen(false);
-  $(".ai-resize").addEventListener("pointerdown", (e) => {
+  $(".ai-tab").onclick = () => setOpen(false);
+  $(".ai-title").onclick = () => (hist.hidden ? openHist() : closeHist());
+  // the width grip: a pill on the panel's left edge (always shown on touch,
+  // on hover with a mouse), a 44 px touch strip. It lives beside the panel,
+  // not in it, so the strip can reach over the page. It owns the gesture
+  // (touch-action: none + pointer capture), a cancelled gesture just ends,
+  // and a double tap puts the default width back.
+  const grip = document.createElement("div");
+  grip.className = "ai-grip"; grip.title = "Drag to resize · double-tap for the default width";
+  grip.setAttribute("aria-hidden", "true");
+  let lastTap = 0;
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("drag");
     const startX = e.clientX, startW = root.getBoundingClientRect().width;
-    const move = (ev) => { const nw = Math.max(300, Math.min(window.innerWidth - 560, startW - (ev.clientX - startX))); document.documentElement.style.setProperty("--aiw", nw + "px"); ls.set(W_KEY, String(Math.round(nw))); relayout(); };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    let moved = false;
+    const move = (ev) => {
+      if (Math.abs(ev.clientX - startX) > 4) moved = true;
+      if (!moved) return;
+      const nw = Math.max(300, Math.min(window.innerWidth - 560, startW - (ev.clientX - startX)));
+      document.documentElement.style.setProperty("--aiw", nw + "px");
+      ls.set(W_KEY, String(Math.round(nw)));
+      relayout();
+    };
+    const end = (ev) => {
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", end);
+      grip.removeEventListener("pointercancel", end);
+      grip.classList.remove("drag");
+      if (ev.type !== "pointerup" || moved) return;
+      const now = performance.now();
+      if (now - lastTap < 350) {                    // double tap: the default width
+        document.documentElement.style.removeProperty("--aiw");
+        ls.del(W_KEY); relayout(); lastTap = 0;
+      } else lastTap = now;
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
   });
 
   // ── attachments ──────────────────────────────────────────────────
@@ -937,6 +1134,7 @@
   function mount() {
     addToggles();
     document.body.appendChild(root);
+    document.body.appendChild(grip);
     const hook = () => {
       if (window.dornaAccount) { window.dornaAccount.onChange(setEnabled); return; }
       setTimeout(hook, 100);

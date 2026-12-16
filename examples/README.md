@@ -53,7 +53,7 @@ recipes. Copy the folder, rename, edit. No cross-folder coupling.
 | [`hotel_swap_2/`](hotel_swap_2/) | core_1000 bench: two hotels at the rail's end; one plate walks through every level of both. `Hotel` at all four levels, a chained per-step walk, the core_1000 tool rack spot. |
 | [`pipetting/`](pipetting/) | Pick fresh tip → aspirate from a falcon tube → dispense in another → eject tip. `DosingSite` recipe with `pick_tip` / `aspirate` / `dispense` / `eject_tip`, fully-loaded 4×5 falcon rack + 8×12 tip rack + waste bin. |
 | [`phased/`](phased/) | **The layout of a phased protocol**: `actions/` as a package (predicates, abstract bases, one module per phase), `phases.py` (each phase's `route`, the `ROUTE`), the boundary table in `doc/phases.md`, pass-indexed facts, `rt.record` audit rows, and a shaker whose bank of four pipelines against the second weighing. Copy this shape for any multi-phase project. |
-| [`shaker/`](shaker/) | Load 40 ml tubes onto a 2-slot shaker, shake, return. Non-robot resource (`resource="shaker"`), batched device action, `plan_window` = device capacity. |
+| [`shaker/`](shaker/) | Load 40 ml tubes onto a 2-slot shaker, shake, return. Non-robot resource (`resource="shaker"`), batched device action, shaker slots as capacity facts. |
 
 More examples will be added incrementally as common patterns emerge
 that contributors keep needing to look up.

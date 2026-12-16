@@ -156,7 +156,7 @@ def t_fs_read(session, a):
         try:
             im = images.decode(p.read_bytes())
         except Exception:
-            raise ToolError(f"{p} is not a picture this robot can read")
+            raise ToolError(f"{p} is not a picture this system can read")
         return [f"{p}: {im.size[0]}x{im.size[1]} px\n" + images.stats_text(images.stats(im), "picture"),
                 Shot(images.encode(im), p.name)], []
     try:

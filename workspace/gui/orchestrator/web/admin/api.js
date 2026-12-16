@@ -97,21 +97,13 @@ export function isWaiting(state) {
   return ["IDLE", "READY", "PAUSED", "ERROR", "FAILED"].includes(String(state || "").toUpperCase());
 }
 
+// times and durations: vendor/time.js (one format on every page)
 export function fmtUptime(sec) {
-  if (sec == null) return null;
-  sec = Math.max(0, Math.floor(Number(sec) || 0));
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = sec % 60;
-  const p = n => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`;
+  return DornaTime.timer(sec);
 }
 
 export function fmtTimestamp(v) {
-  if (!v) return null;
-  const t = typeof v === "number" ? v * 1000 : Date.parse(String(v));
-  if (isNaN(t)) return String(v);
-  return new Date(t).toLocaleString();
+  return v ? DornaTime.clock(v) : null;
 }
 
 // Messages (toast, notify …) — the one place for every message on every
@@ -161,14 +153,7 @@ export function connectStatusWS(onStatus) {
   return { close() { closed = true; ws?.close(); } };
 }
 
-// A project's own server is plain http on its port; on an https page this
-// robot answers it over https on port + 443 too (gui/tls.py), so the frame,
-// its fetches and websockets aren't blocked as mixed content.
-export const VIEWER_TLS_OFFSET = 443;
 export function wsViewerUrl(ws) {
-  if (!ws.node_url && location.protocol === "https:") {
-    return `https://${location.hostname}:${Number(ws.port) + VIEWER_TLS_OFFSET}`;
-  }
   try {
     const host = ws.node_url ? new URL(ws.node_url).hostname : window.location.hostname;
     return `http://${host}:${ws.port}`;

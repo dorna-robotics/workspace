@@ -2,9 +2,11 @@
 
 * :mod:`workspace.planner.route` — ``plan_route``: a declared route
   looked up against the observed world, item by item. No search.
+* :mod:`workspace.planner.dispatch_scheduler` — the run's scheduler:
+  the best allowed step at every event, over the whole batch.
 * :mod:`workspace.planner.plan_scheduler` / :mod:`cpsat_scheduler` —
-  the plan onto parallel resources: a Gantt schedule (greedy, or
-  CP-SAT for provably good makespans).
+  a window's plan onto parallel resources (greedy, or CP-SAT), for a
+  project whose launch.yaml asks for ``scheduler: greedy`` / ``cpsat``.
 * :mod:`workspace.planner.replanner` — observe → plan → schedule →
   tree, packaged as the ``rebuild()`` the BT engine calls on every
   replan.

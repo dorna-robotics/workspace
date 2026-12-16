@@ -7,8 +7,7 @@ recipes:      recipes.j2         # exposes the meter as ``rcp["meter"]``
 actions:      actions.py         # protocol: Start → ReadMeter(t)×batch → Park
 checks:       checks.py          # empty — no vision/sensor checks needed
 
-plan_window:  4
-scheduler:    cpsat
+scheduler:    dispatch
 
 # Operator GUI form. ``batch_size`` controls how many capacitance reads
 # the run takes; each ReadMeter action waits 10 s, reads, and logs the

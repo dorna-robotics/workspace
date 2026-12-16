@@ -10,19 +10,8 @@
 .home-count { color: var(--muted); font-size: var(--text-sm); }
 
 /* Import / New — small square buttons */
-.sq-btn {
-  width: 56px; height: 56px; flex-shrink: 0;
-  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  border: 1px solid var(--border2); border-radius: var(--radius-md);
-  background: var(--surface); color: var(--text);
-  font: 600 var(--text-xs) var(--font); cursor: pointer;
-  transition: border-color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
-}
-.sq-btn:hover { border-color: var(--accent); }
-.sq-btn:focus-visible { outline: none; box-shadow: var(--glow); }
-.sq-btn:active { background: var(--surface2); }
-.sq-btn[hidden] { display: none; }
-.sq-btn svg { color: var(--accent); }
+.home-head .btn { min-height: 44px; }
+.home-head .btn[hidden] { display: none; }
 
 /* ── Card grid ─────────────────────────────────────────────────────── */
 .proj-grid {
@@ -84,13 +73,19 @@
   width: 44px; height: 44px;
   display: inline-grid; place-items: center;
   border: none; border-radius: var(--radius-sm);
-  background: transparent; color: var(--muted); cursor: pointer;
+  background: var(--surface2); color: var(--muted); cursor: pointer;
   text-decoration: none;
-  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
+  transition: background var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
 }
-.ic-btn:hover { background: var(--surface2); color: var(--text); }
+/* the same fill as a .btn (base.css), so the card's buttons read as buttons */
+[data-theme="light"] .ic-btn { background: rgba(0,0,0,0.07); }
+.ic-btn:hover { background: var(--surface3); color: var(--text); }
+[data-theme="light"] .ic-btn:hover { background: rgba(0,0,0,0.11); color: var(--text); }
+.ic-btn:active { transform: scale(0.94); }
 .ic-btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .ic-btn[hidden] { display: none; }
+/* Edit (Developer mode): its word beside the icon, so it is not guesswork on a tablet */
+.ic-btn.ic-txt { width: auto; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); font: 500 var(--text-md) var(--font); }
 /* the GitHub button: a dot while the project has changes not saved to GitHub (the title says so) */
 .gh-btn { position: relative; }
 .gh-btn.gh-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
@@ -138,12 +133,6 @@
 .menu hr { border: 0; border-top: 1px solid var(--border2); margin: var(--space-1) 2px; }
 
 /* ── Modals ─────────────────────────────────────────────────────────── */
-.seg { display: flex; gap: var(--space-1); padding: var(--space-1); background: var(--surface2); border-radius: var(--radius-sm); }
-.seg-btn {
-  flex: 1; min-height: 44px; border: none; border-radius: var(--radius-xs);
-  background: transparent; color: var(--muted); font: 600 var(--text-md) var(--font); cursor: pointer;
-}
-.seg-btn.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 [data-pane][hidden] { display: none; }
 
 .chassis-pick { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
@@ -169,21 +158,50 @@
 
 .account-slot:empty { display: none; }
 
-/* ── GitHub panel (#verModal — home.js ghRender) ───────────────────── */
-.gh-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); font-size: var(--text-md); overflow-wrap: anywhere; }
-.gh-row .btn { min-height: 44px; flex-shrink: 0; }
-.gh-origin { padding-top: var(--space-3); border-top: 1px solid var(--border); }
-.gh-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.gh-vers li { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-md); }
-.gh-msg { width: 100%; min-height: 160px; resize: vertical; font-family: var(--mono); font-size: var(--text-sm); }
-
 /* ── Phone ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
   .main { padding: var(--space-5) var(--space-5) var(--space-6); }
   .proj-grid { grid-template-columns: 1fr; gap: var(--space-4); }
   .chassis-pick { grid-template-columns: 1fr; }
   .seg { flex-direction: column; }
-  .sq-btn { width: 52px; height: 52px; }
 }
 #ghUser { flex: 1; min-width: 0; min-height: 44px; }
 #ghPerm { min-height: 44px; flex-shrink: 0; }
+
+/* ── Import (#importModal, home.js importKinds … imGo) ─────────────── */
+.im-kinds > button { min-height: 44px; font-size: var(--text-md); }
+.im-gh { color: var(--text); font-size: var(--text-md); align-self: flex-start; min-height: 44px; }
+.im-where { margin-top: calc(-1 * var(--space-2)); }
+/* Zip: one drop area, the file picker in it */
+.im-drop { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-6) var(--space-4);
+  border: 2px dashed var(--border2); border-radius: var(--radius-md); background: var(--surface2); text-align: center; }
+.im-drop.over { border-color: var(--accent); background: var(--accent-dim); }
+.im-drop-text { font-size: var(--text-md); color: var(--text); }
+.im-drop .file-pick { justify-content: center; max-width: 100%; }
+.im-drop .file-pick-name { color: var(--text); }
+/* dark: these sit on surface2 (the .btn's own fill), lift them one step so they read */
+html:not([data-theme="light"]) :is(.im-drop) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
+html:not([data-theme="light"]) :is(.im-drop) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
+/* .field / .btn set display, which beats the UA's [hidden] rule */
+#importModal [hidden] { display: none !important; }
+
+/* GitHub link: what importing does to the person's own repository */
+.im-note { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm);
+  background: var(--accent-dim); color: var(--text); font-size: var(--text-md); line-height: 1.45; }
+
+/* Import > On this system: the projects folder's projects (the version
+   history's dropdown) and Browse… (a window laid out like the Files window) */
+.im-pick-row .vh-dd { flex: 1; }
+.vh-item.dis { cursor: default; opacity: 0.6; }
+.vh-item.dis:hover, .vh-item.dis:focus { background: none; }
+.im-fb-row { grid-template-columns: 22px 1fr auto; min-height: 52px; }
+.fb-go { color: var(--muted); font-size: 20px; padding-right: var(--space-2); }
+.fb-empty { padding: var(--space-5) var(--space-3); color: var(--muted); font-size: var(--text-md); }
+#pickModal .fb-bar { gap: var(--space-3); }
+
+/* Import and New project: big, tablet-sized windows; Import keeps one height
+   while its tabs switch, so the window doesn't jump */
+#importModal > .modal, #newModal > .modal { width: min(1000px, calc(100vw - 40px)); }
+#importModal > .modal { min-height: min(640px, calc(100dvh - 40px)); }
+#importModal > .modal > .modal-body { flex: 1 1 auto; }
+#newModal .chassis-opt { min-height: 112px; align-content: center; gap: var(--space-1); }

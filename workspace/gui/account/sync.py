@@ -1,18 +1,18 @@
-"""This robot's side of the account's AI chat history. The record is on the
+"""This system's side of the account's AI chat history. The record is on the
 Dorna account server (builder/device_sync.py); ``~/.workspace/ai`` holds the
-chats this robot works with, as a cache:
+chats this system works with, as a cache:
 
     sessions/<sid>.json     what was said ("unit": the robot that started it)
     uploads/<sid>/…         files attached to it
     shots/<sid>/…           pictures the assistant showed
 
-    push       each chat this robot started goes to the server soon after every
+    push       each chat this system started goes to the server soon after every
                turn (kick()), and on a pass every SYNC_EVERY_S — only chats changed
                since they were last sent, only contents the server doesn't have
-    list       server_chats(): this person's chats from every robot on the account
+    list       server_chats(): this person's chats from every system on the account
     fetch      download(sid): a chat into the cache, to read or carry on (a chat
-               another robot started continues as a copy: gui/ai/agent.fork)
-    delete     delete(sid): gone from the server, so from every robot (queued
+               another system started continues as a copy: gui/ai/agent.fork)
+    delete     delete(sid): gone from the server, so from every system (queued
                while offline); chats deleted elsewhere leave the cache (prune)
 
     POST   /s/device/api/chats/<sid>        {unit, session: {h, s, m}, files: [{p, h, s}]} → {need}
@@ -28,7 +28,7 @@ blocks a page or a run: its own thread at the lowest CPU priority, uploads
 throttled (slower while a project is launched), backing off when the server
 can't be reached.
 
-Settings (environment): DORNA_SYNC=0 keeps chats on this robot only;
+Settings (environment): DORNA_SYNC=0 keeps chats on this system only;
 DORNA_SYNC_EVERY_MIN, DORNA_SYNC_KBPS, DORNA_SYNC_MAX_FILE_MB.
 """
 import hashlib
@@ -213,7 +213,7 @@ STATE = State()
 
 
 def own_chats():
-    """The chats this robot started (or had before chats lived on the server)."""
+    """The chats this system started (or had before chats lived on the server)."""
     foreign = STATE.read()["foreign"]
     try:
         names = os.listdir(_ai("sessions"))
@@ -223,7 +223,7 @@ def own_chats():
 
 
 def foreign_name(sid):
-    """The robot a chat in the cache came from, when another robot started it; else None."""
+    """The robot a chat in the cache came from, when another system started it; else None."""
     return STATE.read()["foreign"].get(sid)
 
 
@@ -354,9 +354,9 @@ _list = {"at": 0.0, "rows": None, "deleted": []}
 
 
 def server_chats(force=False):
-    """This person's chats on the account (every robot): ([{id, unit, unit_name,
+    """This person's chats on the account (every system): ([{id, unit, unit_name,
     title, project, m, turns}], [deleted sid…]) — or (None, []) when the server
-    can't be reached or this robot isn't signed in."""
+    can't be reached or this system isn't signed in."""
     if not force and _list["rows"] is not None and time.time() - _list["at"] < LIST_TTL_S:
         return _list["rows"], _list["deleted"]
     try:
@@ -418,14 +418,14 @@ def download(sid):
         if mine:
             d["foreign"].pop(sid, None)
         else:
-            d["foreign"][sid] = rec.get("unit_name") or "another robot"
+            d["foreign"][sid] = rec.get("unit_name") or "another system"
         d["sent"][sid] = "downloaded"
     STATE.update(mark)
     return True
 
 
 def delete(sid):
-    """Delete the chat on the server too (every robot): now, or on the next pass."""
+    """Delete the chat on the server too (every system): now, or on the next pass."""
     STATE.update(lambda d: d["deleting"].append(sid) if sid not in d["deleting"] else None)
     kick()
 
@@ -499,7 +499,7 @@ class Syncer:
                 self._passing = False
 
     def sync_once(self):
-        """One pass: the deletes, then every chat of this robot's changed since it
+        """One pass: the deletes, then every chat of this system's changed since it
         was last sent → {chats, uploaded, bytes}. Raises Offline / SignedOut."""
         token = self.account.token()
         if not token:
@@ -532,11 +532,11 @@ class Syncer:
         body = {"unit": unit, "session": {k: session[k] for k in ("h", "s", "m")},
                 "files": [{k: f[k] for k in ("p", "h", "s")} for f in files]}
         code, j = _call("POST", f"/s/device/api/chats/{sid}", token, json.dumps(body).encode(), timeout=60)
-        if code == 410:                 # deleted from another robot
+        if code == 410:                 # deleted from another system
             remove_local(sid)
             return
-        if code == 409:                 # another robot's chat (this cache lost its note): never pushed from here
-            STATE.update(lambda d: d["foreign"].setdefault(sid, "another robot"))
+        if code == 409:                 # another system's chat (this cache lost its note): never pushed from here
+            STATE.update(lambda d: d["foreign"].setdefault(sid, "another system"))
             return
         if code != 200 or not isinstance(j, dict):
             raise Offline(f"chat {sid}: server answered {code}")

@@ -14,8 +14,8 @@ then return each tube to its rack slot.
 | Pattern | Where it shows up |
 |---|---|
 | **Non-robot resource** | `Shake.resource = "shaker"` — the shake occupies the shaker lane while the robot lane stays free for the scheduler. Every other action holds `"robot"`. |
-| **Batched device action** | One `shake()` shakes BOTH slots, so `Shake` has no `tube` param. Its `pre` requires every slice tube loaded (`in_shaker`) and its state-aware `eff` marks exactly the loaded ones `shaken` — same shape as bna's `ShakerOne`/`ShakerTwo`. |
-| **`plan_window` = device capacity** | The shaker holds 2 tubes → `plan_window: 2`. Each slice loads both slots, shakes once, unloads both; slot `t % 2` means slices reuse the slots without colliding. |
+| **Batched device action** | One `shake()` shakes BOTH slots, so a shake couples a pair (`t // 2`): `Shake(t)`'s `pre` spans the pair — both seated (`in_shaker`), unshaken — and its `eff` marks the pair `shaken`. Same shape as the phased example's shaker. |
+| **Slots are capacity facts** | The shaker holds 2 tubes; tube `t` uses slot `t % 2`. `slot_free_0/1` are `capacity=True` facts: `Load` takes the slot, `Unload` gives it back, so a tube waits for its slot and the shaker never holds more than two. |
 | **Start seeds per-tube facts** | `Start.eff` adds `in_rack(t)` for the FULL batch (`_ctx_all_objects`), gating every per-tube action behind Start without `& started` in each `pre`. |
 | **Multi-solid component recipe** | The shaker's slots live on its `rotating` solid, so the recipe passes `target_solid_name: rotating` for the boot-time IK (the `body` solid has no `place` anchor). |
 
@@ -48,8 +48,9 @@ sudo python3 main.py
 ```
 
 Operator UI at `http://<ip>:5010/`. Pick `batch_size` (1–8), start.
-Watch the schedule: `Load Load → Shake → Unload Unload` per pair,
-with the Shake bar on the shaker lane, not the robot lane.
+Watch the schedule: `Load Load → Shake`, then each unload frees its
+slot for the next pair's load, with the Shake bar on the shaker lane,
+not the robot lane.
 
 Sim mode by default — works on any machine, no hardware needed.
 
@@ -84,7 +85,7 @@ object key (`"tube"`), and the tool (`gripper`) vary.
 | File | Purpose |
 |---|---|
 | `main.py` | Standard BT entry point (byte-identical to other examples) |
-| `launch.yaml` | Port, scene, recipes, `plan_window: 2`, `batch_size` kwarg |
+| `launch.yaml` | Port, scene, recipes, `batch_size` kwarg |
 | `recipes.j2` | 4 recipe aliases: `robot`, `gripper`, `tube_rack`, `shaker` |
 | `scene/core_500.j2` | Local copy of the bench chassis (core + rail + 6 plates + walls) |
 | `scene/layout.j2` | Tool rack + amber 2×4 rack (8 capped tubes) + 2-slot shaker |

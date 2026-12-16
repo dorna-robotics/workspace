@@ -50,7 +50,7 @@ def _get(route, **params):
             return hit[1]
     token = account.token()
     if not token:
-        raise Unavailable("this robot isn't signed in")
+        raise Unavailable("this system isn't signed in")
     q = urlencode({k: v for k, v in params.items() if v})
     try:
         code, j = _http("GET", f"/s/device/api/knowledge/{route}" + (f"?{q}" if q else ""), token=token, timeout=20)

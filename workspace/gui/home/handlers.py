@@ -13,6 +13,10 @@
     POST /home/api/import/git                 {url, name?}
     POST /home/api/import/zip                 multipart "file" (+ name?)
     POST /home/api/import/path                {path, name?}
+         (each import: save_to_github, default true; false = nothing goes to GitHub
+          until a person presses Save to GitHub)
+    GET  /home/api/found                      {projects: [{name, path, where, ok, why}], cut}
+                                              project folders on this system not on the page
 
 Writes use the orchestrator's ``X-Orch-Token`` rule (AuthedHandler).
 Offline (no account login) the page only runs existing projects: new,
@@ -104,7 +108,8 @@ class _Base(AuthedHandler):
                 args = args[0]()
             out = await asyncio.get_running_loop().run_in_executor(None, fn, self.orch, *args)
             self.write(out)
-            if fn in (P.new_project, P.import_git, P.import_zip, P.import_path, P.copy_project):
+            if fn in (P.new_project, P.import_git, P.import_zip, P.import_path, P.copy_project) \
+                    and getattr(self, "save_to_github", True):   # an import with the box unticked: nothing goes to GitHub
                 from gui.orchestrator import github           # the new project gets its repository
                 github.kick(self.orch)
         except (P.ProjectError, ValueError, RuntimeError, FileNotFoundError, OSError) as e:
@@ -182,28 +187,91 @@ class ProjectActionHandler(_Base):
 
 class NewProjectHandler(_Base):
     async def post(self):
+        self.save_to_github = True
         def args():
             b = self.body()
-            return (str(b.get("chassis") or ""), str(b.get("name") or ""))
+            self.save_to_github = _flag(b.get("save_to_github", True))     # "Save it to GitHub" in the dialog
+            return (str(b.get("chassis") or ""), str(b.get("name") or ""), self.save_to_github)
         await self.run(P.new_project, args)
 
 
+# Folder on this system ▸ Browse: the folders a project can be imported from —
+# the home folder and USB drives, each folder marked when it is a project.
+_BROWSE_ROOTS = ("/home", "/media", "/mnt")
+
+
+def _browse(path: str) -> dict:
+    user = P._invoker()[0]
+    home = os.path.realpath(os.path.expanduser(f"~{user}" if user else "~"))
+    path = os.path.realpath(os.path.expanduser(path.strip())) if path and path.strip() else P.projects_dir()
+    if os.path.isfile(path):
+        path = os.path.dirname(path)
+    if not any(path == r or path.startswith(r + "/") for r in _BROWSE_ROOTS) or not os.path.isdir(path):
+        path = home if os.path.isdir(home) else "/home"
+    dirs = []
+    try:
+        for e in sorted(os.scandir(path), key=lambda e: e.name.lower()):
+            if e.name.startswith(".") or e.name in P.COPY_SKIP or not e.is_dir(follow_symlinks=False):
+                continue
+            proj = os.path.isfile(os.path.join(e.path, "main.py")) and os.path.isfile(os.path.join(e.path, "launch.yaml"))
+            dirs.append({"name": e.name, "path": e.path, "project": proj})
+    except OSError:
+        pass
+    parent = os.path.dirname(path)
+    up = parent if parent != path and any(parent == r or parent.startswith(r + "/") for r in _BROWSE_ROOTS) else None
+    here = os.path.isfile(os.path.join(path, "main.py")) and os.path.isfile(os.path.join(path, "launch.yaml"))
+    return {"path": path, "parent": up, "project": here, "dirs": dirs}
+
+
+class BrowseHandler(_Base):
+    async def get(self):
+        if not self.gate():
+            return
+        self.set_header("Cache-Control", "no-store")
+        out = await asyncio.get_running_loop().run_in_executor(None, _browse, self.get_argument("path", ""))
+        self.write(out)
+
+
+class FoundHandler(_Base):
+    """Import ▸ On this system: the project folders not on the page yet
+    (projects.system_projects)."""
+    async def get(self):
+        if not self.gate():
+            return
+        self.set_header("Cache-Control", "no-store")
+        out = await asyncio.get_running_loop().run_in_executor(None, P.system_projects, self.orch)
+        self.write(out)
+
+
+def _flag(v) -> bool:
+    """A request's yes/no: JSON true/false, or a form field's "1"/"0"/"true"/"false"."""
+    if isinstance(v, str):
+        return v.strip().lower() not in ("0", "false", "no", "off", "")
+    return bool(v)
+
+
 class ImportHandler(_Base):
+    """``save_to_github`` (default true): "Also save it to GitHub". False: the
+    project is marked (projects.hold_github) and nothing goes to GitHub until a
+    person presses Save to GitHub."""
     async def post(self, kind):
+        self.save_to_github = True
         if kind == "zip":
             def args():
                 files = self.request.files.get("file") or []
                 if not files:
                     raise P.ProjectError("No zip file uploaded.")
                 f = files[0]
-                return (f["filename"], f["body"], self.get_body_argument("name", ""))
+                self.save_to_github = _flag(self.get_body_argument("save_to_github", "1"))
+                return (f["filename"], f["body"], self.get_body_argument("name", ""), self.save_to_github)
             await self.run(P.import_zip, args)
             return
         fn, key = {"git": (P.import_git, "url"), "path": (P.import_path, "path")}[kind]
 
         def jargs():
             b = self.body()
-            return (str(b.get(key) or ""), str(b.get("name") or ""))
+            self.save_to_github = _flag(b.get("save_to_github", True))
+            return (str(b.get(key) or ""), str(b.get("name") or ""), self.save_to_github)
         await self.run(fn, jargs)
 
 
@@ -218,5 +286,7 @@ def home_routes(orch, version: str = ""):
         (r"/home/api/projects/([^/]+)/(rename|copy|delete)", ProjectActionHandler, o),
         (r"/home/api/new", NewProjectHandler, o),
         (r"/home/api/import/(git|zip|path)", ImportHandler, o),
+        (r"/home/api/browse", BrowseHandler, o),
+        (r"/home/api/found", FoundHandler, o),
         (r"/home/(.*)", NoCacheStaticFileHandler, {"path": WEB_DIR}),
     ]

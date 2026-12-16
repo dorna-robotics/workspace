@@ -92,7 +92,7 @@ def t_show_image(session, a):
     try:
         im = images.decode(p.read_bytes())
     except Exception:
-        raise ToolError(f"{label} is not a picture this robot can read (png / jpg / webp / gif / bmp)")
+        raise ToolError(f"{label} is not a picture this system can read (png / jpg / webp / gif / bmp)")
     note = f"{label}: {im.size[0]}x{im.size[1]} px"
     if a.get("crop") is not None:
         c = a["crop"]

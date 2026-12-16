@@ -12,13 +12,16 @@ ordered plan into a Gantt schedule that respects:
 * **Cross-item independence** — actions on different items can
   parallelise freely (subject to resource constraints).
 
-Two scheduler choices, same return shape:
+The run's scheduler is :mod:`workspace.planner.dispatch_scheduler`
+(the launcher's default): it plans and times the whole batch itself.
+The two below time a window's plan when a project asks for them, same
+return shape:
 
 * :func:`schedule_greedy` — earliest-start-time first-fit. Linear,
   no dependencies beyond stdlib. Optimal-enough for batches of 10-100
-  items with a handful of resources. **Use this by default.**
+  items with a handful of resources.
 * :func:`workspace.planner.cpsat_scheduler.schedule_cpsat` — CP-SAT,
-  provably good makespan; the launcher's default.
+  provably good makespan for a window.
 
 Both return ``[(action_name, item_index, start_t_seconds), ...]`` that
 ``workspace.bt.from_schedule`` consumes directly.

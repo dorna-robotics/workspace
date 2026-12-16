@@ -2385,7 +2385,21 @@ if (node) {
         // cards look the same in a row (no dark slabs on the light page)
         const bgWas = scene.background;
         try { scene.background = snapBackdrop(); } catch (_) {}
+        // the setup as it is, not the editor around it: no anchor axes, overlays,
+        // handles or replay ghosts, and every part's outline on and black (the
+        // edge toggle and the hover highlight are the person's view, not the picture)
+        const hid = [], edges = [];
+        if (typeof anchorsLayer !== "undefined" && anchorsLayer.visible) hid.push(anchorsLayer);
+        scene.traverse((o) => {
+          if (o !== scene && /^__/.test(o.name || "") && o.visible) hid.push(o);
+          const el = o.userData && o.userData.__edgeLines;
+          if (el) edges.push([el, el.visible, el.material && el.material.color && el.material.color.getHex()]);
+        });
+        hid.forEach((o) => { o.visible = false; });
+        for (const [el] of edges) { el.visible = true; if (el.material && el.material.color) el.material.color.setHex(0x000000); }
         renderer.render(scene, camera);
+        hid.forEach((o) => { o.visible = true; });
+        for (const [el, v, c] of edges) { el.visible = v; if (c != null) el.material.color.setHex(c); }
         scene.background = bgWas;
         const out = document.createElement("canvas");
         out.width = W; out.height = H;
@@ -2920,7 +2934,7 @@ function showBanner(text, onCancel) {
     b.appendChild(msg);
     const cancel = document.createElement("button");
     cancel.textContent = "Cancel";
-    cancel.className = "btn btn-sm btn-ghost";
+    cancel.className = "btn btn-sm";
     cancel.onclick = () => { if (onCancel) onCancel(); };
     b.appendChild(cancel);
     const viewerEl = document.getElementById("viewerArea");
@@ -3092,9 +3106,11 @@ function ensureBuilderBar() {
   try { applyPanMode(); } catch(e) {}
 
   // --- Action buttons in sidebar #sbActions ---
-  function mkAction(svgMarkup, onClick, titleText="") {
+  // the selected part's actions: filled buttons (never text alone), Delete red
+  function mkAction(svgMarkup, onClick, titleText="", cls="btn btn-sm") {
     const b = document.createElement("button");
-    b.className = "btn btn-sm btn-ghost";
+    b.type = "button";
+    b.className = cls;
     b.title = titleText;
     b.innerHTML = svgMarkup;
     const svg = b.querySelector("svg");
@@ -3106,7 +3122,7 @@ function ensureBuilderBar() {
   const actions = document.getElementById("sbActions");
   if (!actions) return;
 
-  const btnRemove = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Delete`, () => removeSelected(), "Delete selected");
+  const btnRemove = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Delete`, () => removeSelected(), "Delete selected", "btn btn-sm btn-danger");
   const btnEdit   = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit`, () => moveSelected(), "Re-attach / edit anchoring");
   const btnFlipX  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4"/><path d="M17 8l4 4-4 4"/><line x1="3" y1="12" x2="21" y2="12" opacity=".3"/></svg> Flip X`, () => flipSelectedAxis("x"), "Flip 90° X");
   const btnFlipY  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-4 4 4 4"/><path d="M16 7l4 4-4 4"/><line x1="12" y1="3" x2="12" y2="21" opacity=".3"/></svg> Flip Y`, () => flipSelectedAxis("y"), "Flip 90° Y");
@@ -4073,7 +4089,7 @@ function openAttachModal(childName, anchorsBySolid, opts = {}) {
 
   function mkBtn(label, primary) {
     const b = document.createElement("button");
-    b.className = primary ? "btn btn-primary" : "btn btn-ghost";
+    b.className = primary ? "btn btn-primary" : "btn";
     b.innerHTML = label;
     return b;
   }
@@ -4415,6 +4431,7 @@ function updateObjectList() {
     const eyeBtn = document.createElement("button");
     eyeBtn.className = "sb-eye-btn" + (isHidden ? " is-hidden" : "");
     eyeBtn.title = isHidden ? "Show" : "Hide";
+    eyeBtn.setAttribute("aria-label", `${isHidden ? "Show" : "Hide"} ${name}`);
     eyeBtn.innerHTML = isHidden
       ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
       : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -4786,7 +4803,7 @@ function removeSelected() {
   actions.style.marginTop = "14px";
 
   const cancel = document.createElement("button");
-  cancel.className = "btn btn-ghost";
+  cancel.className = "btn";
   cancel.textContent = "Cancel";
   cancel.onclick = () => overlay.remove();
 
@@ -6213,7 +6230,7 @@ async function openCreatePanel(typeName) {
   row.style.justifyContent = "flex-end";
 
   const cancel = document.createElement("button");
-  cancel.className = "btn btn-ghost";
+  cancel.className = "btn";
   cancel.textContent = "Cancel";
   cancel.onclick = () => panel.remove();
 
@@ -7057,7 +7074,7 @@ function __openCollisionBoxPanel() {
   btnRow.style.cssText = "display:flex;gap:8px;justify-content:flex-end;flex-shrink:0;";
 
   const cancelBtn = document.createElement("button");
-  cancelBtn.className = "btn btn-ghost";
+  cancelBtn.className = "btn";
   cancelBtn.textContent = "Cancel";
   cancelBtn.addEventListener("click", () => {
     __closeCollisionBoxPanel();
@@ -7892,7 +7909,7 @@ ensureBuilderBar();
       // promises never let the browser paint) — the page looked hung
       // on whatever was drawn last, usually "solving…".
       if (++__spawned % 5 === 0) {
-        __projLoadBanner(`Importing scene — ${__spawned}/${sorted.length} components…`);
+        __projLoadBanner(`Importing scene: ${__spawned} of ${sorted.length} components…`);
         await new Promise(r => setTimeout(r, 0));
       }
       const it = items.find(x => x.name === cfgName);
@@ -8028,9 +8045,9 @@ ensureBuilderBar();
   function __projLoadBanner(text) {
     const el = document.getElementById("sbLoadStatus");
     if (!el) return;
-    if (!text) { el.style.display = "none"; el.textContent = ""; return; }
+    if (!text) { el.hidden = true; el.textContent = ""; return; }
     el.textContent = text;
-    el.style.display = "";
+    el.hidden = false;
   }
 
   // ── Refresh consistency ──────────────────────────────────────────
@@ -8082,19 +8099,7 @@ ensureBuilderBar();
     }
     if (j.recipes_error) showToast("recipes: " + j.recipes_error, "bad");
     window.__projectBundle = j;
-    // Header identity: which project this builder session is editing.
-    try {
-      const base = j.project_name ||
-        String(j.project).replace(/\/+$/, "").split("/").pop();
-      const t = document.getElementById("sbHeadTitle");
-      if (t && base) {
-        t.textContent = "Scene Builder · ";
-        const p = document.createElement("span");
-        p.className = "proj";
-        p.textContent = base;
-        t.appendChild(p);
-      }
-    } catch (_) {}
+    // The top bar stays the same on every page: no project name in it.
     const bs = window.builderState;
     const empty = !bs.components || !Object.keys(bs.components).length;
     if (empty && j.scenes && j.scenes.length) {
@@ -8106,7 +8111,7 @@ ensureBuilderBar();
         let i = 0;
         for (const s of j.scenes) {
           i += 1;
-          __projLoadBanner(`Loading scene — ${s.name} (${i}/${j.scenes.length})…`);
+          __projLoadBanner(`Loading scene: ${s.name} (${i} of ${j.scenes.length})…`);
           if (!s.text && !s.cfg) { if (s.error) showToast(s.name + ": " + s.error, "bad"); continue; }
           try {
             // Server-parsed cfg is authoritative (real Jinja+YAML);
@@ -8769,7 +8774,7 @@ ensureBuilderBar();
       let resetB = null;
       if (r.component) {
         resetB = document.createElement("button");
-        resetB.className = "btn btn-ghost btn-sm btn-icon";
+        resetB.className = "btn btn-sm btn-icon";
         resetB.style.cssText = "width:18px;height:18px;min-height:18px;padding:0;" +
           "font-size:11px;line-height:1;display:none;";
         resetB.title = "Back to the recipe's own pose";
@@ -9030,10 +9035,12 @@ ensureBuilderBar();
       // The whole batch lands in ONE undo entry, so ctrl-Z restores the
       // components (the file row itself is re-added via rename/add).
       if (bs.files.length > 1) {
-        const del = document.createElement("span");
-        del.className = "sb-file-del";
-        del.textContent = "×";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn btn-icon sb-file-del";
+        del.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
         del.title = "Remove file and delete its items from the scene";
+        del.setAttribute("aria-label", "Remove file " + fname);
         del.addEventListener("click", (e) => {
           e.stopPropagation();
           const idx = bs.files.indexOf(fname);
@@ -9089,8 +9096,9 @@ ensureBuilderBar();
 
     // "+ add file" button.
     const add = document.createElement("button");
-    add.className = "sb-file-add";
-    add.textContent = "+ add file";
+    add.type = "button";
+    add.className = "btn sb-file-add";
+    add.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Add file</span>';
     add.addEventListener("click", async () => {
       let name = await __sbTextModal({
         title: "Add file",
@@ -9126,8 +9134,8 @@ ensureBuilderBar();
     if (!__scopeAllBtn || !__scopeFileBtn) return;
     __scopeAllBtn.classList.toggle("active", __previewScope === "all");
     __scopeFileBtn.classList.toggle("active", __previewScope === "file");
-    if (typeof allN === "number")  __scopeAllBtn.textContent  = `all configs (${allN})`;
-    if (typeof fileN === "number") __scopeFileBtn.textContent = `selected config (${fileN})`;
+    if (typeof allN === "number")  __scopeAllBtn.textContent  = `All files (${allN})`;
+    if (typeof fileN === "number") __scopeFileBtn.textContent = `This file (${fileN})`;
     __scopeFileBtn.title = "Show only " + (window.builderState.activeFile || "the selected file");
   }
   __scopeAllBtn?.addEventListener("click", () => { __previewScope = "all"; updateConfigPreview(); });
@@ -11174,9 +11182,8 @@ function startRectPattern() {
       for (const r of rows) {
         const o = document.createElement("option");
         o.value = r.path;
-        const when = new Date(r.mtime * 1000);
         o.textContent = `${r.name}  (${(r.size / 1e6).toFixed(1)} MB)`;
-        o.title = when.toLocaleString();
+        o.title = DornaTime.clock(r.mtime);
         listEl.appendChild(o);
       }
     } catch (e) {

@@ -32,11 +32,33 @@ from . import images, uploads
 from .images import Shot
 from .prompts import system_blocks
 from .show import Excerpt
-from .tools import TOOLS, ToolError, approval, run_tool, tool_label
+from . import settings
+from .tools import TOOLS, ToolError, approval, approval_kind, approval_outcome, run_tool, tool_label
 
 MODEL = os.environ.get("WORKSPACE_AI_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("WORKSPACE_AI_EFFORT", "medium")
-MAX_ROUNDS = 60
+MAX_ROUNDS = 400          # a backstop only; the real limit is REQUEST_USD_CAP
+# One request (a message and all the steps it takes) pauses once its
+# estimated cost passes this; the person says "continue" to go on. Dollars
+# are never shown to customers, only the pause message.
+REQUEST_USD_CAP = float(os.environ.get("WORKSPACE_AI_REQUEST_USD_CAP", "40"))
+# $ per million tokens: input, output, cache read (cache writes 2x input at
+# the 1 h TTL). Same table as the server's builder/ai_prices.py.
+_PRICES = {"claude-opus-5-5": (4.0, 20.0, 0.20), "claude-opus-5": (5.0, 25.0, 0.50),
+           "claude-sonnet-5-5": (2.0, 10.0, 0.20), "claude-sonnet-5": (2.0, 10.0, 0.20),
+           "claude-fable-5-1": (10.0, 50.0, 0.25)}
+PAUSE_MSG = ("\n\n(This request was taking a bit more usage than is normal. If it is a large "
+             "request that may be expected, but we have paused it to preserve your credit. "
+             "If you would like to continue, just say so.)")
+
+
+def _round_usd(model, u) -> float:
+    best = max((m for m in _PRICES if str(model).startswith(m)), key=len, default="claude-opus-5-5")
+    p_in, p_out, p_read = _PRICES[best]
+    g = lambda k: int(getattr(u, k, 0) or 0)
+    return (g("input_tokens") * p_in + g("output_tokens") * p_out
+            + g("cache_read_input_tokens") * p_read
+            + g("cache_creation_input_tokens") * p_in * 2.0) / 1e6
 MAX_RESULT_CHARS = 30_000
 APPROVAL_TIMEOUT_S = 15 * 60      # an unanswered approval card is a decline
 UPDATES_MODELS = ("claude-opus-5-5", "claude-fable-5-1")   # between-tool notes come as "updates" thinking
@@ -49,10 +71,10 @@ class NotLoggedIn(Exception):
 
 
 class AIUnavailable(Exception):
-    """This robot's Python has no ``anthropic`` package (pyproject lists it)."""
+    """This system's Python has no ``anthropic`` package (pyproject lists it)."""
 
 
-NO_SDK = ("The assistant needs the anthropic Python package on this robot: "
+NO_SDK = ("The assistant needs the anthropic Python package on this system: "
           "sudo pip3 install anthropic --break-system-packages, then restart the Workspace.")
 
 
@@ -77,7 +99,7 @@ def _updates_display():
     return any(MODEL.startswith(m) for m in UPDATES_MODELS)
 
 
-OUT_OF_CREDITS = "Out of AI credits. Contact the Dorna team to add more."
+OUT_OF_CREDITS = "Out of AI credits. Contact the Dorna team (sales@dorna.ai) to add more."
 
 
 def _sessions_dir():
@@ -133,9 +155,16 @@ class Session:
         s.transcript = data.get("transcript") or []
         return s
 
+    def display_title(self):
+        """Its name: the user's, else its first message (None while empty)."""
+        if self.title:
+            return self.title
+        first = next((t.get("text") for t in self.transcript if t.get("role") == "user" and t.get("text")), None)
+        return " ".join(str(first).split())[:80] if first else None
+
     def public(self):
-        return {"id": self.id, "project": self.project, "transcript": self.transcript,
-                "busy": self.lock.locked(), "live_seq": len(self.live)}
+        return {"id": self.id, "project": self.project, "title": self.display_title(),
+                "transcript": self.transcript, "busy": self.lock.locked(), "live_seq": len(self.live)}
 
     def publish(self, ev):
         self.live.append(ev)
@@ -181,9 +210,9 @@ def get_session(sid=None, owner=None, create=True):
 def recent_sessions(owner, limit=30):
     """This person's last ``limit`` chats, newest first — the ones with at least
     one message: {id, title, project, saved, robot}. The account server's list
-    (every robot on the account; gui/account/sync.py) merged with this robot's
+    (every system on the account; gui/account/sync.py) merged with this system's
     own, which covers chats not on the server yet and an offline robot; ``robot``
-    names the robot another robot's chat came from."""
+    names the robot another system's chat came from."""
     from gui.account import sync
     rows, deleted = sync.server_chats() if owner else (None, [])
     sync.prune(deleted)
@@ -226,7 +255,7 @@ def _local_sessions(owner):
 
 
 def open_session(sid, owner):
-    """That chat, downloaded from the account server first when this robot
+    """That chat, downloaded from the account server first when this system
     doesn't have it (blocking: call it off the event loop)."""
     from gui.account import sync
     if _valid_sid(sid) and sid not in _SESSIONS and not os.path.isfile(os.path.join(_sessions_dir(), f"{sid}.json")):
@@ -235,7 +264,7 @@ def open_session(sid, owner):
 
 
 def fork(s, owner):
-    """Another robot's chat, carried on here: a copy this robot owns (its
+    """Another system's chat, carried on here: a copy this system owns (its
     messages, attached files and pictures) — the original stays as it was."""
     from gui.account import sync
     c = Session(owner=owner)
@@ -252,7 +281,7 @@ def fork(s, owner):
 
 
 def robot_of(s):
-    """The robot another robot's chat came from (None: this robot's own)."""
+    """The robot another system's chat came from (None: this system's own)."""
     from gui.account import sync
     return sync.foreign_name(s.id)
 
@@ -266,14 +295,14 @@ def rename_session(sid, owner, title):
     if s is None or s.id != sid:
         return False
     if is_foreign(s):
-        raise ValueError("this chat is another robot's — rename it there, or carry it on here first")
+        raise ValueError("this chat is another system's — rename it there, or carry it on here first")
     s.title = " ".join(str(title or "").split())[:80] or None
     s.save()
     return True
 
 
 def delete_session(sid, owner):
-    """Forget that conversation, on every robot: its file, its uploads and pictures
+    """Forget that conversation, on every system: its file, its uploads and pictures
     here, and its record on the account server (copies already saved into a
     project stay there). False while a reply is running."""
     s = get_session(sid, owner=owner, create=False)
@@ -350,22 +379,30 @@ def resolve_approval(session, tool_id, ok):
     return True
 
 
+def _now():
+    """A moment in the chat record: epoch seconds to the millisecond."""
+    return round(time.time(), 3)
+
+
 def decline_all(session):
     for fut in list(session.approvals.values()):
         if not fut.done():
             fut.set_result(False)
 
 
-async def _ask_approval(session, emit, reply, block_id, label, text):
+async def _ask_approval(session, emit, reply, block_id, label, text, title=None, kind=None):
     """Show the approval card and wait for Approve / Decline (or Stop, or
     the timeout: a decline). The card is in the transcript, so a reloaded
-    page shows it again and can still answer it."""
-    card = {"kind": "approve", "id": block_id, "label": label, "text": text, "state": "pending"}
+    page shows it again and can still answer it. ``title``: what happens if
+    approved, in plain words; ``text``: the details under it."""
+    card = {"kind": "approve", "id": block_id, "label": label, "text": text, "title": title,
+            "what": kind, "project": session.project, "state": "pending", "asked_at": _now()}
     reply["blocks"].append(card)
     fut = asyncio.get_running_loop().create_future()
     session.approvals[block_id] = fut
     session.save()
-    await emit({"t": "approve", "id": block_id, "label": label, "text": text})
+    await emit({"t": "approve", "id": block_id, "label": label, "text": text, "title": title,
+                "what": kind, "project": session.project})
     try:
         ok = await asyncio.wait_for(fut, APPROVAL_TIMEOUT_S)
         why = "approved" if ok else "declined"
@@ -374,6 +411,9 @@ async def _ask_approval(session, emit, reply, block_id, label, text):
     finally:
         session.approvals.pop(block_id, None)
     card["state"] = "approved" if ok else "declined"
+    card["answered_at"] = _now()
+    if why == "timeout":
+        card["why"] = why
     await emit({"t": "approval", "id": block_id, "ok": ok, "why": why})
     return ok, why
 
@@ -399,12 +439,20 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
     session.messages.append({"role": "user", "content": content})
     repair_history(session.messages)
     files = [uploads.public(r) for r in (uploads.get(session.id, i) for i in attachments or []) if r]
-    session.transcript.append({"role": "user", "text": user_text, **({"files": files} if files else {})})
-    reply = {"role": "assistant", "blocks": []}
+    asked = _now()                          # the robot's clock: every page shows the same time
+    session.transcript.append({"role": "user", "text": user_text, "at": asked, **({"files": files} if files else {})})
+    # timing: when each part of the answer happened (saved with the chat, so the
+    # Dorna server's copy has it too) — the first word, each model call, the end.
+    # The reply's own "at" is when it ended (the chat shows it).
+    timing = {"sent": asked, "first_text": None, "done": None, "rounds": []}
+    reply = {"role": "assistant", "blocks": [], "timing": timing}
     session.transcript.append(reply)
     session.cancel = False
+    await emit({"t": "asked", "at": asked})
 
     def add_text(delta):
+        if timing["first_text"] is None:
+            timing["first_text"] = _now()
         if reply["blocks"] and reply["blocks"][-1]["kind"] == "text":
             reply["blocks"][-1]["text"] += delta
         else:
@@ -412,14 +460,23 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
 
     notes = _updates_display()
     json_retries = 0
+    spent = 0.0                   # this request's estimated cost so far
     try:
         for _round in range(MAX_ROUNDS):
             if session.cancel:
                 break
+            if spent >= REQUEST_USD_CAP:
+                add_text(PAUSE_MSG)
+                await emit({"t": "text", "d": PAUSE_MSG})
+                break
             images.prune(session.messages)
+            rnd = {"start": _now(), "first_event": None, "end": None}
+            timing["rounds"].append(rnd)
             try:
                 async with client().beta.messages.stream(**_request_kwargs(session)) as stream:
                     async for event in stream:
+                        if rnd["first_event"] is None:
+                            rnd["first_event"] = _now()
                         if session.cancel:
                             break
                         if event.type == "text":
@@ -442,8 +499,17 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                     if session.cancel:
                         break
                     response = await stream.get_final_message()
+                rnd["end"] = _now()
+                rnd["stop"] = response.stop_reason
+                u = getattr(response, "usage", None)
+                if u is not None:
+                    spent += _round_usd(getattr(response, "model", None) or MODEL, u)
+                    rnd["tokens"] = {k: getattr(u, k, None) for k in
+                                     ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                                      "cache_creation_input_tokens")}
                 json_retries = 0
             except ValueError:
+                rnd["end"], rnd["stop"] = _now(), "bad_json"
                 json_retries += 1         # a tool input that didn't parse as JSON: ask again
                 if json_retries > 2:
                     raise
@@ -465,19 +531,26 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             for block in tool_uses:
                 args = block.input
                 label = tool_label(block.name, args)
-                item = {"kind": "tool", "id": block.id, "name": block.name, "label": label, "ok": None}
+                item = {"kind": "tool", "id": block.id, "name": block.name, "label": label, "ok": None,
+                        "at": _now()}
                 reply["blocks"].append(item)
                 await emit({"t": "tool", "id": block.id, "name": block.name, "label": label})
                 events, shown = [], []
                 ask = None if session.cancel or response.stop_reason == "max_tokens" else approval(session, block.name, args)
+                kind = approval_kind(block.name, args) if ask else None
+                if ask and not settings.asks(session.owner, kind):
+                    ask = None                    # the user's approvals setting lets this kind go ahead
+                    item["auto"] = True
                 if session.cancel:
                     text, ok = "cancelled by the user", False
                 elif response.stop_reason == "max_tokens":
                     text, ok = "input was cut off (max_tokens) — send it again in smaller pieces", False
-                elif ask and not (await _ask_approval(session, emit, reply, block.id, label, ask))[0]:
+                elif ask and not (await _ask_approval(session, emit, reply, block.id, label, ask,
+                                                      approval_outcome(block.name, args), kind))[0]:
                     text, ok = ("NOT RUN — the user declined this action (or did not answer). Don't retry it "
                                 "unasked; say what you would do instead, or ask what they want."), False
                 else:
+                    item["run_at"] = _now()
                     try:
                         res, events = await loop.run_in_executor(None, run_tool, session, block.name, args)
                         text, shown = await loop.run_in_executor(None, tool_content, session, res)
@@ -488,6 +561,7 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                         traceback.print_exc()
                         text, ok = f"internal error: {type(ex).__name__}: {ex}", False
                 item["ok"] = ok
+                item["done_at"] = _now()
                 if not ok:
                     item["error"] = text[:300]
                 results.append({"type": "tool_result", "tool_use_id": block.id,
@@ -502,15 +576,14 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             session.messages.append({"role": "user", "content": results})
             session.save()
         else:
-            msg = "\n\n(I stopped after many steps — tell me to continue.)"
-            add_text(msg)
-            await emit({"t": "text", "d": msg})
+            add_text(PAUSE_MSG)
+            await emit({"t": "text", "d": PAUSE_MSG})
         if session.cancel:
             _close_dangling_tool_uses(session)
             add_text("\n\n(stopped)")
             await emit({"t": "text", "d": "\n\n(stopped)"})
     except NotLoggedIn:
-        await _fail(session, emit, reply, "This robot is no longer logged in. Log in again (top right) to use the assistant.")
+        await _fail(session, emit, reply, "This system is no longer logged in. Log in again (top right) to use the assistant.")
     except AIUnavailable:
         await _fail(session, emit, reply, NO_SDK)
     except anthropic.AuthenticationError:
@@ -519,9 +592,9 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
         st = await asyncio.get_running_loop().run_in_executor(None, lambda: account.status(force=True))
         if st.get("logged_in"):
             await _fail(session, emit, reply, "Dorna AI isn't available right now — the problem is on Dorna's side, "
-                                              "not this robot. Try again later.")
+                                              "not this system. Try again later.")
         else:
-            await _fail(session, emit, reply, "This robot is no longer logged in. Log in again (top right) to use the assistant.")
+            await _fail(session, emit, reply, "This system is no longer logged in. Log in again (top right) to use the assistant.")
     except anthropic.PermissionDeniedError:
         await _fail(session, emit, reply, OUT_OF_CREDITS)
     except anthropic.RateLimitError:
@@ -529,17 +602,20 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
     except anthropic.APIStatusError as ex:
         if ex.status_code in (502, 503, 504):
             await _fail(session, emit, reply, "Dorna AI isn't available right now — the problem is on Dorna's side, "
-                                              "not this robot. Try again later.")
+                                              "not this system. Try again later.")
         else:
             await _fail(session, emit, reply, f"Dorna AI couldn't answer (error {ex.status_code}). Try again in a moment.")
     except anthropic.APIConnectionError:
-        await _fail(session, emit, reply, "Couldn't reach the Dorna server — check this robot's internet connection.")
+        await _fail(session, emit, reply, "Couldn't reach the Dorna server — check this system's internet connection.")
     except Exception as ex:
         traceback.print_exc()
         await _fail(session, emit, reply, f"Something went wrong: {type(ex).__name__}: {ex}")
     finally:
+        reply["at"] = timing["done"] = _now()   # the answer ended (stopped / failed ones too)
+        if timing["rounds"] and timing["rounds"][-1]["end"] is None:
+            timing["rounds"][-1]["end"] = timing["done"]      # stopped, or failed mid-call
         session.save()
-    await emit({"t": "done", "project": session.project})
+    await emit({"t": "done", "project": session.project, "at": reply["at"]})
 
 
 def _close_dangling_tool_uses(session):
@@ -602,5 +678,5 @@ def repair_history(messages):
 
 async def _fail(session, emit, reply, message):
     _close_dangling_tool_uses(session)
-    reply["blocks"].append({"kind": "error", "text": message})
+    reply["blocks"].append({"kind": "error", "text": message, "at": _now()})
     await emit({"t": "error", "message": message})

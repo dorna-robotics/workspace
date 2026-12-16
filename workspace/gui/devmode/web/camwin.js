@@ -88,7 +88,7 @@ function serverWindow(w, body, name, s, ctx, reopen) {
       <div class="dv-grp">Cameras on this server</div>
       ${(s.cameras || []).length ? `<div class="muted dv-small">In this scene: ${s.cameras.map(c => `<b>${esc(c.name)}</b>${c.serial_number || c.ip ? ` (<span class="mono">${esc(c.serial_number || c.ip)}</span>)` : ""}`).join(", ")}</div>` : `<div class="muted dv-small">No camera in this scene names ${esc(name)} yet.</div>`}
       <div class="dv-row"><button class="btn" data-find>Find cameras</button>
-        ${v.available ? `<a class="btn" href="${esc(v.url)}" target="_blank" rel="noopener" data-pi title="${esc(v.host)}:${esc(v.port)} — the vision server's own GUI">Open vision Pi ↗</a>` : ""}
+        ${v.available ? `<a class="btn" href="${esc(v.url)}" target="_blank" rel="noopener" data-pi title="${esc(v.host)}:${esc(v.port)}: the vision server's own GUI">Open vision Pi ↗</a>` : ""}
         <span class="dv-msg" data-fmsg></span></div>
       <div class="dv-devs" data-devs></div>
     </div>`;
@@ -138,7 +138,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
         <span class="dv-cam-st" data-st></span><span class="spacer"></span>
         <button class="btn btn-sm" data-freeze hidden title="Hold the picture still while you draw">Pause</button>
         ${s.vision.available ? `<a class="btn btn-sm" href="${esc(s.vision.url)}" target="_blank" rel="noopener" data-pi
-            title="${esc(s.vision.host)}:${esc(s.vision.port)} — the vision server's own GUI${s.vision.server_simulated ? " (simulated in this scene)" : ""}">Open vision Pi ↗</a>` : ""}
+            title="${esc(s.vision.host)}:${esc(s.vision.port)}: the vision server's own GUI${s.vision.server_simulated ? " (simulated in this scene)" : ""}">Open vision Pi ↗</a>` : ""}
       </div>
     </div>
 
@@ -146,7 +146,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
       <div class="dv-grp">Connection</div>
       <div class="dv-field"><label for="cwSrv">Vision server</label>
         ${servers.length ? `<select class="input" id="cwSrv" data-key="camera_cfg.server">
-            <option value="" ${curSrv ? "" : "selected"}>— none —</option>
+            <option value="" ${curSrv ? "" : "selected"}>None</option>
             ${servers.map(v => `<option value="${esc(v.name)}" ${v.name === curSrv ? "selected" : ""}>${esc(v.name)}${v.ip ? ` · ${esc(v.ip)}:${esc(v.port || 80)}` : ""}</option>`).join("")}
             ${curSrv && !servers.some(v => v.name === curSrv) ? `<option value="${esc(curSrv)}" selected>${esc(curSrv)} (not a vision_server)</option>` : ""}
           </select>`
@@ -185,20 +185,20 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
         <div class="hint dv-small" data-roihint></div>
         <div class="dv-corners" data-corners></div>
         <div class="dv-row">
-          <label class="dv-check"><input type="checkbox" data-inv/> Inverted — everything but the region</label>
-          <label class="dv-check"><input type="checkbox" data-crop/> Crop — the model sees only the region</label>
+          <label class="dv-check"><input type="checkbox" data-inv/> Inverted: everything but the region</label>
+          <label class="dv-check"><input type="checkbox" data-crop/> Crop: the model sees only the region</label>
         </div>
         <div class="dv-row">
           <button class="btn btn-primary" data-roisave>Save ROI</button>
-          <button class="btn btn-ghost" data-roiclear title="No region: the whole frame">Whole frame</button>
+          <button class="btn" data-roiclear title="No region: the whole frame">Whole frame</button>
           <span class="dv-msg" data-roimsg></span>
         </div>`
-      : `<div class="dv-note">No detection configs in vision/ yet — the ROI is set per detection (vision/&lt;detection&gt;.yaml).</div>`}
+      : `<div class="dv-note">No detection configs in vision/ yet. The ROI is set per detection (vision/&lt;detection&gt;.yaml).</div>`}
     </div>
 
     <div class="dv-sec" data-adj>
       <div class="dv-grp">Camera adjustments</div>
-      <div class="hint dv-small">Each button changes the live camera at once — nothing is saved to the project.</div>
+      <div class="hint dv-small">Each button changes the live camera at once; nothing is saved to the project.</div>
       <div class="dv-row dv-end">
         <div class="dv-field dv-port"><label for="cwExp">Exposure (ms)</label>
           <input class="input mono" id="cwExp" inputmode="decimal" placeholder="8"/></div>
@@ -210,7 +210,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
         <button class="btn" data-adj-wb="auto">Auto</button>
         <button class="btn" data-adj-wb="hold" title="Freeze the balance the camera has now">Hold</button>
         <span class="spacer"></span>
-        <button class="btn btn-ghost" data-adj-read>Read settings</button>
+        <button class="btn" data-adj-read>Read settings</button>
       </div>
       <pre class="dv-result mono" data-adjout hidden></pre>
     </div>`;
@@ -232,7 +232,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
     const ipf = $("[data-ipfield]");
     if (ipf) ipf.hidden = !net;
     $("[data-addrhint]").textContent = net
-      ? "A PoE / GigE camera: its IP address or its serial number — either reaches it."
+      ? "A PoE / GigE camera: its IP address or its serial number; either reaches it."
       : "A USB camera: its serial number. Find cameras lists the ones plugged into the vision server.";
   };
   typeSel.onchange = addrHint;
@@ -264,7 +264,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
           if (r2.changed.length) out.push(`${srv.name}: ${files(r2)}`);
         }
       }
-      setMsg(msg, out.length ? `Saved — ${out.join("; ")}.` + (r.relaunch ? " Relaunch to apply." : "") : "No changes.", "ok");
+      setMsg(msg, out.length ? `Saved: ${out.join("; ")}.` + (r.relaunch ? " Relaunch to apply." : "") : "No changes.", "ok");
       if (out.length) setTimeout(() => state.alive && reopen(state.url ? { url: state.url, W: state.W, H: state.H, at: state.at } : null), 900);
     } catch (e) { setMsg(msg, e.message, "bad"); }
   };
@@ -278,7 +278,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
     addrHint();
     $("#cwSerial").value = d.serial_number || "";
     if ($("#cwIp")) $("#cwIp").value = netTypes.includes(typeSel.value) ? (d.ip || "") : $("#cwIp").value;
-    setMsg(msg, `Filled in ${d.name || d.camera_type || "the camera"} — Save connection to keep it.`, "ok");
+    setMsg(msg, `Filled in ${d.name || d.camera_type || "the camera"}. Save connection to keep it.`, "ok");
   }
 
   // ── the picture ──
@@ -401,7 +401,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
     state.hadBox = roi.box != null && !Array.isArray(roi.corners);
     inv.checked = !!state.roi.inv; crop.checked = !!state.roi.crop;
     $("[data-roihint]").innerHTML = (state.hadBox ? `<span class="dv-warn">This ROI is a 3D box (roi.box). Saving corners here replaces the box.</span> ` : "")
-      + (d && !d.exists ? `vision/${esc(d.name)}.yaml does not exist yet — Save ROI creates it with the ROI alone. ` : "")
+      + (d && !d.exists ? `vision/${esc(d.name)}.yaml does not exist yet. Save ROI creates it with the ROI alone. ` : "")
       + (d?.cameras.length && !d.mine ? `recipes.j2 runs it on ${esc(d.cameras.join(", "))}. ` : "")
       + "Drag on the picture for a rectangle, drag a corner to move it, or drag inside to move the region. Pixels of the full frame.";
     setMsg(roiMsg, "");
@@ -413,7 +413,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
 
   function renderCorners() {
     const pts = state.roi.corners.length ? state.roi.corners : [[null, null], [null, null], [null, null], [null, null]];
-    corners.innerHTML = `<div class="dv-corner-head muted dv-small">Corners — x, y in frame pixels</div>` +
+    corners.innerHTML = `<div class="dv-corner-head muted dv-small">Corners: x, y in frame pixels</div>` +
       pts.map((p, i) => `<div class="dv-corner"><span class="muted dv-small">${i + 1}</span>
         <input class="input mono" inputmode="numeric" data-c="${i}" data-xy="0" value="${p[0] ?? ""}" aria-label="Corner ${i + 1} x"/>
         <input class="input mono" inputmode="numeric" data-c="${i}" data-xy="1" value="${p[1] ?? ""}" aria-label="Corner ${i + 1} y"/></div>`).join("");
@@ -436,7 +436,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
     const pts = state.roi.corners;
     const k = state.W / Math.max(1, svg.getBoundingClientRect().width || 1);     // frame px per screen px
     if (pts.length < 3) {
-      svg.innerHTML = `<text x="${state.W / 2}" y="${24 * k}" text-anchor="middle" class="dv-roi-label" font-size="${13 * k}">No ROI — the whole frame</text>`;
+      svg.innerHTML = `<text x="${state.W / 2}" y="${24 * k}" text-anchor="middle" class="dv-roi-label" font-size="${13 * k}">No ROI: the whole frame</text>`;
       return;
     }
     const poly = pts.map(p => p.join(",")).join(" ");
@@ -502,7 +502,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
       state.det.roi = r.roi; state.det.exists = true; state.hadBox = false;
       state.roi.corners = r.roi.corners;
       syncFields(); drawRoi();
-      setMsg(roiMsg, !r.changed.length ? `No change — ${r.file} already has this ROI.` :
+      setMsg(roiMsg, !r.changed.length ? `No change: ${r.file} already has this ROI.` :
         `${r.created ? "Created" : "Saved to"} ${r.file}.` + (r.relaunch ? " Relaunch to use it." : " Used from the next launch."), "ok");
     } catch (e) { setMsg(roiMsg, e.message, "bad"); }
   };
@@ -516,7 +516,7 @@ async function findCameras(body, name, ctx, msg, where, pick) {
   try {
     const r = await ctx.post(`/camera/${encodeURIComponent(name)}/find`, where);
     const devs = r.devices || [];
-    setMsg(msg, devs.length ? `${devs.length} camera${devs.length > 1 ? "s" : ""} on ${r.host}:${r.port}` + (pick ? " — pick one." : ".")
+    setMsg(msg, devs.length ? `${devs.length} camera${devs.length > 1 ? "s" : ""} on ${r.host}:${r.port}` + (pick ? ". Pick one." : ".")
       : `The vision server at ${r.host}:${r.port} sees no camera. Check its cable / power, and for a PoE camera its subnet.`, devs.length ? "ok" : "bad");
     list.innerHTML = devs.map((d, i) => devRow(d, i, !!pick)).join("");
     if (pick) list.querySelectorAll("[data-dev]").forEach(b => b.onclick = () => {
@@ -542,7 +542,7 @@ function inside([x, y], pts) {
   return c;
 }
 function brief(v) {
-  if (v == null) return "—";
+  if (v == null) return "-";
   if (typeof v !== "object") return String(v);
   return Object.entries(v).map(([k, x]) => `${k} ${typeof x === "object" ? JSON.stringify(x) : x}`).join(", ");
 }

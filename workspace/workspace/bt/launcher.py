@@ -379,7 +379,7 @@ def run_protocol(
     project_name: Optional[str] = None,
     plan_window: int = 4,
     slice_dim: Optional[str] = None,
-    scheduler: str = "cpsat",
+    scheduler: str = "dispatch",
     route: Optional[str] = None,
     seed_facts: Any = None,
     until_phase: Optional[str] = None,
@@ -431,10 +431,10 @@ def run_protocol(
         route: Path of the module holding ``ROUTE`` (``launch.yaml:
             route:``) — ``phases.py`` for a phased project. ``None``:
             the actions module's ``ROUTE``.
-        scheduler: ``"dispatch"`` picks the best allowed step at every
-            event (planner/dispatch_scheduler.py) over the whole batch and
-            every step of the route — no phases, windows or cycles needed.
-            ``"cpsat"`` (default) uses the CP-SAT solver —
+        scheduler: ``"dispatch"`` (default) picks the best allowed step at
+            every event (planner/dispatch_scheduler.py) over the whole batch
+            and every step of the route — no phases, windows or cycles needed.
+            ``"cpsat"`` uses the CP-SAT solver per window —
             optimal makespan, clusters same-tool actions automatically,
             packs work into idle robot windows. ``"greedy"`` uses the
             in-house earliest-start scheduler — fast, no dependency,
@@ -532,6 +532,13 @@ def run_protocol(
     # a launch.yaml naming a project optimizer or scheduler file is refused.
     _dispatch = str(scheduler).lower() == "dispatch" or str(scheduler).endswith(".py")
     if _dispatch:
+        if phases:
+            log.warning(
+                "Launcher: scheduler=dispatch runs the whole route at once — the "
+                "declared phases (%s) are not barriers here. A barrier the process "
+                "needs (every item through X before any starts Y) is that step's own "
+                "pre(); or set scheduler: cpsat to run by phases.",
+                " -> ".join(ph.name for ph in phases))
         phases = []
         from workspace.planner.dispatch_scheduler import resolve as _resolve_scheduler
         _proj = getattr(workspace, "project_dir", None)
@@ -805,13 +812,14 @@ def run_protocol(
         With the dispatch scheduler: the whole route, run by the chooser —
         its plan comes back here and its timing goes to build_schedule."""
         if _dispatch:
-            from workspace.bt.dsl import _CAPACITY_PREDICATE_NAMES
+            from workspace.bt.dsl import _CAPACITY_PREDICATE_NAMES, _walk_plan_metas
             templates = protocol.templates(ctx, protocol.candidates(None, all_phases=True))
             items = (ctx.meta["objects"].get(slice_dim, []) if slice_dim else [])
             plan, sched, swaps, _tool = _dispatch_fn(
                 templates, state, _planning_goal, list(items), meta,
                 initial_tool=ctx.meta.get("current_tool"),
-                capacity_names=sorted(_CAPACITY_PREDICATE_NAMES), optimizer=_ranking)
+                capacity_names=sorted(_CAPACITY_PREDICATE_NAMES), optimizer=_ranking,
+                step_facts=lambda st, s: _walk_plan_metas([st], protocol, s, ctx)[0])
             _dispatched["schedule"] = (sched, swaps)
             return plan
         cur = _frozen_phase["cur"] if slicing_active else None
@@ -959,9 +967,10 @@ def run_protocol(
         # so a leaf in a resource branch waits for exactly what the
         # plan put before it and for nothing else.
         _plan_steps = list(replanner.last_plan or [])
-        _key = lambda a: f"{a.name}(t{a.params[0] if a.params else 0})"
+        from workspace.bt.builder import entry_keys
+        _keys = entry_keys([(a.name, a.params[0] if a.params else 0) for a in _plan_steps])
         _preds = _ordering(_plan_steps) if _plan_steps else []
-        pred_names = {_key(_plan_steps[i]): {_key(_plan_steps[j]) for j in _preds[i]}
+        pred_names = {_keys[i]: {_keys[j] for j in _preds[i]}
                       for i in range(len(_plan_steps))} if _plan_steps else None
         body = from_schedule(
             actions_list, _wrapped,

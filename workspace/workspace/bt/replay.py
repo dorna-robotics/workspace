@@ -255,7 +255,7 @@ def _replay_loaded(A, kwargs, *, show=False, event=False, launch=None, project_n
     launch = launch or {}
     protocol = _load_route(launch.get("route"), A, project=project_name)
     meta = protocol.meta()
-    scheduler = str(launch.get("scheduler", "cpsat"))
+    scheduler = str(launch.get("scheduler", "dispatch"))
     if scheduler.endswith(".py") or scheduler.lower() == "dispatch":
         # the built-in dispatch (a project scheduler / optimizer file is refused)
         dispatch, ranking = _resolve_scheduler(launch, project_dir)
@@ -264,6 +264,10 @@ def _replay_loaded(A, kwargs, *, show=False, event=False, launch=None, project_n
         scheduler = scheduler.lower()
     # no phases: --flat, or the dispatch scheduler (it needs none — as the launcher)
     flat = bool(launch.get("_flat")) or scheduler == "dispatch"
+    if scheduler == "dispatch" and protocol.phases:
+        print(f"[replay] scheduler=dispatch: the declared phases "
+              f"({' -> '.join(ph.name for ph in protocol.phases)}) are not barriers here — "
+              f"a barrier the process needs is that step's own pre()")
     phases = [] if flat else list(protocol.phases)
     item_done = spec.get("item_done")
     slice_dim = launch.get("slice_dim") or (next(iter(objects)) if len(objects) == 1 else None)
@@ -372,7 +376,8 @@ def _replay_loaded(A, kwargs, *, show=False, event=False, launch=None, project_n
             try:
                 res, out, swaps, tool_after = dispatch(
                     templates, fstate, goal, list(window), meta, initial_tool=tool_now,
-                    capacity_names=sorted(_dsl._CAPACITY_PREDICATE_NAMES), optimizer=ranking)
+                    capacity_names=sorted(_dsl._CAPACITY_PREDICATE_NAMES), optimizer=ranking,
+                    step_facts=lambda st, s: _dsl._walk_plan_metas([st], protocol, s, ctx)[0])
             except RouteError as ex:
                 failures.append(f"{name or 'tail'} window {list(window)}: {ex}")
                 break
@@ -466,6 +471,12 @@ def _replay_loaded(A, kwargs, *, show=False, event=False, launch=None, project_n
             for k in tot:
                 tot[k] += a[k]
         lines.append(f"  {'TOTAL':<16}{'':>8}{len(res_all):>9}{tot['plan_s']:>9.3f}{tot['sched_s']:>9.2f}")
+        if scheduler == "dispatch" and out_all and not removes:
+            from workspace.planner.dispatch_scheduler import least_possible
+            low, busiest = least_possible(out_all, meta)
+            lines.append("")
+            lines.append(f"  no schedule of these steps ends before {low:.0f} s ({busiest}: its own steps, one after "
+                         f"the other) — this one ends at {t_off:.0f} s, at most {(t_off / low - 1) * 100:.1f}% later")
     extra = []
     if show:
         extra.append(lines)

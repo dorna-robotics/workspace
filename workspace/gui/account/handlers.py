@@ -3,6 +3,7 @@
     GET  /account/api/status        {logged_in, email?, account?, is_admin?, usage?, server, reachable?}
     POST /account/api/login/start   {user_code, verify_url, expires_in}
     POST /account/api/login/poll    {status: pending|ok|expired|denied}
+    POST /account/api/signin        {action, email, password?, code?} (Settings' own sign-in window)
     POST /account/api/logout        {ok}
     GET  /account/api/components    {all, types, library}
 
@@ -132,7 +133,7 @@ class LoginStartHandler(_JsonHandler):
             self.write({"error": "already logged in — log out first"})
             return
         try:
-            self.write(await _off_loop(account.start_login, self.body().get("device_name")))
+            self.write(await _off_loop(account.start_login, self.body().get("device_name"), bool(self.body().get("google"))))
         except AccountError as e:
             self.set_status(502)
             self.write({"error": str(e)})
@@ -143,9 +144,57 @@ class LoginPollHandler(_JsonHandler):
         self.write(await _off_loop(account.poll_login))
 
 
+class SignInHandler(_JsonHandler):
+    """POST {action, email, password?, code?, session?} → the Dorna server's sign-in, from
+    Settings' own window (Account.signin)."""
+    async def post(self):
+        b = self.body()
+        act = str(b.get("action") or "")
+        if act in ("login", "new_password") and account.logged_in():
+            self.set_status(409)
+            self.write({"ok": False, "error": "already logged in — log out first"})
+            return
+        self.write(await _off_loop(account.signin, act, b))
+
+
 class LogoutHandler(_JsonHandler):
     async def post(self):
         self.write(await _off_loop(account.logout))
+
+
+class ProfileHandler(_JsonHandler):
+    """POST {name, org} → saved on the Dorna server (Settings → Account → Edit)."""
+    @login_required
+    async def post(self):
+        b = self.body()
+        self.write(await _off_loop(account.set_profile, str(b.get("name") or ""), str(b.get("org") or "")))
+
+
+class GitHubLinkHandler(_JsonHandler):
+    """POST {cmd: start | poll | set | unlink, link?, login?, can_edit?} → the account's GitHub
+    accounts, from Settings → Account."""
+    @login_required
+    async def post(self):
+        b = self.body()
+        self.write(await _off_loop(account.github_link, str(b.get("cmd") or ""), b.get("link"),
+                                   b.get("login"), b.get("can_edit")))
+
+
+class AvatarHandler(_JsonHandler):
+    """GET → your profile picture (JPEG; 404 without one). POST {data} | {remove}."""
+    @login_required
+    async def get(self):
+        data = await _off_loop(account.avatar)
+        if not data:
+            raise tornado.web.HTTPError(404)
+        self.set_header("Content-Type", "image/jpeg")
+        self.set_header("Cache-Control", "private, max-age=86400")   # ?v=<version> in the URL
+        self.finish(data)
+
+    @login_required
+    async def post(self):
+        b = self.body()
+        self.write(await _off_loop(account.set_avatar, b.get("data"), bool(b.get("remove"))))
 
 
 class ComponentsHandler(_JsonHandler):
@@ -162,6 +211,10 @@ def routes():
         (r"/account/api/status", StatusHandler),
         (r"/account/api/login/start", LoginStartHandler),
         (r"/account/api/login/poll", LoginPollHandler),
+        (r"/account/api/signin", SignInHandler),
         (r"/account/api/logout", LogoutHandler),
+        (r"/account/api/profile", ProfileHandler),
+        (r"/account/api/avatar", AvatarHandler),
+        (r"/account/api/github", GitHubLinkHandler),
         (r"/account/api/components", ComponentsHandler),
     ]

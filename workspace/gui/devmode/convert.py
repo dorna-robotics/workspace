@@ -7,7 +7,7 @@ temporary folder and read with trimesh — the .obj finds its .mtl and
 pictures there by name — then exported as one binary glTF. The vertices
 keep the file's own numbers and axes: the builder's Units and Up axis
 choices apply to the result as to any .glb. STEP is read through trimesh's
-``cascadio`` (OpenCASCADE) when it is installed on this robot.
+``cascadio`` (OpenCASCADE) when it is installed on this system.
 """
 import os
 import re
@@ -33,7 +33,7 @@ def to_glb(files):
     try:
         import trimesh
     except ImportError:
-        raise ConvertError("converting models needs the trimesh package on this robot (sudo pip3 install trimesh)")
+        raise ConvertError("converting models needs the trimesh package on this system (sudo pip3 install trimesh)")
     if not files:
         raise ConvertError("choose the model file")
     if sum(len(b) for _, b in files) > MAX_BYTES:
@@ -51,9 +51,9 @@ def to_glb(files):
             scene = trimesh.load(os.path.join(tmp, main), force="scene")
         except (ImportError, ModuleNotFoundError) as e:
             if suffix in (".step", ".stp"):
-                raise ConvertError("STEP files need the cascadio package on this robot (sudo pip3 install cascadio) — "
+                raise ConvertError("STEP files need the cascadio package on this system (sudo pip3 install cascadio) — "
                                    "or export the part as .glb, .obj or .stl")
-            raise ConvertError(f"reading {main} needs a package this robot doesn't have: {e}")
+            raise ConvertError(f"reading {main} needs a package this system doesn't have: {e}")
         except Exception as e:
             raise ConvertError(f"couldn't read {main}: {e}")
         if scene.is_empty:

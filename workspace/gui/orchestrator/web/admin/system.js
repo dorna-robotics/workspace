@@ -17,7 +17,10 @@
 import { apiFetch, esc, toast } from "./api.js";
 
 const $ = id => document.getElementById(id);
-const host = $("sys");
+// Where it draws: the System page's #sys, or Settings' Updates tab (mount()).
+let host = $("sys");
+// inside the panel only: the System page and the Updates tab can both be open
+const q = id => host && host.querySelector("#" + id);
 // This browser started an upgrade: {started_at, before: {part: commit}} —
 // kept across the restart and the reboot, cleared at the result.
 const KEY = "system_upgrade";
@@ -30,22 +33,10 @@ const warn = (html, bad = false) =>
   `<div class="ver-warn${bad ? " bad" : ""}"><span class="bang">!</span><div>${html}</div></div>`;
 const short = h => (h || "").slice(0, 7);          // one length everywhere
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-const fmtWhen = iso => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return isNaN(d) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-};
-const fmtDur = s => {
-  s = Math.max(0, Math.round(s));
-  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
-  return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
-};
-// A duration in words, for a reader ("took 1 min 9 s"); fmtDur is the clock.
-const fmtTook = s => {
-  s = Math.max(0, Math.round(s));
-  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
-  return h ? `${h} h ${m} min` : m ? (r && m < 10 ? `${m} min ${r} s` : `${m} min`) : `${r} s`;
-};
+// times and durations: vendor/time.js (one format on every page)
+const fmtWhen = DornaTime.clock;   // a time: "14:05" today, "Dec 3, 14:05"
+const fmtDur = DornaTime.timer;    // a running clock: "1:05"
+const fmtTook = DornaTime.took;    // a duration in words: "took 1 min 9 s"
 const fmtUp = s => {
   if (s == null) return "—";
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
@@ -54,14 +45,21 @@ const fmtUp = s => {
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
 const save = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} };
 
-function card(title, meta, body, foot = "") {
-  host.innerHTML = `<div class="sys-card">
-    <div class="sys-head"><span>${esc(title)}</span><div class="spacer"></div>${meta ? `<span class="mono">${esc(meta)}</span>` : ""}</div>
-    <div class="sys-body">${body}</div>
-    <div class="sys-foot" id="sysFoot">${foot}</div></div>`;
+// Settings' grammar (vendor/account.css): a section = a label (and its meta
+// on the right) over ONE grouped card; the view's buttons close the card.
+// flush: the body is rows / a table that run edge to edge.
+function section(title, meta, body, foot = "", flush = false) {
+  return `<section class="set-sec"><div class="set-sec-l"><span>${esc(title)}</span>${meta ? `<span class="r">${esc(meta)}</span>` : ""}</div>
+    <div class="set-group sys-card"><div class="sys-body${flush ? " flush" : ""}">${body}</div>${foot ? `<div class="sys-foot">${foot}</div>` : ""}</div></section>`;
 }
+function card(title, meta, body, foot = "") {
+  if (host) host.innerHTML = section(title, meta, body, foot);
+}
+// a row: a name on the left, its value (and a note under it) on the right
+const row = (t, v, sub = "") => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div></div>`
+  + `<div class="set-row-v">${v}${sub ? `<small>${sub}</small>` : ""}</div></div>`;
 function onFoot(handlers) {
-  for (const [id, fn] of Object.entries(handlers)) $(id)?.addEventListener("click", fn);
+  for (const [id, fn] of Object.entries(handlers)) q(id)?.addEventListener("click", fn);
 }
 
 // ── a part, as its row and its warnings ─────────────────────────────────
@@ -69,18 +67,18 @@ function partNow(p) {
   const n = p.now;
   if (!p.dir) return { runs: "—", installs: "re-applied every upgrade", pill: "" };
   const ref = p.tag || p.branch;   // a part pinned to a release names its tag (gui/orchestrator/project_git.py: pinned_state)
-  if (!n || !n.exists) return { runs: "not installed", installs: ref, pill: `<span class="pill off">new install</span>` };
-  if (!n.git) return { runs: "not a git folder", installs: ref, pill: `<span class="pill bad">replaced</span>` };
+  if (!n || !n.exists) return { runs: "not installed", installs: ref, pill: `<span class="pill off">New install</span>` };
+  if (!n.git) return { runs: "not a git folder", installs: ref, pill: `<span class="pill bad">Replaced</span>` };
   if (p.tag) return {
     runs: `${n.at_pin ? p.tag : "off " + p.tag} ${short(n.head && n.head.hash)}`, installs: `${p.tag} (pinned)`,
-    pill: n.at_pin ? `<span class="pill ok">up to date</span>` : `<span class="pill warn">off its tag</span>` };
+    pill: n.at_pin ? `<span class="pill ok">Up to date</span>` : `<span class="pill warn">Off its tag</span>` };
   const runs = `${n.branch} ${short(n.head && n.head.hash)}`;
   let pill;
-  if (n.reachable === false) pill = `<span class="pill off">can't check</span>`;
-  else if (n.switches) pill = `<span class="pill warn">branch changes</span>`;
+  if (n.reachable === false) pill = `<span class="pill off">Can't check</span>`;
+  else if (n.switches) pill = `<span class="pill warn">Branch changes</span>`;
   else if (n.behind) pill = `<span class="pill warn">${plural(n.behind, "update")}</span>`;
-  else pill = `<span class="pill ok">up to date</span>`;
-  if ((n.changes || []).length || (n.untracked || []).length) pill += ` <span class="pill warn">local changes</span>`;
+  else pill = `<span class="pill ok">Up to date</span>`;
+  if ((n.changes || []).length || (n.untracked || []).length) pill += ` <span class="pill warn">Local changes</span>`;
   return { runs, installs: n.target_branch || p.branch, pill };
 }
 
@@ -106,27 +104,27 @@ function partWarnings(p) {
 }
 
 function statusPill(s) {
-  if (!s.helper) return `<span class="pill bad">upgrade not installed</span>`;
-  if (s.running) return `<span class="pill warn">upgrading</span>`;
-  if (!s.record) return `<span class="pill off">not upgraded from here yet</span>`;
+  if (!s.helper) return `<span class="pill bad">Upgrades unavailable</span>`;
+  if (s.running) return `<span class="pill warn">Upgrading</span>`;
+  if (!s.record) return `<span class="pill off">Never upgraded from here</span>`;
   // s.to_update: the server's rule (system.py needs_update) — the nav's
   // badge counts the same list.
   if (s.to_update.length) return `<span class="pill warn">${plural(s.to_update.length, "part")} to update</span>`;
-  if (s.parts.some(p => p.dir && p.now && p.now.reachable === false)) return `<span class="pill off">can't check for updates</span>`;
-  return `<span class="pill ok">up to date</span>`;
+  if (s.parts.some(p => p.dir && p.now && p.now.reachable === false)) return `<span class="pill off">Can't check for updates</span>`;
+  return `<span class="pill ok">Up to date</span>`;
 }
 
 // ── the UNIT ────────────────────────────────────────────────────────────
 function viewUnit() {
   const s = S, r = s.record;
-  let rows = `<dt>Status</dt><dd>${statusPill(s)}</dd>
-    <dt>Upgrade tool</dt><dd>${s.helper
-      ? `installed${r && r.upgrade && r.upgrade.branch ? `<div class="ver-sub">channel ${esc(r.upgrade.branch)}</div>` : ""}`
-      : `not installed<div class="ver-sub">install it once from a terminal — the upgrade repo's README</div>`}</dd>`;
-  if (r && r.error) rows += `<dt>Last upgrade</dt><dd>${warn(esc(r.error), true)}</dd>`;
-  else if (r) rows += `<dt>Last upgrade</dt><dd>${esc(fmtWhen(r.finished))}`
-    + `<div class="ver-sub">${r.result === "finished" ? "finished" : `stopped — ${esc(r.reason || "")}`} · took ${esc(fmtTook((new Date(r.finished) - new Date(r.started)) / 1000))}</div></dd>`;
-  rows += `<dt>Uptime</dt><dd>${esc(fmtUp(s.uptime_s))}</dd>`;
+  let rows = row("Status", statusPill(s))
+    + row("Upgrade tool", s.helper ? "Installed" : "Not installed",
+          s.helper ? (r && r.upgrade && r.upgrade.branch ? `channel ${esc(r.upgrade.branch)}` : "")
+                   : "Install it once from a terminal (see the upgrade repo's README).");
+  if (r && r.error) rows += `<div class="set-row">${warn(esc(r.error), true)}</div>`;
+  else if (r) rows += row("Last upgrade", esc(fmtWhen(r.finished)),
+    `${r.result === "finished" ? "finished" : `stopped — ${esc(r.reason || "")}`} · took ${esc(fmtTook((new Date(r.finished) - new Date(r.started)) / 1000))}`);
+  rows += row("Uptime", esc(fmtUp(s.uptime_s)));
 
   let table;
   if (s.parts.length) {
@@ -142,12 +140,14 @@ function viewUnit() {
       }).join("") + `</table>`;
   } else {
     // (Each part records itself — the upgrade repo's lib/record.sh.)
-    table = `<div class="ver-sub">The parts are listed here after the next upgrade.</div>`;
+    table = `<div class="set-row"><div class="set-row-d">The software parts are listed here after the first upgrade from this page.</div></div>`;
   }
-  card("Installed", "", `<dl class="ver-rows">${rows}</dl>${table}`,
-    `<div class="spacer"></div><button class="btn" id="btnSysCheck">Check again</button>`
-    + (s.running ? `<button class="btn btn-primary" id="btnSysFollow">Show progress</button>`
-       : s.helper ? `<button class="btn btn-primary" id="btnSysUpgrade">Upgrade…</button>` : ""));
+  if (!host) return;
+  host.innerHTML = section("This system", "", rows, "", true)
+    + section("Software", "", table,
+      `<div class="spacer"></div><button class="btn" id="btnSysCheck">Check again</button>`
+      + (s.running ? `<button class="btn btn-primary" id="btnSysFollow">Show progress</button>`
+         : s.helper ? `<button class="btn btn-primary" id="btnSysUpgrade">Upgrade…</button>` : ""), true);
   onFoot({ btnSysCheck: () => refresh(true), btnSysUpgrade: viewConfirm,
            btnSysFollow: () => follow(load() || { started_at: S.now - 3 * 3600, before: {} }) });
 }
@@ -155,25 +155,25 @@ function viewUnit() {
 // ── the CONFIRM ─────────────────────────────────────────────────────────
 function viewConfirm() {
   const s = S;
-  let html = `<div class="ver-sub">Installs the latest version of every part below, then restarts the unit. Takes several minutes — keep this page open.</div>`;
+  let html = `<div class="ver-sub">Installs the latest version of every part below, then restarts the system. Takes several minutes — keep this page open.</div>`;
   const runs = s.launched || [];
   if (runs.length) {
     const active = runs.filter(r => r.run_active);
     html += warn(`<b>${plural(runs.length, "project")} launched</b> — ${runs.map(r => esc(r.name) + (r.run_active ? " (running)" : "")).join(", ")}. `
       + `The upgrade stops the orchestrator: ${active.length ? "every run ends, " : ""}every project stops and its devices are released.`, active.length > 0);
   }
-  html += warn(`<b>The unit reboots</b> at the end — the pendant, the kiosk and every open page lose the bench for about a minute.`);
+  html += warn(`<b>The system reboots</b> at the end — the pendant, the kiosk and every open page lose the connection for about a minute.`);
   if (!s.record) html += warn(`This unit has not been upgraded from here before, so the changes to each part can't be listed yet. They will be next time.`);
   for (const p of s.parts) html += partWarnings(p).join("");
-  html += warn(`If something fails to start, the unit is <b>not restarted</b>. If this page can't reconnect, check the log over SSH: <code>journalctl -u ${esc(s.unit)}</code>.`);
+  html += warn(`If something fails to start, the system is <b>not restarted</b>. If this page can't reconnect, check the log over SSH: <code>journalctl -u ${esc(s.unit)}</code>.`);
   html += `<div class="ver-label">Will run</div><ul class="ver-cmds sh"><li>systemd-run --unit=${esc(s.unit)} --collect ${esc(s.helper_path)}</li></ul>`;
-  card("Upgrade", "", html,
+  card("Confirm upgrade", "", html,
     `<div class="spacer"></div><button class="btn" id="btnSysCancel">Cancel</button><button class="btn btn-warn" id="btnSysGo">Upgrade and reboot</button>`);
   onFoot({ btnSysCancel: viewUnit, btnSysGo: start });
 }
 
 async function start() {
-  const go = $("btnSysGo");
+  const go = q("btnSysGo");
   if (go) { go.disabled = true; go.textContent = "Starting…"; }
   const before = {};
   for (const p of S.parts) if (p.now && p.now.head) before[p.name] = { branch: p.now.branch, hash: p.now.head.hash };
@@ -217,32 +217,34 @@ function steps() {
 
 function viewProgress() {
   const el = Date.now() / 1000 - run.started_at;
-  const meta = `started ${new Date(run.started_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${fmtDur(el)}`;
+  const meta = `started ${fmtWhen(run.started_at)} · ${fmtDur(el)}`;
   const last = run.marks.length ? run.marks[run.marks.length - 1].name : "";
   if (run.down) {
     // Why the page lost the unit — said only when the step explains it.
     const off = fmtDur((Date.now() - run.down) / 1000);
     const [k, h, sub] = last === "reboot"
-      ? ["Rebooting", "The unit is restarting", "Everything is installed."]
+      ? ["Rebooting", "The system is restarting", "Everything is installed."]
       : last === "services"
       ? ["Reconnecting", "Restarting the services", "The connection drops while the new version starts."]
-      : ["Reconnecting", "Connection lost", "The upgrade keeps running on the unit."];
+      : ["Reconnecting", "Connection lost", "The upgrade keeps running on the system."];
     card("Upgrading", meta, `<div class="sys-big"><div class="ring"></div>
         <div class="sys-k">${k} · ${off}</div>
         <h2>${h}</h2>
         <div class="ver-sub">${sub} This page reconnects on its own.</div></div>${steps()}`);
     return;
   }
+  if (!host) return;
   const keep = host.querySelector(".sys-log");
   const stick = !keep || keep.scrollTop + keep.clientHeight >= keep.scrollHeight - 8;
   card("Upgrading", meta, `${steps()}<div class="ver-label">Live log — journalctl -u ${esc(S ? S.unit : "dorna-upgrade")}</div>
     <pre class="sys-log" id="sysLog">${esc(run.lines.slice(-400).map(l => l.text).join("\n")) || "Waiting for the first line…"}</pre>`,
-    `<span class="ver-sub">Keep this page open — it reconnects on its own when the unit restarts.</span>`);
-  const log = $("sysLog");
+    `<span class="ver-sub">Keep this page open — it reconnects on its own when the system restarts.</span>`);
+  const log = q("sysLog");
   if (log && stick) log.scrollTop = log.scrollHeight;
 }
 
 async function poll() {
+  const me = run;                                  // a newer follow() replaces this loop
   try {
     const r = await apiFetch(`/system/log?since=${encodeURIComponent(run.started_at)}&cursor=${encodeURIComponent(run.cursor)}`);
     run.down = null; run.lastOk = Date.now();
@@ -255,6 +257,7 @@ async function poll() {
     if (run.lines.length > 4000) run.lines.splice(0, run.lines.length - 4000);
     // Over: the job has stopped and said something — or never said
     // anything in 20 s (it failed before its first line).
+    if (!host || run !== me) return;               // the Updates tab closed, or a newer loop
     if (!r.running && (run.lines.length || Date.now() / 1000 - run.started_at > 20)) {
       // The job is over: the record says how (or it ended before writing one).
       S = await apiFetch("/system?fetch=0");
@@ -263,6 +266,7 @@ async function poll() {
   } catch (e) {
     run.down = run.down || Date.now();
   }
+  if (!host || run !== me) return;
   viewProgress();
   pollTimer = setTimeout(poll, run.down ? 2500 : 1500);
 }
@@ -293,11 +297,11 @@ function viewResult() {
     }).join("");
     const head = ok
       ? `<div class="sys-big"><div class="tick">✓</div><h2>${failed.length ? "Upgraded, with failures" : "Upgraded"}</h2>
-         <div class="ver-sub">The unit rebooted and the orchestrator is back.${failed.length ? ` ${plural(failed.length, "part")} failed — see below and the full log.` : ""} Launch your projects again.</div></div>`
+         <div class="ver-sub">The system rebooted and the orchestrator is back.${failed.length ? ` ${plural(failed.length, "part")} failed — see below and the full log.` : ""} Launch your projects again.</div></div>`
       : `<div class="sys-big"><div class="bang">!</div><h2>Stopped before the reboot</h2>
-         <div class="ver-sub">${esc(r.reason || "")}. The parts before it are installed; the unit was NOT rebooted.</div></div>`;
+         <div class="ver-sub">${esc(r.reason || "")}. The parts before it are installed; the system was NOT rebooted.</div></div>`;
     card(ok ? "Upgrade finished" : "Upgrade stopped",
-      `${new Date(r.started).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} → ${new Date(r.finished).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${fmtDur((new Date(r.finished) - new Date(r.started)) / 1000)}`,
+      `${fmtWhen(r.started)} → ${fmtWhen(r.finished)} · ${fmtDur((new Date(r.finished) - new Date(r.started)) / 1000)}`,
       head + (rows ? `<table class="sys-t"><tr><th>Part</th><th>Before</th><th>Now</th></tr>${rows}</table>` : "")
         + (ok ? "" : `<div class="ver-label">Its last lines</div><pre class="sys-log">${esc(tail)}</pre>`),
       actions + (ok ? `<button class="btn btn-primary" id="btnSysDone">Done</button>`
@@ -320,12 +324,12 @@ function viewResult() {
 
 // ── load ────────────────────────────────────────────────────────────────
 async function refresh(fetchRemote) {
-  card("Installed", "", `<div class="ver-busy">${fetchRemote ? "Checking for updates…" : "Loading…"}</div>`);
+  card("This system", "", `<div class="ver-busy">${fetchRemote ? "Checking for updates…" : "Loading…"}</div>`);
   try {
     S = await apiFetch(`/system?fetch=${fetchRemote ? 1 : 0}`);
     // A fresh check is the nav badge's news too (vendor/nav.js).
   } catch (e) {
-    card("Installed", "", warn(esc(String(e.message || e)), true),
+    card("This system", "", warn(esc(String(e.message || e)), true),
       `<div class="spacer"></div><button class="btn btn-primary" id="btnSysCheck">Check again</button>`);
     onFoot({ btnSysCheck: () => refresh(true) });
     return;
@@ -333,7 +337,7 @@ async function refresh(fetchRemote) {
   viewUnit();
 }
 
-(async () => {
+async function boot() {
   // An upgrade this browser started — still running, or over while the
   // page was away (the restart, the reboot): follow it to its result.
   const mine = load();
@@ -343,4 +347,15 @@ async function refresh(fetchRemote) {
     return;
   }
   await refresh(true);
-})();
+}
+
+// Settings' Updates tab (vendor/account.js) draws the same views in its own
+// panel; unmount() when the tab closes stops the polling.
+export function mount(el) { clearTimeout(pollTimer); host = el; boot(); }
+export function unmount() {
+  clearTimeout(pollTimer); pollTimer = null;
+  host = $("sys");                                 // on the System page itself: back to it
+  if (host) boot();
+}
+
+if (host) boot();

@@ -42,6 +42,12 @@ STATIC_DIR = os.path.join(WS_ROOT, "static")
 if WS_ROOT not in sys.path:
     sys.path.insert(0, WS_ROOT)
 
+# This server's own console lines, kept in ~/.workspace/log/server.log
+# (gui/server_log.py) — from here, because the imports below already print.
+if __name__ == "__main__":
+    from gui import server_log
+    server_log.start()
+
 from workspace.version import version as _ws_version
 
 # Once per process — the top bar's Updates panel reads it (/home/api/version).
@@ -116,16 +122,16 @@ try:
 finally:
     _autoreload.start = _autoreload_start
 import socketio as _socketio
-
-# Account (device-code login) + the on-device AI assistant (builder C)
 from gui.account import routes as account_routes
 from gui.ai.handlers import routes as ai_routes
+
+# A project's GitHub: its private repository, versions and who has access (gui/orchestrator/github.py)
+from gui.orchestrator.github import github_routes
 
 # ---------------------------------------------------------------------------
 # Main page — the projects page (gui/home)
 # ---------------------------------------------------------------------------
 from gui.home.handlers import home_routes
-from gui.orchestrator.github import github_routes
 
 
 # What this unit is — /etc/dorna/unit.json, written per unit type by the
@@ -232,6 +238,10 @@ def make_app(port=5000):
         (r"/orchestrator/api/system/summary", SystemSummaryHandler, dict(orch=orch)),
         (r"/orchestrator/api/workspace/([^/]+)/devices/([^/]+)/(recover|release)", WorkspaceDeviceCmdHandler, dict(orch=orch)),
 
+        # ---- Account + on-device AI (gui/account, gui/ai) ----
+        *account_routes(),
+        *ai_routes(orch),
+
         # ---- Orchestrator WebSocket + GUI (catch-all last) ----
         (r"/orchestrator/ws/status", StatusWebSocket, dict(orch=orch)),
         (r"/orchestrator/?", tornado.web.RedirectHandler, {"url": "/"}),
@@ -288,21 +298,6 @@ def main():
 
     app, orch = make_app(port=port)
     app.listen(port, address=host)
-    # https too (gui/tls.py): the same app on PORT + 443 (HTTPS_PORT; 0 = off),
-    # and each local project's viewer port answered over https beside it
-    https_port = int(os.environ.get("HTTPS_PORT", str(port + 443)))
-    if https_port:
-        from gui import tls
-        try:
-            ctx = tls.ssl_context()
-        except Exception as e:
-            ctx = None
-            print(f"HTTPS off: {e}")
-        if ctx is None:
-            print("HTTPS off: couldn't make a certificate (no cryptography package or openssl) — http only")
-        else:
-            app.listen(https_port, address=host, ssl_options=ctx)
-            tls.ViewerTLS(orch, ctx, host=host)
 
     # Suppress WebSocketClosedError noise
     _orig_handler = asyncio.get_event_loop().get_exception_handler()
@@ -318,14 +313,15 @@ def main():
 
     # The orchestrator's handle on this IOLoop (Orchestrator.loop)
     orch.loop = tornado.ioloop.IOLoop.current()
+    # Projects made off the loop (the AI's create_project) register on it
+    from gui.orchestrator import projects
+    projects.set_loop(asyncio.get_event_loop())
     # Start orchestrator WS broadcast loop
     orch.loop.add_callback(_ws_poll_loop, orch)
 
     print(f"Dorna Workspace server running on {host}:{port}")
     print(f"  Projects:      http://{host}:{port}/")
     print(f"  Scene Builder: http://{host}:{port}/scene-builder/")
-    if https_port and ctx is not None:
-        print(f"  HTTPS:         https://{host}:{https_port}/  (self-signed, ~/.workspace/tls/cert.pem)")
     tornado.ioloop.IOLoop.current().start()
 
 

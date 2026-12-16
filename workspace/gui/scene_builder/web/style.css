@@ -85,54 +85,30 @@ select.input { cursor: pointer; }
   min-width: 0;
   flex: 1;
 }
-.sb-eye-btn {
-  flex-shrink: 0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--muted);
-  padding: 2px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.sb-object-item:hover .sb-eye-btn { opacity: 0.5; }
-/* Developer mode: the settings button of a part that has settings —
-   always shown (it says "this one has a menu"), accent on hover. */
-.sb-menu-btn {
+/* a row's own buttons (settings, show / hide): small filled squares,
+   always shown (a tablet has no hover) */
+.sb-eye-btn, .sb-menu-btn {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: none;
+  width: 30px; height: 30px;
+  padding: 0;
   border: none;
   border-radius: var(--radius-xs);
+  background: var(--surface2);
+  color: var(--text);
   cursor: pointer;
-  color: var(--accent);
-  padding: 2px 4px;
-  margin-right: 2px;
+  transition: background 0.12s, color 0.12s;
 }
-.sb-menu-btn:hover { background: var(--accent-dim); }
-.sb-eye-btn:hover { opacity: 1 !important; color: var(--text); }
-.sb-eye-btn.is-hidden { opacity: 0.6; color: var(--red); }
-.sb-show-all-btn {
-  width: 100%;
-  padding: 5px 12px;
-  margin-bottom: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  font-family: inherit;
-  color: var(--accent);
-  background: var(--accent-dim);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.sb-show-all-btn:hover { background: rgba(10,132,255,0.25); }
+[data-theme="light"] .sb-eye-btn, [data-theme="light"] .sb-menu-btn { background: rgba(0,0,0,0.07); }
+.sb-eye-btn:hover, .sb-menu-btn:hover { background: var(--surface3); }
+[data-theme="light"] .sb-eye-btn:hover, [data-theme="light"] .sb-menu-btn:hover { background: rgba(0,0,0,0.11); }
+/* Developer mode: a part with settings has the settings button, in the accent */
+.sb-menu-btn { color: var(--accent); }
+.sb-eye-btn.is-hidden { color: var(--red); }
+/* a plain button (base.css .btn), the width of the list */
+.sb-show-all-btn { width: 100%; min-height: 36px; justify-content: center; margin-bottom: var(--space-1); }
 .sb-object-item:last-child { border-bottom: none; }
 .sb-object-item:hover { background: var(--surface2); }
 .sb-object-item.active {
@@ -214,10 +190,7 @@ select.input { cursor: pointer; }
   gap: 16px;
 }
 
-/* the head row's text gives way, never past the screen */
-.sb-head #sbLoadStatus { min-width: 0; white-space: nowrap; overflow: hidden; }
 .sb-header .topbar-actions { flex: none; }
-.sb-head .proj { color: var(--muted); font-weight: 500; }
 /* Loading status — the orchestrator project page's "Starting…" idiom
    (spinner + muted 600-weight text), shown while a project imports. */
 .ctrl-starting {
@@ -248,7 +221,9 @@ select.input { cursor: pointer; }
 .sb-insert-btn {
   flex: 1;
   justify-content: center;
+  min-height: 44px;
 }
+#btnNew, .sb-cfg-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none; }
 
 .sb-util-row {
   display: flex;
@@ -256,33 +231,15 @@ select.input { cursor: pointer; }
   align-items: center;
 }
 
-/* Save — flex-grow */
-.sb-save-btn {
-  flex: 1;
-  justify-content: center;
-  font-weight: 600;
-  font-size: 12px;
-  color: var(--muted);
-}
-.sb-save-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--surface3);
-}
-
 /* Undo/Redo — square icon buttons */
 .sb-hist-btn {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   flex-shrink: 0;
   justify-content: center;
   align-items: center;
   border-radius: var(--radius-sm);
-  color: var(--muted);
-}
-.sb-hist-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--surface3);
 }
 
 /* ── Properties / actions ───────────────────────────────────────────────── */
@@ -293,29 +250,23 @@ select.input { cursor: pointer; }
   margin-top: 4px;
 }
 .sb-actions > .btn {
-  font-size: 12px;
-  padding: 7px 12px;
-  justify-content: flex-start;
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  font-weight: 500;
-}
-.sb-actions > .btn:hover:not(:disabled) { color: var(--text); }
-.sb-actions > .btn svg { opacity: 0.65; flex-shrink: 0; }
-.sb-actions > .btn:hover svg { opacity: 1; }
-/* Flip row — 3 equal chips */
-.sb-actions > div .btn {
-  font-size: 11px;
-  padding: 5px 6px;
+  font-size: var(--text-sm);
+  min-height: 36px;
+  padding: 0 12px;
   justify-content: center;
   border-radius: var(--radius-sm);
-  color: var(--muted);
   font-weight: 500;
-  gap: 3px;
 }
-.sb-actions > div .btn svg { opacity: 0.65; }
-.sb-actions > div .btn:hover:not(:disabled) { color: var(--text); }
-.sb-actions > div .btn:hover svg { opacity: 1; }
+/* Flip and move rows: equal filled buttons, full-colour words (never grey text alone) */
+.sb-actions > div .btn {
+  font-size: var(--text-sm);
+  min-height: 36px;
+  padding: 0 6px;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  gap: 4px;
+}
 
 /* ── Insert modal ───────────────────────────────────────────────────────── */
 .sb-insert-box {
@@ -512,54 +463,20 @@ select.input { cursor: pointer; }
 .sb-file-count { color: var(--muted); font-size: 10px; }
 .sb-file-del {
   flex: 0 0 auto;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
-  padding: 0 3px;
+  width: 32px;
+  height: 32px;
+  margin: -6px -4px -6px 0;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-xs);
 }
-.sb-file-del:hover { color: var(--red); }
-.sb-file-add {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--accent);
-  background: none;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
-  padding: 7px 10px;
-  cursor: pointer;
-  text-align: center;
-}
-.sb-file-add:hover { border-color: var(--accent); }
+.sb-file-del:hover:not(:disabled) { color: var(--red); }
+.sb-file-add { justify-content: center; min-height: 40px; }
 
 /* Preview-scope segmented toggle: all files vs the selected file. */
-.sb-scope-toggle {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-.sb-scope-toggle button {
-  flex: 1 1 0;
-  min-width: 0;
-  font-family: var(--mono);
-  font-size: 11px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: var(--bg);
-  color: var(--muted);
-  cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sb-scope-toggle button:hover { background: var(--surface2); }
-.sb-scope-toggle button.active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text);
-}
+/* the shared tabs (.seg), full width */
+.sb-scope-toggle.seg { display: flex; width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.sb-scope-toggle.seg > button { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ============================================================
    Viewer area
@@ -680,6 +597,8 @@ select.input { cursor: pointer; }
   left: 18px;
   display: none;
   align-items: center;
+  flex-wrap: wrap;            /* a narrow view: the chips go onto a second line, never past the edge */
+  max-width: calc(100% - 190px);   /* clear of the view cube (bottom right) */
   gap: 4px;
   z-index: 100;
   font-family: var(--mono);
@@ -689,9 +608,12 @@ select.input { cursor: pointer; }
 }
 .infoLabel {
   padding: 5px 12px;
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;      /* a block, so a long value ends in an ellipsis */
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-radius: var(--radius-sm);
@@ -826,17 +748,20 @@ select.input { cursor: pointer; }
   border: none;
   background: none;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-  padding: 3px 8px;
+  min-height: 32px;
+  padding: 0 10px;
   border-radius: var(--radius-xs);
   cursor: pointer;
   transition: color var(--motion-fast, 0.12s), background var(--motion-fast, 0.12s);
 }
 .rp-speeds button:hover { color: var(--text); }
+/* the shared segmented control (.seg): the picked speed is the raised one */
 .rp-speeds button.active {
-  color: var(--accent);
-  background: var(--accent-dim, rgba(79,156,249,0.16));
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
   font-weight: 600;
 }
 .rp-x {
@@ -854,7 +779,7 @@ select.input { cursor: pointer; }
    width, no measuring. */
 .rp-row {
   display: grid;
-  grid-template-columns: 34px 30px minmax(160px, 1fr) 30px auto;
+  grid-template-columns: 34px 30px minmax(0, 1fr) 30px auto;
   align-items: center;
   column-gap: 12px;
   row-gap: 2px;
@@ -1106,13 +1031,15 @@ html[data-sbtab="replay"]  .sb-rail button[data-tab="replay"] {
 .rp-step {
   display: flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; flex: 0 0 30px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 50%;
   background: var(--surface2);
   color: var(--text);
   cursor: pointer;
 }
-.rp-step:hover:not([disabled]) { border-color: var(--accent); color: var(--accent); }
+[data-theme="light"] .rp-step { background: rgba(0,0,0,0.07); }
+.rp-step:hover:not([disabled]) { background: var(--surface3); }
+[data-theme="light"] .rp-step:hover:not([disabled]) { background: rgba(0,0,0,0.11); }
 .rp-step[disabled] { opacity: 0.35; cursor: default; }
 .rp-chapter {
   position: absolute; top: 0; height: 100%;
@@ -1159,5 +1086,15 @@ html.sb-dev.sb-viewonly .sidebar { display: none; }
   html.sb-dev .viewer-col { flex: 1; }
   html.sb-dev .viewer-area { height: auto; flex: 1; }
 }
-.sb-dev-close { display: none; }
-html.sb-dev:not([data-sbtab="scene"]) .sb-dev-close { display: inline-flex; align-self: flex-start; min-height: 44px; }
+/* no "‹ Workflow" link: Developer mode's own switch (Project / Flowchart /
+   Recipes / Replay) is the way back, always in the same place */
+.sb-dev-close { display: none !important; }
+/* …nor New scene (it would empty the project's scene; the scene files are the
+   project's) — Undo and Redo stay, plain 44 px buttons */
+html.sb-dev #btnNew { display: none !important; }
+
+/* the scene loading line: over the 3D view's top-left corner (not in the top bar) */
+.sb-load { position: absolute; top: var(--space-3); left: var(--space-3); z-index: 5; max-width: calc(100% - 2 * var(--space-3));
+  padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-load[hidden] { display: none; }

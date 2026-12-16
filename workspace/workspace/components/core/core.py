@@ -13,12 +13,13 @@ import yaml
 from dorna2 import Solid, Dorna
 import dorna2.pose
 from workspace.components.factory import register
-from workspace import simclock
 from path_planning import Planner
 
 log = logging.getLogger(__name__)
 from workspace.components.calibration import Calibration
 from workspace.components.core.robot_station import RobotStation
+from workspace.journal import (Journal, ROBOT_LOG_BYTES, ROBOT_ERRORS_BYTES,
+                               FUSION_LOG_BYTES, RUN_ROBOT_BYTES)
 from workspace.devices import AutoRecover, attach_device
 
 
@@ -253,11 +254,18 @@ class Core:
         # routing; AutoRecover is suspended in sim via the
         # attachment's ``set_sim`` so a fake/unreachable IP in sim
         # shows red dot + SIM pill without retry storms.
+        # Wire journal: commands sent and not answered yet, by cid
+        # (robot_journal → robot_result).
+        self._wire_open = {}
         self.dorna = RobotStation(
             ip=self.robot_ip or "",
             label=self.name,
             simulation=self._simulation_mode,
         )
+        # The controller's alarm broadcast (which motor tripped:
+        # err0..err7) — into the wire journal next to the command it
+        # stopped, and into the errors journal.
+        self.dorna.on_alarm(self._robot_alarm)
         self._robot_attachment = None
 
         # Always attach the robot to the device bus when an IP exists,
@@ -943,7 +951,6 @@ class Core:
             # sim → real: route recipes through the real client
             self._simulation_mode = False
             self.robot_api = self._guard_api(self.dorna)
-            simclock.reset()        # real hardware runs at 1x
             print(f"🟡 {self.name} simulation api disabled")
         else:
             # real → sim: route recipes through SimulationAPI
@@ -971,6 +978,9 @@ class Core:
     #   traj.json       — chain-certification cache
     #   motion_book.json / fusion_log.jsonl — replay fusion
     #   robot_log.jsonl — exact wire commands (J5WindingGuard gate)
+    #   robot_errors.jsonl — robot errors only (failed commands, alarms)
+    # The journals are capped (workspace/journal.py): never more than
+    # twice their cap on disk, however long the process runs.
     # Legacy root-level core.json / core_ik.json / core_path.json are
     # MOVED in the first time the folder resolves (one-time migration).
     # The folder is per-station truth — gitignored, never synced.
@@ -1848,81 +1858,101 @@ class Core:
 
     # The open run's robot.jsonl — class state, shared by every Core: the
     # run folder is one per run, not per robot. ``_robot_run_dir`` is the
-    # folder the handle belongs to (None = no run open).
+    # folder the journal belongs to (None = no run open).
     _robot_run_lock = threading.Lock()
     _robot_run_dir = None
-    _robot_run_f = None
+    _robot_run_j = None
+
+    def _core_journal(self, name, max_bytes):
+        """The core folder's journal ``name`` (workspace/journal.py: capped,
+        rotated to .old on write), or None without a core folder."""
+        d = self._core_dir()
+        return None if d is None else Journal.at(d / name, max_bytes)
 
     def _robot_log_write(self, rec):
         """Append one row to core/robot_log.jsonl — the station's rolling
-        journal, written run or not. Same rotation rule as the fusion
-        journal: at boot, past 2 MB the file moves to .old, one
-        generation kept. While a run is open the same line also goes to
-        the run's own log/<stamp>/robot.jsonl (``_robot_run_write``),
-        which nothing rotates: the run's complete wire record. Never
-        raises, never blocks."""
+        journal, written run or not, capped at ROBOT_LOG_BYTES (the oldest
+        rows go to .old, then away). While a run is open the same row also
+        goes to the run's own log/<stamp>/robot.jsonl
+        (``_robot_run_write``). Never raises, never blocks."""
         try:
             line = json.dumps(rec, separators=(",", ":")) + "\n"
         except Exception:
             return
         self._robot_run_write(line)
+        j = self._core_journal("robot_log.jsonl", ROBOT_LOG_BYTES)
+        if j is not None:
+            j.write(line)
+
+    def _robot_error_write(self, rec):
+        """Append one row to core/robot_errors.jsonl — ONLY what went
+        wrong between the platform and the robot: a negative motion
+        return, a raised call, a controller alarm broadcast (which motor,
+        err0..err7). Errors are rare, so ROBOT_ERRORS_BYTES holds months
+        of them where robot_log.jsonl rolls over within days; ``run``
+        names the run folder whose robot.jsonl has the full context.
+        Never raises."""
         try:
-            if getattr(self, "_robot_log_path", None) is None:
-                d = self._core_dir()
-                if d is None:
-                    return
-                self._robot_log_path = d / "robot_log.jsonl"
-                try:
-                    if (self._robot_log_path.is_file()
-                            and self._robot_log_path.stat().st_size > 2_000_000):
-                        self._robot_log_path.replace(
-                            self._robot_log_path.with_suffix(".jsonl.old"))
-                except Exception:
-                    pass
-            with open(self._robot_log_path, "a") as f:
-                f.write(line)
+            rec = dict(rec)
+            stamp = getattr(getattr(self.workspace, "rt", None), "run_stamp", None)
+            if getattr(getattr(self.workspace, "rt", None), "run_log_dir", None) and stamp:
+                rec["run"] = stamp
+            rec["robot"] = self.name
+            j = self._core_journal("robot_errors.jsonl", ROBOT_ERRORS_BYTES)
+            if j is not None:
+                j.write(rec)
+        except Exception:
+            pass
+
+    def _robot_alarm(self, alarm):
+        """RobotStation.on_alarm listener: the controller's alarm
+        broadcast, verbatim. ``expected`` marks one raised inside an
+        expect_alarms window (stall homing trips the alarm on purpose):
+        it stays in the wire journal and out of the errors journal and
+        the console. Never raises."""
+        try:
+            rec = {"ts": round(alarm.get("time", time.time()), 3), "ev": "alarm",
+                   "msg": self._wire_safe(alarm.get("msg") or {})}
+            if alarm.get("expected"):
+                rec["expected"] = True
+            self._robot_log_write(rec)
+            if alarm.get("expected"):
+                return
+            print(f"[robot] {self.name}: controller alarm "
+                  f"{json.dumps(rec['msg'], separators=(',', ':'))}", flush=True)
+            self._robot_error_write(rec)
         except Exception:
             pass
 
     def _robot_run_write(self, line):
         """The run's copy of a robot_log line: log/<stamp>/robot.jsonl
-        while ``rt.run_log_dir`` names an open run, nothing otherwise.
-        The file is opened once per run (line-buffered, so every line is
-        on disk when written) and closed on the first line after the run
-        ended. A folder that cannot be written is said once in the
-        console and not retried for that run. Never raises."""
+        while ``rt.run_log_dir`` names an open run, nothing otherwise —
+        capped at RUN_ROBOT_BYTES like every journal (a days-long run
+        keeps its newest rows). The journal is opened on the run's first
+        line and closed on the first line after the run ended. Never
+        raises."""
         try:
             d = self.workspace.rt.run_log_dir
         except Exception:
             d = None
         with Core._robot_run_lock:
             if d != Core._robot_run_dir:
-                f = Core._robot_run_f
-                if f is not None:
-                    try:
-                        f.close()
-                    except Exception:
-                        pass
-                Core._robot_run_f = None
+                if Core._robot_run_j is not None:
+                    Core._robot_run_j.close()
                 Core._robot_run_dir = d
+                Core._robot_run_j = None
                 if d:
                     try:
                         from workspace.project_dirs import hand_back
                         os.makedirs(d, exist_ok=True)
                         hand_back(d)
-                        f = open(os.path.join(d, "robot.jsonl"), "a",
-                                 buffering=1, encoding="utf-8")
-                        hand_back(f.name)
-                        Core._robot_run_f = f
-                    except Exception as ex:
-                        print(f"[robot_log] cannot write {d}/robot.jsonl: {ex} "
-                              f"— this run has no robot.jsonl", flush=True)
-            f = Core._robot_run_f
-            if f is not None:
-                try:
-                    f.write(line)
-                except Exception:
-                    pass
+                    except Exception:
+                        pass
+                    Core._robot_run_j = Journal(os.path.join(d, "robot.jsonl"),
+                                                RUN_ROBOT_BYTES)
+            j = Core._robot_run_j
+        if j is not None:
+            j.write(line)
 
     def robot_journal(self, cmd, args, kwargs):
         """One JSONL line per command handed to the robot api
@@ -1950,6 +1980,9 @@ class Core:
             if kwargs:
                 rec["k"] = self._wire_safe(kwargs)
             self._robot_log_write(rec)
+            # In flight until robot_result pops it: an error row then
+            # carries the exact command that failed.
+            self._wire_open[cid] = rec
             return cid
         except Exception:
             return None
@@ -1969,6 +2002,13 @@ class Core:
             elif ret is not None:
                 rec["ret"] = self._wire_safe(ret)
             self._robot_log_write(rec)
+            sent = self._wire_open.pop(cid, None)
+            failed = err is not None or (
+                isinstance(ret, (int, float)) and not isinstance(ret, bool) and ret < 0)
+            if failed:
+                if sent is not None:
+                    rec["sent"] = sent
+                self._robot_error_write(rec)
         except Exception:
             pass
 
@@ -1982,21 +2022,6 @@ class Core:
         are transient, this file is not. Always on, never raises,
         never blocks."""
         try:
-            if getattr(self, "_fusion_log_path", None) is None:
-                d = self._core_dir()
-                if d is None:
-                    return
-                self._fusion_log_path = d / "fusion_log.jsonl"
-                # Bounded on disk: at boot, a journal past 2 MB rotates
-                # to .old (one generation kept) — an SD-card Pi never
-                # accumulates months of decisions.
-                try:
-                    if (self._fusion_log_path.is_file()
-                            and self._fusion_log_path.stat().st_size > 2_000_000):
-                        self._fusion_log_path.replace(
-                            self._fusion_log_path.with_suffix(".jsonl.old"))
-                except Exception:
-                    pass
             # Per-run tallies for the end-of-run summary line
             # (fusion_summary) — this is the single chokepoint every
             # fusion decision already passes through.
@@ -2010,8 +2035,9 @@ class Core:
                     c["mismatched"] += 1
             rec = {"ts": round(time.time(), 3), "ev": str(ev)}
             rec.update({k: v for k, v in fields.items() if v is not None})
-            with open(self._fusion_log_path, "a") as f:
-                f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+            j = self._core_journal("fusion_log.jsonl", FUSION_LOG_BYTES)
+            if j is not None:
+                j.write(rec)
         except Exception:
             pass
 
@@ -2986,7 +3012,6 @@ class Core:
         except Exception:
             return None
 
-    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def blend_points(self, points, radius, tool_pose=[0, 0, 0, 0, 0, 0], from_idx=1, step=5.0, padding=None, rail_weight=0.004):
         """Fillet EVERY sharp corner from ``from_idx`` on, auto-detected
         by TCP direction change — see blend_sharp_corners. When
@@ -3044,7 +3069,6 @@ class Core:
         except Exception:
             return None
 
-    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def traj_points(self, points, vel, accel, dt=0.01):
         """Time-parameterize a waypoint path with TOPP-RA under
         per-joint velocity / acceleration caps. Returns tmove samples
@@ -3134,7 +3158,6 @@ class Core:
                 out.append(p)
         return out if len(out) >= 2 else pts
 
-    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def smove_certify(self, points, vel, accel, jerk, dt=0.004, joint_caps=None):
         """Certify ONE smove the way chains are certified: play the
         EXACT S-curve profile over the EXACT SplinePath geometry (the
@@ -3297,7 +3320,6 @@ class Core:
     # always a candidate, and the choice is made on certified time,
     # so no motion is ever made slower. Deterministic, journaled.
 
-    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def smove_certify_split(self, points, vel, accel, jerk, joint_caps=None,
                             throttle=0.5, min_gain=0.2, max_cuts=2, stop_s=0.1,
                             owner=None, journal=True):
@@ -3357,7 +3379,6 @@ class Core:
                                         max_cuts=max_cuts - 1, stop_s=stop_s, owner=owner, journal=journal)
         return out
 
-    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def chain_prm(self, points, vel, accel, jerk, corner_cap, padding=None, rail_weight=0.004, dt=0.01, sample=5.0, label="cjmove"):
         """Chain parameters for cjmove tuned for MAXIMUM smoothness
         under the user's caps — derived from the firmware's actual
@@ -3958,7 +3979,6 @@ class Core:
                 continue
         return out
 
-    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def motion_plan(self, joint, seed=1234, padding=10, gravity_vec=None, gravity_thr=5.0, planner="aitstar", time_limit_sec=10.0, rail_weight=0.004, judge=None):
 
         """
@@ -4108,8 +4128,6 @@ class Core:
         # dorna2's play() does ``_msg[key] == None`` on the command dict,
         # which is an ambiguous elementwise comparison on an array (and
         # the command must be JSON-serializable anyway).
-        if res is not None and not len(res):
-            res = []        # no path: a plain empty list (numpy 2 refuses an empty array's truth value)
         if res is not None and len(res):
             res = [[float(v) for v in p] for p in res]
             # Sparse execution: decimate to the essential corners so the
@@ -5675,7 +5693,6 @@ class SimulationAPI:
         # down, not teleport the pose along the path (the firmware
         # ticks at a fixed rate and can never skip).
         t0 = time.perf_counter()
-        pace = simclock.Pacer()
         step = 0
         while True:
             t_sim = step * dt
@@ -5691,7 +5708,8 @@ class SimulationAPI:
 
             # sleep until next interpolation tick
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
+            next_tick_time = t0 + step * dt
+            sleep_for = next_tick_time - time.perf_counter()
             self._tick_late("jmove", sleep_for, step)
             if sleep_for > 0:
                 time.sleep(sleep_for)
@@ -5742,7 +5760,6 @@ class SimulationAPI:
         # Simulated-time stepping — see jmove: stalls slow the sim,
         # they never skip the pose along the path.
         t0 = time.perf_counter()
-        pace = simclock.Pacer()
         step = 0
 
         while True:
@@ -5759,7 +5776,8 @@ class SimulationAPI:
             self.joints = pos
 
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
+            next_tick = t0 + step * dt
+            sleep_for = next_tick - time.perf_counter()
             self._tick_late("smove", sleep_for, step)
             if sleep_for > 0:
                 time.sleep(sleep_for)
@@ -5849,7 +5867,6 @@ class SimulationAPI:
         # --- Interpolation timing
         dt = 1.0 / float(self.INTERP_FREQ)
         t0 = time.perf_counter()
-        pace = simclock.Pacer()
         step = 0
 
 
@@ -5877,7 +5894,8 @@ class SimulationAPI:
 
             # sleep until next interpolation tick
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
+            next_tick_time = t0 + step * dt
+            sleep_for = next_tick_time - time.perf_counter()
             self._tick_late("lmove", sleep_for, step)
             if sleep_for > 0:
                 time.sleep(sleep_for)
@@ -5963,7 +5981,7 @@ class SimulationAPI:
             return 2
 
         dt = 1.0 / float(self.INTERP_FREQ)
-        pace = simclock.Pacer()
+        t0 = time.perf_counter()
         step = 0
         while True:
             t_sim = step * dt   # simulated time — stalls slow, never skip
@@ -5980,7 +5998,7 @@ class SimulationAPI:
             else:
                 self.joints = pt
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
+            sleep_for = t0 + step * dt - time.perf_counter()
             if sleep_for > 0:
                 time.sleep(sleep_for)
 
@@ -5990,7 +6008,7 @@ class SimulationAPI:
 
     # sleep
     def sleep(self, val=0):
-        simclock.sleep(val)
+        time.sleep(val)
         return 2
 
     # output — records pin states and honours the sequencing sleeps,
@@ -6021,7 +6039,7 @@ class SimulationAPI:
         if len(samples) == 1:
             self.joints = [float(v) for v in samples[0][1:]]
             return 2
-        pace = simclock.Pacer()
+        t0 = time.perf_counter()
         dt = 1.0 / float(self.INTERP_FREQ)
         T = float(samples[-1][0])
         k, step = 0, 0
@@ -6037,7 +6055,7 @@ class SimulationAPI:
             f = 0.0 if span <= 0 else (el - float(a[0])) / span
             self.joints = [pa + (pb - pa) * f for pa, pb in zip(a[1:], b[1:])]
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
+            sleep_for = t0 + step * dt - time.perf_counter()
             if sleep_for > 0:
                 time.sleep(sleep_for)
         self.joints = [float(v) for v in samples[-1][1:]]
@@ -6131,7 +6149,7 @@ class SimulationAPI:
             prof = self._fw_profile_cont(jerk, accel, vel, d_total, v_tick, a_tick,
                                          to_stop=not has_next)
             duration = sum(prof["ticks"]) / float(self.FREQ)
-            pace = simclock.Pacer()
+            t0 = time.perf_counter()
             step = 0
             while True:
                 t_sim = step * dt   # simulated time — stalls slow, never skip
@@ -6148,7 +6166,7 @@ class SimulationAPI:
                 if final:
                     break
                 step += 1
-                sleep_for = pace.next(dt)   # sim time: the speed control scales it
+                sleep_for = t0 + step * dt - time.perf_counter()
                 if sleep_for > 0:
                     time.sleep(sleep_for)
             v_tick, a_tick = prof["vFinal"], 0.0

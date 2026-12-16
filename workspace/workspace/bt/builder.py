@@ -439,6 +439,21 @@ def parallel_all(
 # ── Schedule → Tree ────────────────────────────────────────────────────────
 
 
+def entry_keys(steps: Sequence[Tuple[str, Any]]) -> List[str]:
+    """The tree's key for each ``(action, item)`` in order: ``name(t<item>)``,
+    and ``name(t<item>)#2``, ``#3`` … for a step that runs again in the same
+    plan (a run-level step whose span opens twice). ``from_schedule`` keys
+    its entries and the launcher its predecessors with this, over the
+    schedule and the plan — the same steps in the same order."""
+    seen: Dict[str, int] = {}
+    out: List[str] = []
+    for name, item in steps:
+        base = f"{name}(t{item})"
+        n = seen[base] = seen.get(base, 0) + 1
+        out.append(base if n == 1 else f"{base}#{n}")
+    return out
+
+
 def from_schedule(
     actions: Sequence[Tuple[str, int, float]],
     leaf_factory: Callable[[str, int], py_trees.behaviour.Behaviour],
@@ -487,15 +502,16 @@ def from_schedule(
 
     # Actions and swaps as one entry list: branch, order key, leaf maker.
     entries: List[Dict[str, Any]] = []
+    keys = entry_keys([(a, i) for a, i, _ in actions])
     for idx, (action_name, item_index, start) in enumerate(actions):
         res = tuple(resources.get(action_name, ())) or ("__none__",)
         entries.append({
             "branch":    res[0],
             "order":     (float(start), 1, idx),
-            "key":       f"{action_name}(t{item_index})",
-            "make_leaf": (lambda an=action_name, ii=item_index:
+            "key":       keys[idx],
+            "make_leaf": (lambda an=action_name, ii=item_index, k=keys[idx]:
                           _after_predecessors(_safe_leaf(leaf_factory, an, ii),
-                                              f"{an}(t{ii})", predecessors, done)),
+                                              k, predecessors, done)),
         })
     for idx, (swap_start, from_t, to_t, _dur) in enumerate(swaps):
         if swap_factory is None:

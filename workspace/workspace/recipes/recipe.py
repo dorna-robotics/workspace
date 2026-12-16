@@ -9,7 +9,6 @@ import time as _time
 from mergedeep import merge
 from dorna2 import pose as dorna_pose
 from workspace.recipes.gated import gated
-from workspace import simclock
 from dorna2 import Pose
 from workspace.components.probe_calibration import ProbeCalibration
 from workspace.components.core.core import _xyzj_to_joints
@@ -448,7 +447,7 @@ class Recipe:
         for pin, val, delay in seq:
             rt.output(config=[[pin, val, 0]])
             if delay > 0:
-                simclock.sleep(delay)
+                _time.sleep(delay)
 
     # ── Overlapped approach IO ──────────────────────────────────────────
     # The approach-side IO chain (e.g. opening the gripper: pins with
@@ -529,7 +528,7 @@ class Recipe:
                 for pin, val, delay in seq:
                     api.raw_output(pin, val)
                     if delay > 0:
-                        simclock.sleep(delay)
+                        _time.sleep(delay)
                 for set_call in setters:
                     set_call[0](*set_call[1])
             except Exception as ex:  # surfaced at the join barrier
@@ -619,7 +618,6 @@ class Recipe:
         anchor_frame = Pose(pose=target_solid.pose(anchor=target_anchor))
         return corrected_pose_frame.pose(in_frame=anchor_frame)
 
-    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def _solve_ik(self, target_solid, target_anchor, offset, tool_dict, j5_override=None):
         """Solve IK for a single offset with optional calibration. Returns joint values.
 
@@ -1296,14 +1294,10 @@ class Recipe:
             if tool_dict and tool_dict.get("solid") and tool_dict.get("anchor"):
                 _tp = tool_dict["solid"].pose(anchor=tool_dict["anchor"], in_frame=self.core.robot_flange,
                                               offset=tool_dict["offset"])
-            # strict: the constraint is the point (a plate carried level) —
-            # no unconstrained fallback; the hop fails instead
-            strict = bool(motion_plan_kwargs.get("strict"))
-            motion_plan_kwargs = {k: v for k, v in motion_plan_kwargs.items() if k != "strict"}
             points = self.core.motion_plan(
                 joint=J, judge=self._hop_judge(_tp, self.blend, motion_plan_kwargs.get("padding", 10)),
                 **motion_plan_kwargs)
-            if not points and motion_plan_kwargs and not strict:
+            if not points and motion_plan_kwargs:
                 rt.step("motion constraints unsatisfiable for this hop — replanning unconstrained")
                 points = self.core.motion_plan(joint=J)
             if not points:
@@ -1575,12 +1569,10 @@ class Recipe:
                 # First hop → smove waypoints, planned or not.
                 _t0 = _time.perf_counter()
                 if plan_on:
-                    strict = bool(motion_plan_kwargs.get("strict"))     # no unconstrained fallback
-                    motion_plan_kwargs = {k: v for k, v in motion_plan_kwargs.items() if k != "strict"}
                     points = self.core.motion_plan(
                         joint=J0, judge=self._hop_judge(tool_pose, blend, motion_plan_kwargs.get("padding", 10)),
                         **motion_plan_kwargs)
-                    if not points and motion_plan_kwargs and not strict:
+                    if not points and motion_plan_kwargs:
                         rt.step("motion constraints unsatisfiable for this hop — replanning unconstrained")
                         points = self.core.motion_plan(joint=J0)
                     if not points:

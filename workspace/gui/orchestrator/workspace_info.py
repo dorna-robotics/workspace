@@ -180,8 +180,12 @@ class LogStream:
 # copies every console line of the run into log/<stamp>/workspace.log and
 # every step line ("[STEP][level] ...", progress ticks left out) into
 # log/<stamp>/steps.log, both timestamped exactly as log/workspace.log.
-# Only the newest RUN_LOGS_KEEP run folders are kept.
+# Only the newest RUN_LOGS_KEEP run folders are kept, and only as many of
+# those as fit in RUN_LOGS_MAX_BYTES together (oldest go first; the run
+# just opened always stays). Each file inside is capped by its writer
+# (robot.jsonl: workspace/journal.py), so the folder total is bounded.
 RUN_LOGS_KEEP = 100
+RUN_LOGS_MAX_BYTES = 512 * 1024 * 1024
 _RUN_START = re.compile(r"^\[run\] start (\S+)\s*$")
 _RUN_END = re.compile(r"^\[run\] end ")
 _RUN_DIR = re.compile(r"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(_\d+)?$")
@@ -234,14 +238,36 @@ class _RunLog:
         self.files = None
 
     def _prune(self) -> None:
-        """Keep the newest RUN_LOGS_KEEP run folders — names sort by time."""
+        """Keep the newest RUN_LOGS_KEEP run folders, within
+        RUN_LOGS_MAX_BYTES together — names sort by time, the newest
+        (the run just opened) is never removed."""
         try:
             runs = sorted(d for d in os.listdir(self.log_dir)
                           if _RUN_DIR.match(d) and os.path.isdir(os.path.join(self.log_dir, d)))
-            for d in runs[:-RUN_LOGS_KEEP]:
+            keep = runs[-RUN_LOGS_KEEP:]
+            drop = runs[:-RUN_LOGS_KEEP]
+            total = 0
+            for i in range(len(keep) - 1, -1, -1):        # newest first
+                total += _dir_bytes(os.path.join(self.log_dir, keep[i]))
+                if total > RUN_LOGS_MAX_BYTES and i < len(keep) - 1:
+                    drop += keep[:i + 1]
+                    break
+            for d in drop:
                 shutil.rmtree(os.path.join(self.log_dir, d), ignore_errors=True)
         except Exception:
             pass
+
+
+def _dir_bytes(path: str) -> int:
+    """Bytes of the files under ``path`` (a run folder: flat or shallow)."""
+    n = 0
+    for root, _dirs, files in os.walk(path):
+        for f in files:
+            try:
+                n += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return n
 
 
 def _log_pump(process: subprocess.Popen, stream: LogStream, log_dir: Optional[str],

@@ -7,11 +7,7 @@ recipes:      recipes.j2
 actions:      actions.py
 checks:       checks.py
 
-# Window = shaker capacity: each slice loads both slots, shakes once,
-# unloads both. Tube t uses slot t % 2, so slices never collide.
-plan_window:  2
-scheduler:    cpsat
-
+scheduler:    dispatch
 
 # Where the platform writes — relative to this folder, or absolute.
 # Not declared = off: run records stay in memory, no replay is saved,

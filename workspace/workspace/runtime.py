@@ -14,8 +14,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Optional, TypeVar
 
-from workspace import simclock
-
 T = TypeVar("T")
 
 # The rt.op key (and rt.asset key) rt.notice publishes under — the
@@ -1697,20 +1695,18 @@ class Runtime:
         if seconds <= 0:
             return
         if not checkpoint:
-            simclock.sleep(seconds)
+            self._sleep(seconds)
             return
         # A dwell is work: waiting AT a pose means the robot must be at
         # the pose the model says — a held exit executes first.
         self.settle("sleep")
-        # on the sim clock: the speed control scales a dwell (always 1x
-        # on real hardware)
-        end = simclock.now() + seconds
+        end = time.time() + seconds
         while True:
             self.checkpoint()
-            now = simclock.now()
+            now = time.time()
             if now >= end:
                 return
-            self._sleep(min(step, end - now) / simclock.rate())
+            self._sleep(min(step, end - now))
 
     def delay(self, seconds: float = 0.0, **k: Any) -> None:
         if "val" in k and not seconds:

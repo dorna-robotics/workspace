@@ -47,6 +47,10 @@
   --space-5: 16px;
   --space-6: 24px;
 
+  /* ── Top bar height: every page's top bar and the assistant panel's head
+     share it, so their bottom borders line up ─────────────────────── */
+  --topbar-h: 54px;
+
   /* ── Type scale (5 steps) ─────────────────────────────────────────── */
   --text-xs: 11px;               /* tracked-caps section labels, hints */
   --text-sm: 12px;               /* meta values, secondary text */
@@ -165,7 +169,7 @@ a:hover { color: var(--accent-h); }
   border-radius: var(--radius-sm);
   border: none;
   background: var(--surface2);
-  color: var(--text);
+  color: var(--muted);                    /* the lighter grey, as tabs and icon buttons; hover darkens */
   font-family: var(--font);
   font-size: var(--text-md);
   font-weight: 500;
@@ -181,7 +185,7 @@ a:hover { color: var(--accent-h); }
   user-select: none;
   letter-spacing: -0.01em;
 }
-.btn:hover:not(:disabled) { background: var(--surface3); }
+.btn:hover:not(:disabled) { background: var(--surface3); color: var(--text); }
 .btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 .btn:disabled { opacity: 0.3; cursor: not-allowed; }
@@ -238,8 +242,8 @@ a:hover { color: var(--accent-h); }
 .btn.active { background: var(--accent-dim); color: var(--accent); }
 
 /* Button light overrides */
-[data-theme="light"] .btn       { background: rgba(0,0,0,0.04); color: var(--text); }
-[data-theme="light"] .btn:hover:not(:disabled) { background: rgba(0,0,0,0.08); }
+[data-theme="light"] .btn       { background: rgba(0,0,0,0.07); color: var(--muted); }
+[data-theme="light"] .btn:hover:not(:disabled) { background: rgba(0,0,0,0.11); color: var(--text); }
 [data-theme="light"] .btn-primary { background: var(--accent); color: #fff; }
 [data-theme="light"] .btn-primary:hover:not(:disabled) { background: var(--accent-h); }
 [data-theme="light"] .btn-danger  { background: rgba(215,0,21,0.08); color: var(--red); }
@@ -247,6 +251,36 @@ a:hover { color: var(--accent-h); }
 [data-theme="light"] .btn-ghost   { background: transparent; color: var(--muted); }
 [data-theme="light"] .btn-ghost:hover:not(:disabled) { background: rgba(0,0,0,0.04); color: var(--text); }
 [data-theme="light"] .btn.active  { background: var(--accent-dim); color: var(--accent); }
+[data-theme="light"] .btn-warn    { background: #d8651e; color: #fff; }
+[data-theme="light"] .btn-warn:hover:not(:disabled) { background: #c4541a; }
+
+/* One size for every button in a window (dialogs, Settings) and in a
+   page's tool bar: 44 px (a tablet finger), the same text as everywhere.
+   One close button too: 44 px, the same ×. */
+.modal .btn, .set-modal .btn, .dv-toolbar .btn, .confirm-actions .btn, .dv-win .btn { min-height: 44px; padding-block: 0; justify-content: center; }
+.modal .btn-icon, .dv-toolbar .btn-icon { min-width: 44px; padding-inline: 0; }
+.modal-head [data-close], .set-x { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none; }
+.modal-head [data-close] svg, .set-x svg { width: 16px; height: 16px; }
+.modal-foot:empty { display: none; }
+
+/* ── Switch between views — ONE look everywhere (Project / Flowchart /
+   Recipes / Replay, Main / Parameters, GitHub link / Zip / Folder, 3D /
+   Schedule): a sunken track, the chosen one raised. 44 px tall. */
+.seg { display: inline-flex; gap: var(--space-1); padding: var(--space-1); background: var(--surface2); border-radius: var(--radius-sm); flex: none; }
+.seg > button { min-height: 36px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-xs); background: transparent;
+  color: var(--muted); font: 600 var(--text-md) var(--font); cursor: pointer; white-space: nowrap;
+  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.seg > button:hover { color: var(--text); }
+.seg > button:focus-visible { outline: none; box-shadow: var(--glow); }
+.seg > button.on, .seg > button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.seg.seg-fill { display: flex; }
+.seg.seg-fill > button { flex: 1; }
+
+/* ── Choosing a file — ONE look for every upload: an Upload button (the
+   up-arrow icon), the chosen file's name beside it. */
+.file-pick { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.file-pick .btn { flex: none; min-height: 44px; }
+.file-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-md); }
 
 /* ── Status Pills ─────────────────────────────────────────────────────── */
 .pill {
@@ -531,8 +565,8 @@ a:hover { color: var(--accent-h); }
   align-items: center;
   gap: 12px;
   padding: 0 20px;
-  height: 54px;
-  min-height: 54px;
+  height: var(--topbar-h);
+  min-height: var(--topbar-h);
   border-bottom: 1px solid var(--border2);
   background: rgba(28,28,30,0.85);
   backdrop-filter: blur(20px);
@@ -555,13 +589,14 @@ a:hover { color: var(--accent-h); }
    to what they act on. */
 .page-head {
   display: flex; align-items: center; gap: var(--space-3);
-  min-height: 56px; padding: var(--space-1) var(--space-5);
+  /* 64 px: the same height as Developer mode's bar (dev.css .dv-bar) */
+  height: 64px; padding: 0 var(--space-4);
   border-bottom: 1px solid var(--border2); background: var(--surface);
   flex-shrink: 0; min-width: 0; box-sizing: border-box;
   transition: border-bottom-color var(--motion-slow) var(--ease);
 }
 .page-head-title { min-width: 0; flex: 0 1 auto; display: flex; flex-direction: column; line-height: 1.2; }
-.page-head-name { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-head-name { font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-head-sub { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-head-kicker { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; white-space: nowrap; }
 .page-head .pill { flex: none; white-space: nowrap; }
@@ -584,40 +619,22 @@ html:not(.hosted) .page-head > .msg-line { display: none !important; }
 /* a page's title in its body (System, Orchestrator) */
 .page-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.2px; margin: 0 0 var(--space-5); }
 .topbar-actions { display: flex; align-items: center; gap: 4px; }
-/* the brand (nav.js): the mark, the DORNA wordmark, "Workspace" */
+/* the brand: Dorna's mark, the DORNA wordmark and the app's name (the
+   assistant's panel head) */
 .ws-brand { display: inline-flex; align-items: center; gap: 7px; flex: none; color: var(--text); text-decoration: none;
   min-height: 44px; padding-right: var(--space-1); }
-/* set apart from a message on the line that follows it */
-.ws-brand:not(:has(+ .spacer)):not(:has(+ .msg-line[hidden]))::after { content: ""; width: 1px; height: 20px; margin-left: var(--space-3); background: var(--border2); }
 .ws-brand-mark, .ws-brand-word { display: block; background: currentColor; flex: none;
   -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
 .ws-brand-mark { --m: url(/vendor/dorna-logo.svg); width: 22px; height: 22px; }
 .ws-brand-word { --m: url(/vendor/dorna-wordmark.svg); width: 62px; height: 11px; }
 .ws-brand-app { font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: -0.1px; }
-.ws-brand:hover .ws-brand-app { color: var(--text); }
-/* The bar's own width decides (the AI panel narrows it as much as the
-   window does): the wordmark's text, then the wordmark, then denser icons
-   — the actions never slide out of sight */
-.topbar, .ws-header, .sb-header, .pendant-nav { container-type: inline-size; }
-@container (max-width: 1000px) { .ws-brand-app { display: none; } }
-@container (max-width: 760px) {
-  .ws-brand-word, .ws-brand::after { display: none; }
-  /* the message line keeps its mark (and count) — a tap opens the cards */
-  .msg-line .msg-word, .msg-line .msg-first { display: none; }
-  .msg-line { flex: none; }
-  .msg-line .msg-chip { padding-right: 6px; }
-  .topbar .btn-icon, .ws-header .btn-icon, .sb-header .btn-icon, .pendant-nav .btn-icon { min-width: 36px; }
-  .topbar-actions { gap: 0; }
-}
-/* a message line squeezed to nothing clips — never draws over its neighbours */
-.msg-line { overflow: hidden; }
 /* the page's name — which app and page this is, at a glance (the vision
    server's top bar has the same) */
-.topbar-title { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; color: var(--text); margin: 0; }
+.topbar-title { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; color: var(--text); margin: 0; white-space: nowrap; flex: none; }
 
 @media (max-width: 768px) {
-  .topbar, .ws-header, .sb-header, .pendant-nav {
-    height: 48px; min-height: 48px;
+  :root { --topbar-h: 48px; }
+  .topbar, .ws-header, .sb-header {
     padding: 0 12px;
     gap: 8px;
   }
@@ -659,10 +676,10 @@ html.ai-open :is(.confirm-overlay, .modal-overlay, .launch-card.lc-page) { right
 .confirm-overlay.hiding { opacity: 0; }
 
 .confirm-dialog {
-  width: min(340px, calc(100% - 40px));
+  width: min(520px, calc(100% - 40px));
   background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   display: flex; flex-direction: column; align-items: center;
-  padding: 28px 24px 20px; gap: 6px;
+  padding: 32px 28px 24px; gap: 8px;
   animation: confirmIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
 }
 .confirm-dialog.confirm-out { animation: confirmOut 0.16s ease-in forwards; }
@@ -854,9 +871,24 @@ html.theme-switching *::after {
 .cmd-pressed { animation: pendant-flash 0.4s ease; }
 @keyframes pendant-flash { 0% { box-shadow: 0 0 0 3px var(--accent-dim); } 100% { box-shadow: none; } }
 
-/* "Ask Dorna AI" on an error / warning card (messages.js): only while the
+/* "Ask AI" on an error / warning card (messages.js): only while the
    assistant is on the page and can take it (ai_chat.js sets .ai-ready) */
 .msg-ask-ai { margin-right: auto; color: var(--accent); font-weight: 600; }
 .msg-ask-ai::before { content: "✦"; margin-right: var(--space-2); }
 html:not(.ai-ready) .msg-ask-ai { display: none; }
 html:not(.ai-ready) .msg-acts:not(:has(.btn:not(.msg-ask-ai))) { display: none; }
+
+/* a link that opens another site: its words, then the open-outside icon, apart */
+.ext-link { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ext-link .ext-ic { flex: none; opacity: .8; }
+
+/* .btn sets display, which beats the browser's own [hidden] rule */
+.btn[hidden] { display: none !important; }
+.pill.info { background: var(--accent-dim); color: var(--accent); }
+
+/* A plain .btn darkens its grey text on hover; the coloured ones keep
+   their own text colour (these beat .btn:hover's) */
+.btn.btn-primary:hover:not(:disabled), [data-theme] .btn.btn-primary:hover:not(:disabled),
+.btn.btn-warn:hover:not(:disabled), [data-theme] .btn.btn-warn:hover:not(:disabled) { color: #fff; }
+.btn.btn-danger:hover:not(:disabled), [data-theme] .btn.btn-danger:hover:not(:disabled) { color: var(--red); }
+.btn.active:hover:not(:disabled), [data-theme] .btn.active:hover:not(:disabled) { color: var(--accent); }
