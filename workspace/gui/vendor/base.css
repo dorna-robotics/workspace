@@ -618,7 +618,9 @@ html:not(.hosted) .page-head > .msg-line { display: none !important; }
 .page-head[data-state="ok"]:has(.pill.ok .dot.pulse) { border-bottom-color: var(--accent); }
 /* a page's title in its body (System, Orchestrator) */
 .page-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.2px; margin: 0 0 var(--space-5); }
-.topbar-actions { display: flex; align-items: center; gap: 4px; }
+.topbar-actions { display: flex; align-items: center; gap: 2px; }
+/* reload, fullscreen, night mode, AI: a tight group (44 px targets, 2 px apart) */
+.topbar-actions .btn-icon { min-width: 44px; }
 /* the brand: Dorna's mark, the DORNA wordmark and the app's name (the
    assistant's panel head) */
 .ws-brand { display: inline-flex; align-items: center; gap: 7px; flex: none; color: var(--text); text-decoration: none;
