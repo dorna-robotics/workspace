@@ -100,25 +100,19 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>Workflow
       </button>
 
-      <!-- Controls -->
+      <!-- The component library: a pull-down at the top of the side menu.
+           Open, it covers the side menu (the parts list) until it is
+           collapsed again; parts drag out of it into the scene. -->
       <div data-sbtab="scene">
-        <div class="section-label">Controls</div>
         <div class="sb-controls">
           <div class="sb-insert-row">
-            <button class="btn btn-primary sb-insert-btn" id="btnInsert" title="Insert component">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              Insert
+            <button class="btn sb-lib-btn" id="btnLibrary" type="button" aria-expanded="false" title="Open the component library">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              <span>Component library</span>
+              <svg class="sb-lib-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
             <button class="btn btn-icon" id="btnNew" title="New scene" aria-label="New scene">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-            </button>
-          </div>
-          <div class="sb-util-row">
-            <button class="btn btn-sm btn-icon sb-hist-btn" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M3 13A9 9 0 1 0 5.4 6.4"/></svg>
-            </button>
-            <button class="btn btn-sm btn-icon sb-hist-btn" id="btnRedo" title="Redo (Ctrl+Y)" aria-label="Redo">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"/><path d="M21 13A9 9 0 1 1 18.6 6.4"/></svg>
             </button>
           </div>
         </div>
@@ -127,15 +121,20 @@
       <!-- Object list: grouped by type (app.js updateObjectList) -->
       <div data-sbtab="scene">
         <div class="section-label">Components</div>
-        <button id="sbShowAll" class="btn sb-show-all-btn" style="display:none">Show all hidden</button>
         <div id="sbObjectList" class="sb-object-list"></div>
       </div>
 
       <!-- Selection properties (shown when an object is selected) -->
-      <div id="sbPropsSection" data-sbtab="scene" style="display:none">
+      <div id="sbPropsSection" data-sbtab="scene">
         <!-- the part's name, type and mounting are in its settings / info window -->
         <!-- Action buttons populated by JS -->
         <div class="sb-actions" id="sbActions"></div>
+        <button class="btn btn-sm btn-icon sb-hist-btn" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M3 13A9 9 0 1 0 5.4 6.4"/></svg>
+        </button>
+        <button class="btn btn-sm btn-icon sb-hist-btn" id="btnRedo" title="Redo (Ctrl+Y)" aria-label="Redo">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"/><path d="M21 13A9 9 0 1 1 18.6 6.4"/></svg>
+        </button>
       </div>
 
       <!-- Config YAML preview -->

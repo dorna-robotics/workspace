@@ -301,7 +301,8 @@ function onSelect({ name, type }) {
   // its settings button in the side list (sb-menu), never by themselves
 }
 
-$("#sbNew").onclick = () => {
+// (no New button: the builder's own Component library pull-down opens it)
+if ($("#sbNew")) $("#sbNew").onclick = () => {
   const w = $("#sbFrame").contentWindow;
   if (w && w.__sbOpenInsert) w.__sbOpenInsert();
 };

@@ -880,7 +880,7 @@ function makeRenderer(opts, mountEl) {
       // a hit on something not shown: switched off, or a hidden part
       function __hitHidden(h) {
         for (let o = h.object; o; o = o.parent) if (o.visible === false) return true;
-        try { const n = __resolveComponentName(h); if (n && __hiddenObjects.has(n)) return true; } catch (_) {}
+        try { const n = __resolveComponentName(h); if (n && (__hiddenObjects.has(n) || __sbQuietPart(n))) return true; } catch (_) {}
         return false;
       }
       function pickFirstMesh(forceAnchors) {
@@ -3467,10 +3467,13 @@ window.hideBanner = hideBanner;
 
 function ensureBuilderBar() {
   // Wire up static HTML sidebar controls (defined in index.html)
-  const plus = document.getElementById("btnInsert");
-  if (plus) plus.addEventListener("click", () => openInsertMenu());
+  // the component library pull-down: opens over the side menu, collapses again
+  const lib = document.getElementById("btnLibrary");
+  if (lib) lib.addEventListener("click", () => {
+    const open = document.querySelector("#builderModalBg.sb-cat-dock");
+    if (open) open.remove(); else openInsertMenu();
+  });
   if (SB_DEV) {
-    if (plus) plus.title = "New component";
     const nb = document.getElementById("btnNew");
     if (nb) nb.style.display = "none";      // the host page owns the project
   }
@@ -3632,32 +3635,29 @@ function ensureBuilderBar() {
   const actions = document.getElementById("sbActions");
   if (!actions) return;
 
-  const btnRemove = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Delete`, () => removeSelected(), "Delete selected", "btn btn-sm btn-danger");
-  const btnEdit   = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Move`, () => {
+  const btnRemove = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`, () => removeSelected(), "Delete it", "btn btn-sm btn-icon btn-danger");
+  btnRemove.setAttribute("aria-label", "Delete");
+  const btnEdit   = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>`, () => {
     const n = window.builderState?.selectedName;
     if (!n) return;
     if (!(window.__sbPlaceStart && window.__sbPlaceStart(n, {}))) moveSelected();
-  }, "Move it: it follows the pointer and clicks into the nearest place it fits");
+  }, "Move it: it follows the pointer and clicks into the nearest place it fits", "btn btn-sm btn-icon");
+  btnEdit.setAttribute("aria-label", "Move");
   const btnHand = mkAction(`Mount by hand…`, () => moveSelected(), "Choose the anchors yourself");
   const btnFlipX  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4"/><path d="M17 8l4 4-4 4"/><line x1="3" y1="12" x2="21" y2="12" opacity=".3"/></svg> Flip X`, () => flipSelectedAxis("x"), "Flip 90° X");
   const btnFlipY  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-4 4 4 4"/><path d="M16 7l4 4-4 4"/><line x1="12" y1="3" x2="12" y2="21" opacity=".3"/></svg> Flip Y`, () => flipSelectedAxis("y"), "Flip 90° Y");
   const btnFlipZ  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4m0 16v-4M4 12H0m20 0h-4"/><circle cx="12" cy="12" r="4" opacity=".4"/></svg> Flip Z`, () => flipSelectedAxis("z"), "Flip 90° Z");
 
-  const btnHide = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Hide`, () => {
-    const sel = window.builderState?.selectedName;
-    if (sel) { __toggleObjectVisibility(sel); __updateHideBtn(); }
-  }, "Hide/show in scene");
-  function __updateHideBtn() {
-    const sel = window.builderState?.selectedName;
-    const hidden = sel && __hiddenObjects.has(sel);
-    btnHide.innerHTML = hidden
-      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg> Show'
-      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Hide';
-  }
-  window.__builderUpdateHideBtn = __updateHideBtn;
+  // no Hide: every part is always shown
+  window.__builderUpdateHideBtn = () => {};
 
-  // Row 1: Delete + Edit + Hide
-  for (const b of [btnRemove, btnEdit, btnHide]) actions.appendChild(b);
+  // Row 1: Move · Delete · Undo · Redo, icons only, one row (Undo and Redo
+  // always work; Move and Delete need a selected part)
+  const topRow = document.createElement("div");
+  topRow.className = "sb-act-row";
+  topRow.append(btnEdit, btnRemove);
+  for (const id of ["btnUndo", "btnRedo"]) { const b = document.getElementById(id); if (b) topRow.appendChild(b); }
+  actions.appendChild(topRow);
 
   // Row 2: Flip X / Y / Z on one line
   const flipRow = document.createElement("div");
@@ -3785,13 +3785,12 @@ function ensureBuilderBar() {
   };
 
   window.__builderSetActionsEnabled = (enabled) => {
-    const sec = document.getElementById("sbPropsSection");
-    if (sec) sec.style.display = enabled ? "" : "none";
-    for (const b of [btnRemove, btnEdit, btnHand, btnFlipX, btnFlipY, btnFlipZ, ...nudgeBtns]) {
-      b.disabled = !enabled;
-      b.style.opacity = enabled ? "1" : "0.4";
-    }
+    // the Move · Delete · Undo · Redo row stays; the flips and steps only with a part selected
+    flipRow.style.display = nudgeRow.style.display = enabled ? "flex" : "none";
+    mountBox.style.display = enabled ? "" : "none";
+    for (const b of [btnRemove, btnEdit, btnHand, btnFlipX, btnFlipY, btnFlipZ, ...nudgeBtns]) b.disabled = !enabled;
   };
+  window.__builderSetActionsEnabled(!!window.builderState?.selectedName);
 
   window.__builderSetRectPatternEnabled = () => {};
 
@@ -4942,6 +4941,14 @@ function __toggleObjectVisibility(name) {
   updateObjectList();
 }
 
+// The table's own collision boxes (the chassis walls): in the scene, kept
+// out of the parts list and never picked, so no one trips over them.
+function __sbQuietPart(name) {
+  const c = window.builderState?.components?.[name];
+  return !!(c && c.type === "collision_box" && /^collision_box_(back|front|left|right)$/.test(name));
+}
+window.__sbQuietPart = __sbQuietPart;
+
 function __showAllHidden() {
   for (const name of [...__hiddenObjects]) {
     __toggleObjectVisibility(name);
@@ -4976,19 +4983,8 @@ function __sbObjectRow(name, selected, inGroup) {
   label.textContent = /^tool_rack/.test(__t) && !/rack/i.test(name) ? `${name} tool rack` : name;
   label.title = name;
 
-  const eyeBtn = document.createElement("button");
-  eyeBtn.className = "sb-eye-btn" + (isHidden ? " is-hidden" : "");
-  eyeBtn.title = isHidden ? "Show" : "Hide";
-  eyeBtn.setAttribute("aria-label", `${isHidden ? "Show" : "Hide"} ${name}`);
-  eyeBtn.innerHTML = isHidden ? __EYE_OFF : __EYE_ON;
-  eyeBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    __toggleObjectVisibility(name);
-  });
-
-  item.appendChild(label);
   // Developer mode: every part has a settings / info button (its name,
-  // type and mounting, and the settings it has to fill in).
+  // type and mounting, and the settings it has to fill in), left of its name.
   if (SB_DEV) {                       // every part: its settings and info
     const menuBtn = document.createElement("button");
     menuBtn.className = "sb-menu-btn";
@@ -5002,7 +4998,7 @@ function __sbObjectRow(name, selected, inGroup) {
     });
     item.appendChild(menuBtn);
   }
-  item.appendChild(eyeBtn);
+  item.appendChild(label);
   item.addEventListener("click", () => {
     try { setSelected(name); } catch(e) {}
   });
@@ -5013,19 +5009,9 @@ function updateObjectList() {
   const list = document.getElementById("sbObjectList");
   if (!list) return;
 
-  // Show/hide the "Show all hidden" button with count
-  const showAllBtn = document.getElementById("sbShowAll");
-  if (showAllBtn) {
-    const n = __hiddenObjects.size;
-    showAllBtn.style.display = n ? "" : "none";
-    showAllBtn.textContent = `Show all hidden (${n})`;
-    if (!showAllBtn.__wired) {
-      showAllBtn.__wired = true;
-      showAllBtn.addEventListener("click", __showAllHidden);
-    }
-  }
   const comps = window.builderState?.components || {};
-  const names = Object.keys(comps).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const names = Object.keys(comps).filter((n) => !__sbQuietPart(n))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   if (!names.length) {
     list.innerHTML = '<div class="sb-empty">No components yet</div>';
     return;
@@ -5050,31 +5036,16 @@ function updateObjectList() {
   list.innerHTML = "";
   for (const { t, ns, label } of entries) {
     const open = __sbOpenGroups.has(t);
-    const allHidden = ns.every(n => __hiddenObjects.has(n));
     const head = document.createElement("div");
     head.className = "sb-object-item sb-group" + (open ? " open" : "") + (ns.includes(selected) && !open ? " has-sel" : "");
     head.setAttribute("role", "button");
     head.setAttribute("aria-expanded", open ? "true" : "false");
-    head.title = `${ns.length} × ${t}`;
+    head.title = t;
     head.innerHTML = `<svg class="sb-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>`;
     const lab = document.createElement("span");
     lab.className = "sb-object-label";
     lab.textContent = label;
-    const cnt = document.createElement("span");
-    cnt.className = "sb-group-count";
-    cnt.textContent = ns.length;
-    const eye = document.createElement("button");
-    eye.className = "sb-eye-btn" + (allHidden ? " is-hidden" : "");
-    eye.title = allHidden ? `Show every ${label}` : `Hide every ${label}`;
-    eye.setAttribute("aria-label", eye.title);
-    eye.innerHTML = allHidden ? __EYE_OFF : __EYE_ON;
-    eye.addEventListener("click", (e) => {
-      e.stopPropagation();
-      // any shown → hide them all; all hidden → show them all
-      for (const n of ns) if (allHidden === __hiddenObjects.has(n)) __toggleObjectVisibility(n);
-    });
-    head.append(lab, cnt, eye);
-    if (allHidden) head.style.opacity = "0.4";
+    head.append(lab);
     head.addEventListener("click", () => {
       if (__sbOpenGroups.has(t)) __sbOpenGroups.delete(t); else __sbOpenGroups.add(t);
       updateObjectList();
@@ -6328,7 +6299,16 @@ function openInsertMenu() {
   bg.className = "sb-cat-dock";
   const _side = document.querySelector(".sidebar");
   const _sr = _side ? _side.getBoundingClientRect() : { top: 0, width: 340 };
-  bg.style.top = (Math.max(0, Math.round(_sr.top)) + 8) + "px";
+  // over the side menu, from the library bar down (the bar opens into it)
+  const _lb = document.getElementById("btnLibrary");
+  const _lr = _lb && _lb.offsetParent ? _lb.getBoundingClientRect() : null;
+  bg.style.top = (_lr ? Math.round(_lr.top) - 8 : Math.max(0, Math.round(_sr.top)) + 8) + "px";
+  if (_lb) {
+    _lb.setAttribute("aria-expanded", "true");
+    const _back = () => { if (!document.body.contains(bg)) { _lb.setAttribute("aria-expanded", "false"); mo.disconnect(); } };
+    const mo = new MutationObserver(_back);
+    mo.observe(document.body, { childList: true });
+  }
   bg.style.width = Math.max(Math.round(_sr.width) - 16, 300) + "px";
 
   const box = document.createElement("div");
@@ -6337,12 +6317,14 @@ function openInsertMenu() {
   const header = document.createElement("div");
   header.className = "sb-insert-title sb-cat-head";
   const _ht = document.createElement("span");
-  _ht.textContent = SB_DEV ? "New component" : "Insert Component";
+  // the pull-down's open state: the same bar, the chevron up collapses it
+  _ht.textContent = "Component library";
   const _hx = document.createElement("button");
-  _hx.type = "button"; _hx.className = "btn btn-icon sb-cat-x"; _hx.title = "Close (Esc)"; _hx.setAttribute("aria-label", "Close");
-  _hx.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>`;
+  _hx.type = "button"; _hx.className = "btn btn-icon sb-cat-x"; _hx.title = "Collapse (Esc)"; _hx.setAttribute("aria-label", "Collapse the component library");
+  _hx.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>`;
   _hx.addEventListener("click", () => bg.remove());
   header.append(_ht, _hx);
+  header.addEventListener("click", (e) => { if (e.target === header || e.target === _ht) bg.remove(); });
   box.appendChild(header);
   const _sub = document.createElement("div");
   _sub.className = "sb-cat-sub";
@@ -6430,7 +6412,7 @@ function openInsertMenu() {
     t.tabIndex = 0;
     t.dataset.componentType = name;
     t.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || e.target.closest(".sb-chip")) return;   // a switch is not a drag
+      if (e.button !== 0) return;
       __catDown = { x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType === "touch", dragged: false, tile: t, onClick };
       try { t.releasePointerCapture(e.pointerId); } catch (_) {}
     });
@@ -6557,59 +6539,7 @@ function openInsertMenu() {
     }
 
     renderCatalog(searchInput.value);       // what was typed while it loaded
-    __catSwitches(items);
   })();
-
-  // The part's on/off choices, right on its tile (set before dragging, or
-  // left at their defaults): a tool's changer, a tube's cap, and the few
-  // build switches some parts have. Device settings (critical, beep, …)
-  // are in the part's settings once it is in the scene.
-  const __CAT_SKIP = new Set(["simulation", "critical", "beep", "high_resolution", "has_rail", "has_motion_plan", "j5_infinite"]);
-  const __catLabel = (k) => ({ has_tool_changer: "Tool changer", __cap: "Cap" }[k]
-    || (k.replace(/^has_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())));
-  async function __catSwitches(items) {
-    const have = new Set(items);
-    const queue = items.filter((t) => t !== "core" && t !== "collision_box");
-    const work = async () => {
-      while (queue.length && document.body.contains(bg)) {
-        // what the search shows first
-        const q = (searchInput.value || "").trim().toLowerCase();
-        const i = q ? queue.findIndex((t) => t.toLowerCase().includes(q)) : -1;
-        const type = queue.splice(i >= 0 ? i : 0, 1)[0];
-        const meta = await __sbTypeMeta(type);
-        const sw = [];
-        for (const o of (meta && Array.isArray(meta.options) ? meta.options : [])) {
-          const k = String((o && (o.name || o.key)) || "");
-          if (!o || o.kind !== "bool" || !k || __CAT_SKIP.has(k)) continue;
-          sw.push({ key: k, on: k === "has_tool_changer" ? true : !!o.default });
-        }
-        if (type.startsWith("tube_") && have.has("cap_" + type.slice(5))) sw.push({ key: "__cap", on: false });
-        if (!sw.length) continue;
-        const entry = allTiles.find((x) => x.type === type);
-        if (!entry) continue;
-        const tile = entry.tile;
-        tile.__sw = {};
-        const box = document.createElement("div");
-        box.className = "sb-chips";
-        for (const { key, on } of sw) {
-          tile.__sw[key] = on;
-          const c = document.createElement("button");
-          c.type = "button";
-          c.className = "sb-chip";
-          c.setAttribute("role", "switch");
-          const paint = () => { c.setAttribute("aria-checked", String(!!tile.__sw[key])); c.classList.toggle("on", !!tile.__sw[key]); };
-          c.textContent = __catLabel(key);
-          c.title = `${__catLabel(key)}: on or off for the next one you add`;
-          paint();
-          c.addEventListener("pointerdown", (e) => e.stopPropagation());
-          c.addEventListener("click", (e) => { e.stopPropagation(); tile.__sw[key] = !tile.__sw[key]; paint(); });
-          box.appendChild(c);
-        }
-        tile.appendChild(box);
-      }
-    };
-    await Promise.all([work(), work(), work(), work()]);
-  }
 
   // Add a part with its defaults and its default name. Parts that need a
   // value first (the core's rail, a collision box's size) keep the form.
@@ -6628,12 +6558,11 @@ function openInsertMenu() {
         // a new tool comes with its tool changer, so it can go on a tool rack
         opts[k] = k === "has_tool_changer" ? true : !!o.default;
       }
-      const sw = (tile && tile.__sw) || {};
-      for (const k of Object.keys(sw)) if (k !== "__cap") opts[k] = !!sw[k];
       window.__sbSpawnHow = { press: !!how?.press, event: how?.event || null };
       const made = await spawnComponent(type, meta, opts, null);
-      // its cap goes on once the tube is in place
-      if (sw.__cap && made) __catCapWhenPlaced(made, "cap_" + type.slice(5));
+      // a tube comes capped (its cap goes on once the tube is in place); the cap is easy to delete
+      const capType = type.startsWith("tube_") ? "cap_" + type.slice(5) : "";
+      if (made && capType && allTiles.some((x) => x.type === capType)) __catCapWhenPlaced(made, capType);
       try { if (window.__updateConfigPreview) window.__updateConfigPreview(); } catch (_) {}
       // no drag-and-snap for this part (the anchor steps run over the parts
       // list): the catalog makes way

@@ -1163,3 +1163,18 @@ html.sb-dev #btnNew { display: none !important; }
 .sb-chip.on::before { background: currentColor; }
 .sb-chip:focus-visible { outline: none; box-shadow: var(--glow); }
 .sb-tile:focus-visible { outline: none; box-shadow: var(--glow); }
+
+/* The component library pull-down at the top of the side menu (index.html
+   #btnLibrary): a full-width bar with a chevron; open, the library covers
+   the side menu from this bar down (.sb-cat-dock) until it is collapsed. */
+.sb-lib-btn { flex: 1; min-height: 48px; justify-content: flex-start; gap: var(--space-2); padding: 0 var(--space-3);
+  font-weight: 650; border: 1px solid var(--border); background: var(--surface); }
+.sb-lib-btn > span { flex: 1; text-align: left; }
+.sb-lib-btn .sb-lib-chev { color: var(--accent); flex: none; }
+.sb-cat-head { cursor: pointer; }
+
+/* Move · Delete · Undo · Redo: one row of equal icon buttons */
+.sb-act-row { display: flex; gap: var(--space-1); }
+.sb-act-row > .btn { flex: 1; min-width: 0; width: auto; height: 44px; min-height: 44px; padding: 0; justify-content: center; }
+.sb-act-row > .btn svg { width: 18px; height: 18px; }
+.sb-act-row > .btn:disabled { opacity: 0.4; }

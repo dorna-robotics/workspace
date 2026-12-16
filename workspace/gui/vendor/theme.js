@@ -84,6 +84,22 @@ document.addEventListener("DOMContentLoaded", function() {
     });
   });
 
+  // Reload the page: left of fullscreen in every top bar (reload, fullscreen,
+  // theme, then the AI chat)
+  document.querySelectorAll(".js-fullscreen-toggle").forEach(function(btn) {
+    var prev = btn.previousElementSibling;
+    if (prev && prev.classList.contains("js-reload")) return;
+    var r = document.createElement("button");
+    r.type = "button";
+    r.className = btn.className.replace("js-fullscreen-toggle", "js-reload");
+    r.removeAttribute("id");
+    r.title = "Reload the page";
+    r.setAttribute("aria-label", "Reload the page");
+    r.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>';
+    r.addEventListener("click", function() { location.reload(); });
+    btn.parentNode.insertBefore(r, btn);
+  });
+
   document.querySelectorAll(".js-fullscreen-toggle").forEach(function(btn) {
     btn.addEventListener("click", function() {
       if (document.fullscreenElement) document.exitFullscreen();
