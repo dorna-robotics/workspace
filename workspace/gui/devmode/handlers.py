@@ -10,6 +10,7 @@ offline mode runs existing projects and nothing else).
     POST /dev/api/projects/<n>/params                  {component, values: {key: value}}
     POST /dev/api/projects/<n>/simulation              {components: [..] | component, on}
     POST /dev/api/projects/<n>/scene/save              {files: {file: {component: cfg}}, base_sig}  (scene builder → files)
+    GET  /dev/api/projects/<n>/scene/sig               the scene files' and hmi/ files' fingerprints (the Scene and HMI tabs reload when they change)
     GET  /dev/api/projects/<n>/camera/<c>.jpg          one live frame (JPEG), or JSON {image: false, code, reason}
     GET  /dev/api/projects/<n>/camera/<c>/setup        the camera window: fields, vision servers, feed reason, vision Pi link, detections
     POST /dev/api/projects/<n>/camera/<c>/find         {server? | ip, port} → the cameras that vision server sees (camera_list)
@@ -187,7 +188,8 @@ class InfoHandler(_Base):
             sig = scene_edit.files_sig(d)
         except Exception:
             files, sig = [], ""
-        self.finish({"ok": True, "name": name, "label": ws.label, "dir": str(d),
+        from gui.orchestrator.projects import title_of
+        self.finish({"ok": True, "name": name, "label": ws.label, "title": title_of(ws), "dir": str(d),
                      "main": ws.path_to_file, "launched": self.orch.is_launched(name),
                      "port": ws.port, "scene_files": files, "scene_sig": sig, "scene_error": scene_err,
                      "components": comps, "own_types": parts.project_types(d)})
@@ -284,6 +286,30 @@ class SimulationHandler(_Base):
         self.finish({"ok": not errors, "done": done, "errors": errors,
                      "scene_sig": scene_edit.files_sig(p[1]),
                      "relaunch": self.orch.is_launched(name)})
+
+
+class SceneSigHandler(_Base):
+    """The scene files' fingerprint alone: Developer mode asks every few
+    seconds and reloads the Scene tab when a file changed under it (the
+    AI, a file edit), with nothing heavier than a stat per file."""
+    async def get(self, name):
+        p = self.project(name)
+        if not p:
+            return
+        try:
+            sig = scene_edit.files_sig(p[1])
+        except Exception:
+            sig = ""
+        # the project's screens (hmi/): the HMI tab reloads on a change the same way
+        hmi = []
+        try:
+            for f in sorted((p[1] / "hmi").rglob("*") if hasattr(p[1], "rglob") else []):
+                if f.is_file():
+                    st = f.stat()
+                    hmi.append(f"{f.name}:{st.st_mtime_ns}:{st.st_size}")
+        except OSError:
+            pass
+        self.finish({"ok": True, "scene_sig": sig, "hmi_sig": "|".join(hmi)})
 
 
 class SceneSaveHandler(_Base):
@@ -915,6 +941,7 @@ def routes(orch):
         (P + r"/params", ParamsHandler, o),
         (P + r"/simulation", SimulationHandler, o),
         (P + r"/scene/save", SceneSaveHandler, o),
+        (P + r"/scene/sig", SceneSigHandler, o),
         (P + r"/camera/([^/]+)\.jpg", CameraFrameHandler, o),
         (P + r"/camera/([^/]+)/setup", CameraSetupHandler, o),
         (P + r"/camera/([^/]+)/find", CameraFindHandler, o),

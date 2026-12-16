@@ -810,7 +810,8 @@ def t_read_hmi_spec(session, a):
     hmi = base / "hmi"
     out.append("hmi/:\n" + (_tree(base, "hmi") if hmi.is_dir() else "  (no hmi folder)"))
     out.append("The contract for these files: docs/hmi-guide.md (§0 keys, §4b screens) and docs/hmi-kit-guide.md; "
-               "the skill .claude/skills/project-ui/SKILL.md. A Main page edit shows after a relaunch.")
+               "the skill .claude/skills/project-ui/SKILL.md. Developer mode's HMI tab shows an edit at once; "
+               "a launched project shows it after a relaunch.")
     return "\n".join(out), []
 
 

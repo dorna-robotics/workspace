@@ -405,12 +405,13 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-bar.dv-measure .spacer { flex: 0 0 0; }
 
 /* Save (Scene): a dot while the builder holds changes not saved to the project */
-#sbSave { position: relative; }
-#sbSave.dv-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
-
-/* the run controls, in the Workflow tab's tools (dev.js setLaunch) */
-.dv-run { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 .dv-run .btn { flex: none; gap: var(--space-2); }
 .dv-run-note { font-size: var(--text-sm); font-weight: 600; color: var(--muted); padding: 0 var(--space-2); }
 .dv-launch .modal-body { max-height: min(70vh, 720px); overflow-y: auto; }
+
+/* the run controls, in the Workflow tab's tools (dev.js setLaunch) */
+.dv-run { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+
+/* The rail is the order a project is built in: Scene, then Workflow, then
+   HMI, then Calibration. A small arrow between the steps says so. */
+.dv-step-arrow { display: flex; justify-content: center; color: var(--muted); opacity: 0.7; margin: -2px 0; pointer-events: none; }

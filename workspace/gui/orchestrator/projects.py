@@ -147,12 +147,44 @@ def give_back(path: str, recursive: bool = True) -> None:
         pass
 
 
-def check_name(name: str) -> str:
-    name = (name or "").strip()
-    if not NAME_RE.match(name):
-        raise ProjectError("A project name is letters, digits, - _ . (up to 64), "
+def split_name(raw: str):
+    """A typed project name -> (key, title). The title is what people see
+    ("Falcon 50 ml test"); the key names the folder, the repository and the
+    URLs, with each run of spaces as one _ ("Falcon_50_ml_test")."""
+    title = " ".join((raw or "").split())
+    key = title.replace(" ", "_")
+    if not NAME_RE.match(key):
+        raise ProjectError("A project name is letters, digits, spaces, - _ . (up to 64), "
                            "starting with a letter or digit.")
-    return name
+    return key, title
+
+
+def check_name(name: str) -> str:
+    return split_name(name)[0]
+
+
+def _title(raw: str, key: str) -> str:
+    """The label a typed name leaves: its spaced form, or none when it is the key."""
+    t = " ".join((raw or "").split())
+    return t if t and t != key else ""
+
+
+def _titled(orch, added, key: str, typed: str):
+    """The project named as typed gets the typed name's title."""
+    t = _title(typed, key)
+    if t:
+        for a in added:
+            if a.get("name") == key:
+                set_title(orch, key, t)
+    return added
+
+
+def set_title(orch, name: str, title: str) -> None:
+    ws = orch.workspaces[name]
+    def put():
+        ws.label = title
+        orch.save_registry()
+    on_loop(put)
 
 
 def project_dir(ws) -> str:
@@ -251,6 +283,13 @@ def _chassis_of(d: str) -> str:
     return out
 
 
+def title_of(ws) -> str:
+    """What people see for a project: its typed title, else its name. An
+    older card's label is the chassis ("Core 500"), not a title."""
+    lab = (getattr(ws, "label", "") or "").strip()
+    return lab if lab and lab not in CHASSIS.values() else ws.name
+
+
 def listing(orch) -> Dict:
     out = []
     for name, ws in orch.workspaces.items():
@@ -266,7 +305,7 @@ def listing(orch) -> Dict:
             except OSError:
                 thumb_t = 0
             chassis = _chassis_of(folder)
-        row.update(dir=folder, thumb=thumb_t, chassis=chassis,
+        row.update(title=title_of(ws), dir=folder, thumb=thumb_t, chassis=chassis,
                    git=bool(folder) and os.path.isdir(os.path.join(folder, ".git")))
         out.append(row)
     return {"projects": out, "projects_dir": projects_dir(), "chassis": CHASSIS}
@@ -636,6 +675,7 @@ def new_project(orch, chassis: str, name: str = "", github: bool = True) -> Dict
     src_chassis = os.path.join(CHASSIS_DIR, f"{chassis}.j2")
     if not os.path.isdir(SEED_DIR) or not os.path.isfile(src_chassis):
         raise ProjectError("The project seed is missing from this installation.")
+    typed = name
     name = check_name(name) if name else unique_name(orch, chassis.replace("_", ""))
     target = _free_target(orch, name)
     shutil.copytree(SEED_DIR, target, ignore=shutil.ignore_patterns(*COPY_SKIP))
@@ -659,7 +699,7 @@ def new_project(orch, chassis: str, name: str = "", github: bool = True) -> Dict
             f.write(text.replace("base — layout on the shared core_500 chassis.",
                                  f"{name} — layout on the shared {chassis} chassis."))
         give_back(target)
-        out = _register(orch, name, os.path.join(target, "main.py"), label=CHASSIS[chassis], github=github)
+        out = _register(orch, name, os.path.join(target, "main.py"), label=_title(typed, name), github=github)
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
         raise
@@ -677,6 +717,7 @@ def import_git(orch, url: str, name: str = "", github: bool = True) -> Dict:
     if not GIT_URL_RE.match(url):
         raise ProjectError("Paste a repository link, e.g. https://github.com/<owner>/<repo>.")
     base = re.sub(r"\.git/?$", "", url.rstrip("/")).rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+    typed = name
     name = check_name(name) if name else unique_name(orch, base)
     target = _free_target(orch, name)
     env = ["GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10"]
@@ -694,7 +735,7 @@ def import_git(orch, url: str, name: str = "", github: bool = True) -> Dict:
         msg = (p.stderr or p.stdout).strip().splitlines()
         raise ProjectError("git clone failed: " + (msg[-1] if msg else f"exit {p.returncode}"))
     try:
-        return {"status": "ok", "added": _register_found(orch, target, name, github)}
+        return {"status": "ok", "added": _titled(orch, _register_found(orch, target, name, github), name, typed)}
     except ProjectError:
         shutil.rmtree(target, ignore_errors=True)
         raise
@@ -731,12 +772,13 @@ def import_zip(orch, filename: str, body: bytes, name: str = "", github: bool = 
         for d in find_projects(src):
             check_format(d, "The project in that zip")
         stem = os.path.basename(src) if src != out_dir else os.path.splitext(os.path.basename(filename or "project"))[0]
+        typed = name
         name = check_name(name) if name else unique_name(orch, stem)
         target = _free_target(orch, name)
         shutil.move(src, target)
         give_back(target)
         try:
-            return {"status": "ok", "added": _register_found(orch, target, name, github)}
+            return {"status": "ok", "added": _titled(orch, _register_found(orch, target, name, github), name, typed)}
         except Exception:
             shutil.rmtree(target, ignore_errors=True)
             raise
@@ -763,12 +805,13 @@ def import_path(orch, path: str, name: str = "", github: bool = True) -> Dict:
     for other, ws in orch.workspaces.items():
         if ws.path_to_file and os.path.realpath(ws.path_to_file) == os.path.join(path, "main.py"):
             raise ProjectError(f"That project is already on the page as {other}.")
+    typed = name
     name = check_name(name) if name else unique_name(orch, os.path.basename(path))
     if name in orch.workspaces:
         raise ProjectError(f"A project named {name} already exists.")
     root = os.path.realpath(projects_dir())
     if _inside(path, root):              # already in the projects folder: added where it is
-        return {"status": "ok", "added": [_register(orch, name, os.path.join(path, "main.py"), github=github)],
+        return {"status": "ok", "added": [_register(orch, name, os.path.join(path, "main.py"), label=_title(typed, name), github=github)],
                 "copied": False}
     # Anywhere else (home, a drive): copied into the projects folder, like a
     # GitHub link or a zip, so unplugging a drive never takes the project away.
@@ -780,7 +823,7 @@ def import_path(orch, path: str, name: str = "", github: bool = True) -> Dict:
         raise ProjectError(f"Couldn't copy the project into the projects folder: {getattr(e, 'strerror', None) or e}")
     give_back(target)
     try:
-        out = _register(orch, name, os.path.join(target, "main.py"), github=github)
+        out = _register(orch, name, os.path.join(target, "main.py"), label=_title(typed, name), github=github)
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
         raise
@@ -812,9 +855,13 @@ def copy_project(orch, name: str, new: str = "") -> Dict:
 
 @locked
 def rename_project(orch, name: str, new: str) -> Dict:
+    typed = new
     new = check_name(new)
-    if new == name:
-        return {"status": "ok", "name": name, "folder_renamed": False}
+    title = _title(typed, new)
+    if new == name:                        # only the spacing changed: the title alone
+        if name in orch.workspaces and orch.workspaces[name].label != title:
+            set_title(orch, name, title)
+        return {"status": "ok", "name": name, "title": title, "folder_renamed": False}
     _refuse_launched(orch, name, "rename")
     if new in orch.workspaces:
         raise ProjectError(f"A project named {new} already exists.")
@@ -850,7 +897,8 @@ def rename_project(orch, name: str, new: str) -> Dict:
         if moved_to:
             os.rename(moved_to, moved_from)
         raise
-    return {"status": "ok", "name": new, "folder_renamed": bool(moved_to),
+    set_title(orch, new, title)
+    return {"status": "ok", "name": new, "title": title, "folder_renamed": bool(moved_to),
             "path_to_file": main_py, "folder_kept_why": "" if moved_to else (why or ""),
             "github_kept_why": gh_kept}
 

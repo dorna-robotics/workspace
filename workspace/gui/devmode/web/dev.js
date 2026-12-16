@@ -275,11 +275,10 @@ function waitForScene(w, ms = 120000) {
   });
 }
 
-function setSaveReady(ok) {
-  const b = $("#sbSave");
-  b.disabled = !ok;
-  b.title = ok ? "Write the builder's scene into the project's scene files" : "Loading the scene…";
-}
+// Loaded = the builder holds the whole scene: only then are its edits saved
+// (a half-imported scene saved back would cut every part not imported yet).
+let sceneReady = false;
+function setSaveReady(ok) { sceneReady = !!ok; }
 
 // Which parts have a settings menu (pins, ports, simulation, a rack's
 // collision box…): the builder's list shows them a settings button;
@@ -296,27 +295,26 @@ function pushMenus() {
 
 function onSelect({ name, type }) {
   sbSel = name ? { name, type } : null;
-  const menu = !!name && hasMenu(name);
-  $("#sbParams").hidden = !menu;
   // selecting (in the 3D view or the list) only selects: a part's settings open from
-  // its settings button in the side list (sb-menu) or the bar's button, never by themselves
+  // its settings button in the side list (sb-menu), never by themselves
 }
 
 $("#sbNew").onclick = () => {
   const w = $("#sbFrame").contentWindow;
   if (w && w.__sbOpenInsert) w.__sbOpenInsert();
 };
-$("#sbParams").onclick = () => sbSel && openParams(sbSel.name, true);
-$("#sbBuild").onclick = () => buildComponent(null);
+// the catalog's "Build a component" (the builder's New component window)
+window.__dvBuildComponent = () => buildComponent(null);
 
-$("#sbSave").onclick = () => saveScene();
-// true when the scene files hold the builder's scene afterwards
-async function saveScene() {
+// The scene saves itself: a moment after an edit the builder's scene is
+// written into the project's scene files (no Save button). True when the
+// files hold the builder's scene afterwards.
+let saving = false, saveBlocked = false, skipShown = "", lastThumb = 0;
+async function saveScene(quiet = false) {
   const w = $("#sbFrame").contentWindow;
   if (!w || !w.__sbConfigByFile) return false;
-  const btn = $("#sbSave");
   if (!w.__projectBundle || w.__importBusy !== false) return false;
-  btn.disabled = true;
+  saving = true;
   try {
     const files = w.__sbConfigByFile();
     const r = await post("/scene/save", { files, base_sig: baseSig });
@@ -325,21 +323,62 @@ async function saveScene() {
     if (r.added.length) parts.push(`added ${r.added.length}`);
     if (r.changed.length) parts.push(`changed ${r.changed.length}`);
     if (r.removed.length) parts.push(`removed ${r.removed.length}`);
-    const what = parts.length ? `Saved to ${r.files.join(", ")}: ${parts.join(", ")}.` : "Nothing to save. The files already match.";
-    const skip = r.skipped.length ? ` Not saved, because the scene file computes them with a template (edit the file itself): ${r.skipped.join(", ")}.` : "";
-    banner(esc(what + skip) + (r.relaunch && parts.length ? " Relaunch the project to use it." : ""));
+    // a part a template places (a loop in layout.j2) can't be written back: said once per set
+    const skip = r.skipped.join(", ");
+    if (skip && skip !== skipShown) {
+      skipShown = skip;
+      banner(esc(`Not saved: ${skip}. The scene file places ${r.skipped.length > 1 ? "them" : "it"} with a template, so change the file itself (or ask Dorna AI).`));
+    } else if (!quiet && parts.length) banner(esc(`Saved to ${r.files.join(", ")}: ${parts.join(", ")}.`));
+    // a launched project runs the scene it was launched with: said once, where it matters
+    if (r.relaunch && parts.length) notify({ id: "relaunch", level: "info", label: "Scene",
+      text: "Saved. The launched project keeps the scene it started with until it is relaunched." });
     sceneMark();
-    saveThumb();
+    if (Date.now() - lastThumb > 60000) { lastThumb = Date.now(); saveThumb(); }
     loadInfo();
     return true;
   } catch (e) {
-    banner(`Save failed: ${esc(e.message)} <button class="btn" id="sbReload">Reload the Scene builder</button>`, true);
-    $("#sbReload")?.addEventListener("click", () => { banner(""); loadScene(); });
+    saveBlocked = true;                           // no retry loop: the person decides
+    banner(`The scene could not be saved: ${esc(e.message)} <button class="btn btn-sm" id="sbReload">Load the files again</button>`, true);
+    $("#sbReload")?.addEventListener("click", () => { banner(""); saveBlocked = false; loadScene(); });
     return false;
   } finally {
-    btn.disabled = false;
+    saving = false;
   }
 }
+
+// Autosave: a moment after the builder's scene differs from the files, and
+// never mid-way through a placement (the part is not mounted yet).
+function builderIdle() {
+  try {
+    const w = $("#sbFrame").contentWindow;
+    return !w.__sbPlacing && (!w.builderState || (w.builderState.mode || "IDLE") === "IDLE");
+  } catch (_) { return false; }
+}
+setInterval(() => {
+  if (saving || saveBlocked || !sceneReady || !builderIdle()) return;
+  if (sceneUnsaved()) saveScene(true);
+}, 1500);
+
+// The files changed under the Scene tab (Dorna AI, a file edit, another
+// window): the builder loads them again, so what is shown is what is there.
+let sigBusy = false, hmiSig = null;
+setInterval(async () => {
+  if (sigBusy || saving || !sceneReady || document.hidden) return;
+  sigBusy = true;
+  try {
+    const r = await api("/scene/sig");
+    // the project's screens changed (hmi/): the HMI tab shows the new files
+    if (hmiSig !== null && r.hmi_sig !== hmiSig && $("#hmiFrame").getAttribute("src")) $("#hmiReload").click();
+    hmiSig = r.hmi_sig ?? "";
+    if (r.scene_sig && baseSig && r.scene_sig !== baseSig && !saving) {
+      if (sceneUnsaved()) return;                // the next save meets the change and asks
+      baseSig = r.scene_sig;
+      toast("The scene files changed: the Scene tab shows them now.");
+      loadScene();
+    }
+  } catch (_) { /* next time */ }
+  finally { sigBusy = false; }
+}, 3000);
 
 // The component builder (compbuilder.js, loaded on first use — it brings
 // three.js): a dialog over the Scene tab. A saved part is registered with
@@ -982,13 +1021,7 @@ function setLaunch(s) {
 // launch. A project with no parameters launches straight away.
 let launchOv = null;
 async function launchFlow() {
-  if (sceneUnsaved()) {
-    const ok = await window.confirmDialog?.({ title: "Save the scene first?", icon: "warning", variant: "primary",
-      message: "The scene has changes not saved to the project. Launch runs the saved scene files.",
-      confirm: "Save and continue", cancel: "Cancel" });
-    if (!ok) return;
-    if (!(await saveScene())) return;
-  }
+  if (sceneUnsaved() && !(await saveScene(true))) return;   // the scene saves itself; Launch makes sure
   let cfg;
   try { cfg = await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/launch_config`); }
   catch (e) { toast(`Couldn't read the run's parameters: ${e.message || e}`, "bad"); return; }
@@ -1011,7 +1044,7 @@ async function launchFlow() {
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && launchOv.classList.contains("show")) shut(); });
   }
   const form = $("#dvLaunchForm");
-  $("#dvLaunchTitle").textContent = `Launch ${info?.label || PROJECT}`;
+  $("#dvLaunchTitle").textContent = `Launch ${info?.title || PROJECT}`;
   form._kwargsSig = null;
   renderKwargsForm(form, schema, cfg.kwargs_values || {}, false, PROJECT);
   $("#dvLaunchReset").onclick = () => { form._kwargsSig = null; renderKwargsForm(form, schema, {}, false, PROJECT); };
@@ -1048,11 +1081,7 @@ function sceneNow() {
 const sceneMark = () => { sceneSnap = sceneNow(); sceneDot(); };
 function sceneUnsaved() { const n = sceneNow(); return n != null && sceneSnap != null && n !== sceneSnap; }
 function sceneDot() {
-  if (sceneSnap == null) { sceneSnap = sceneNow(); return; }      // loaded since: that is the saved scene
-  const u = sceneUnsaved(), b = $("#sbSave");
-  b.classList.toggle("dv-unsaved", u);
-  if (!b.disabled) b.title = u ? "The scene has changes not saved to the project. Write them into its scene files."
-    : "Write the builder's scene into the project's scene files";
+  if (sceneSnap == null) sceneSnap = sceneNow();      // loaded since: that is the saved scene
 }
 setInterval(() => { if (tab === "scene" && !document.hidden) sceneDot(); }, 2000);
 
@@ -1095,7 +1124,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest("#sbTools")) $
 // ── project + status ────────────────────────────────────────────────
 async function loadInfo() {
   info = await api("/info");
-  $("#dvProject").textContent = info.label || info.name;
+  $("#dvProject").textContent = info.title || info.name;
   document.title = `${info.name} · Developer mode`;
   if (info.scene_error) banner(`The scene does not load: ${esc(info.scene_error)}`, true);
   schemas.clear();
@@ -1129,6 +1158,7 @@ async function pollStatus() {
   }
   const s = status.state || "NOT_LAUNCHED";
   const pill = $("#dvState");
+  pill.hidden = !isLaunched(s);                // "Not launched" says nothing worth a place on the bar
   pill.className = `pill ${stateVariant(s)}`;
   pill.title = stateLabel(s);                 // a narrow bar shows the dot only
   pill.innerHTML = `<span class="dot ${stateVariant(s)}"></span><span>${esc(stateLabel(s))}</span>`;

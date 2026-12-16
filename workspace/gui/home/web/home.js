@@ -139,7 +139,7 @@ function cardInner(p) {
   return `${thumbHtml(p)}
     <div class="pc-body">
       <div class="pc-text">
-        <div class="pc-name" title="${esc(p.name)}. Double-click to rename">${esc(p.name)}</div>
+        <div class="pc-name" title="${esc(p.title || p.name)}. Double-click to rename">${esc(p.title || p.name)}</div>
         <div class="pc-sub" title="${esc(p.path_to_file)}">${esc(sub || p.dir || p.node_url || "")}</div>
       </div>
       <div class="pc-tools">
@@ -281,14 +281,15 @@ window.addEventListener("resize", closeMenu);
 window.addEventListener("scroll", closeMenu, true);
 
 // ---- rename: a dialog, so only the person's Rename renames (a stray tap never does) ----
-let renFrom = "";
+let renFrom = "", renWas = "";
 function startRename(el) {
   const p = proj(el);
   if (!p || p.node_url || !loggedIn) return;
   if (isLaunched(p.st?.state)) { toast(`Kill ${p.name} before you rename it.`, "warn"); return; }
   renFrom = p.name;
-  $("renTitle").textContent = `Rename ${p.name}`;
-  $("renName").value = p.name;
+  renWas = p.title || p.name;
+  $("renTitle").textContent = `Rename ${renWas}`;
+  $("renName").value = renWas;
   showErr("renErr", "");
   showModal("renModal");
   setTimeout(() => { $("renName").focus(); $("renName").select(); }, 50);
@@ -296,7 +297,7 @@ function startRename(el) {
 $("renName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("renGo").click(); } });
 $("renGo").addEventListener("click", () => busy($("renGo"), "Renaming…", async () => {
   const next = $("renName").value.trim();
-  if (!next || next === renFrom) { hideModal("renModal"); return; }
+  if (!next || next === renWas) { hideModal("renModal"); return; }
   showErr("renErr", "");
   try {
     const r = await home(`/projects/${enc(renFrom)}/rename`, { method: "POST", body: JSON.stringify({ name: next }) });
