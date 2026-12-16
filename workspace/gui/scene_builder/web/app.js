@@ -3623,7 +3623,7 @@ function ensureBuilderBar() {
 
   // Row 2: Flip X / Y / Z on one line
   const flipRow = document.createElement("div");
-  flipRow.style.cssText = "display:flex;gap:4px;margin-top:2px;max-width:240px";
+  flipRow.style.cssText = "display:flex;gap:4px;margin-top:2px";
   for (const b of [btnFlipX, btnFlipY, btnFlipZ]) {
     b.style.flex = "1";
     flipRow.appendChild(b);
@@ -3635,7 +3635,7 @@ function ensureBuilderBar() {
   // place, these step the attach anchor across the parent's grid.
   const nudgeBtns = [];
   const nudgeRow = document.createElement("div");
-  nudgeRow.style.cssText = "display:flex;gap:4px;margin-top:2px;max-width:240px";
+  nudgeRow.style.cssText = "display:flex;gap:4px;margin-top:2px";
   for (const [label, axis, sign] of [
     ["X−", "x", -1], ["X+", "x", 1],
     ["Y−", "y", -1], ["Y+", "y", 1],
@@ -3666,12 +3666,19 @@ function ensureBuilderBar() {
     } catch (e) {}
   });
   window.__sbMountOpen = () => mountBox.open;
-  actions.appendChild(mountBox);
+  if (SB_DEV) {
+    // Developer mode: the hole-by-hole steps sit in the open under the flips
+    // (where it is mounted, and mounting by hand, are in the settings / info window)
+    nudgeRow.title = "Step it to the next hole or anchor of what it is mounted on";
+    actions.appendChild(nudgeRow);
+  } else {
+    actions.appendChild(mountBox);
+  }
 
   // Row 4 (collision boxes only): X/Y/Z size in mm — live-updates the
   // wireframe and the config. Hidden for every other component type.
   const sizeRow = document.createElement("div");
-  sizeRow.style.cssText = "display:none;gap:6px;margin-top:2px;align-items:center;max-width:240px";
+  sizeRow.style.cssText = "display:none;gap:6px;margin-top:2px;align-items:center";
   const AXIS_COLORS = { x: "#e5534b", y: "#34c759", z: "#4f9cf9" };
   const sizeInputs = {};
   for (const ax of ["x", "y", "z"]) {
@@ -4907,7 +4914,8 @@ let __lastScrolledSel = null;
 // The scene's parts, grouped by what they are: several parts of one type
 // (fixture_plate_1…6, 96 tubes) sit under one collapsible heading named for
 // the type ("Fixture Plate"), closed until opened; a type with one part is a
-// plain row. Display only: the names and the scene are not touched.
+// group of one, so every row reads the same. Display only: the names and the
+// scene are not touched.
 const __sbOpenGroups = new Set();
 let __sbGroupOf = new Map();
 const __EYE_ON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -4988,16 +4996,15 @@ function updateObjectList() {
     byType.get(t).push(n);
   }
   __sbGroupOf = new Map();
-  for (const [t, ns] of byType) if (ns.length > 1) for (const n of ns) __sbGroupOf.set(n, t);
+  for (const [t, ns] of byType) for (const n of ns) __sbGroupOf.set(n, t);
   // a part selected in the 3D view opens its group, so its row is there to see
   if (selected && __sbGroupOf.has(selected) && selected !== __lastScrolledSel) __sbOpenGroups.add(__sbGroupOf.get(selected));
 
-  const entries = [...byType.entries()].map(([t, ns]) => ({ t, ns, label: ns.length > 1 ? displayName(t) : ns[0] }))
+  const entries = [...byType.entries()].map(([t, ns]) => ({ t, ns, label: displayName(t) }))
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" }));
 
   list.innerHTML = "";
   for (const { t, ns, label } of entries) {
-    if (ns.length === 1) { list.appendChild(__sbObjectRow(ns[0], selected, false)); continue; }
     const open = __sbOpenGroups.has(t);
     const allHidden = ns.every(n => __hiddenObjects.has(n));
     const head = document.createElement("div");

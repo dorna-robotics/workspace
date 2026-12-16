@@ -1309,7 +1309,8 @@ function _lcHtml(kind) {
       <h2>${title}</h2>
       ${text ? `<p>${text}</p>` : ""}`;
   const now = `<div class="lc-now"><span class="lc-now-text"></span><span class="lc-now-age"></span></div>`;
-  const log = `<pre class="lc-log"></pre>`;
+  // the process's own log is for whoever needs it, behind Details (open when it failed)
+  const log = `<details class="lc-details"${kind === "failed" ? " open" : ""}><summary>Details</summary><pre class="lc-log"></pre></details>`;
   const waitActions = `<div class="pn-actions">
       <button type="button" class="btn lc-hide">Hide</button>
       <button type="button" class="btn btn-danger lc-kill">Kill</button>
@@ -1429,8 +1430,8 @@ function _lcRenderText() {
     }
     const nowText = el?.querySelector(".lc-now-text");
     if (nowText) {
-      const lines = _lc.text.trimEnd().split("\n");
-      nowText.textContent = (lines[lines.length - 1] || "").replace(/^\[[^\]]*\] /, "");
+      // a plain step, not the raw log line (that is under Details)
+      nowText.textContent = _lc.kind === "run" ? "Planning the run…" : "Loading the scene and connecting…";
     }
     _lcRenderClock();
   });

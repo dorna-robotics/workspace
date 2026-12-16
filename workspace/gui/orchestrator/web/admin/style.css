@@ -810,6 +810,17 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   font-family: var(--mono); font-size: var(--text-sm); line-height: 1.6; text-align: left;
   white-space: pre-wrap; word-break: break-word;
 }
+/* The process's log: closed under Details (open when the launch failed) */
+.lc-details { align-self: stretch; margin-top: var(--space-2); text-align: left; }
+.lc-details > summary {
+  cursor: pointer; color: var(--muted); font-size: var(--text-sm); min-height: 44px;
+  display: flex; align-items: center; gap: var(--space-2); list-style: none;
+}
+.lc-details > summary::-webkit-details-marker { display: none; }
+.lc-details > summary::before { content: "›"; font-size: var(--text-lg); transition: transform var(--motion-fast, .15s); }
+.lc-details[open] > summary::before { transform: rotate(90deg); }
+.lc-details > summary:hover { color: var(--text); }
+.lc-details .lc-log { max-height: 260px; margin-top: 0; }
 /* Hidden with Hide: the state pill (desktop) / state block (pendant)
    brings it back. */
 .lc-reopen { cursor: pointer; }
