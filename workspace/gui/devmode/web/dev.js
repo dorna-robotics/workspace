@@ -373,7 +373,7 @@ setInterval(async () => {
   try {
     const r = await api("/scene/sig");
     // the project's screens changed (hmi/): the HMI tab shows the new files
-    if (hmiSig !== null && r.hmi_sig !== hmiSig && $("#hmiFrame").getAttribute("src")) $("#hmiReload").click();
+    if (hmiSig !== null && r.hmi_sig !== hmiSig && $("#hmiFrame").getAttribute("src")) reloadHmi();
     hmiSig = r.hmi_sig ?? "";
     if (r.scene_sig && baseSig && r.scene_sig !== baseSig && !saving) {
       if (sceneUnsaved()) return;                // the next save meets the change and asks
@@ -814,7 +814,9 @@ function openHmi() {
   if (!f.src) f.src = `${pageUrl()}&pendant=1&hosted=1`;
 }
 $("#hmiOpen").href = `${pageUrl()}&pendant=1`;
-$("#hmiReload").onclick = () => { $("#hmiFrame").src = `${pageUrl()}&pendant=1&hosted=1`; };
+// the HMI tab shows the project's screen files as they are: it reloads by
+// itself when they change (the file check below), so it has no Reload button
+function reloadHmi() { $("#hmiFrame").src = `${pageUrl()}&pendant=1&hosted=1`; }
 // The project's two screens, Main and Parameters: the bar's switch presses the
 // pendant's own tab (its rail is hidden here) and follows it when the page
 // changes it itself (Parameters before launch, Main once launched).

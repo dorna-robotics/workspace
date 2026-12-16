@@ -309,6 +309,11 @@ class SceneSigHandler(_Base):
                     hmi.append(f"{f.name}:{st.st_mtime_ns}:{st.st_size}")
         except OSError:
             pass
+        try:                                     # launch.yaml names the screens
+            st = (p[1] / "launch.yaml").stat()
+            hmi.append(f"launch.yaml:{st.st_mtime_ns}:{st.st_size}")
+        except OSError:
+            pass
         self.finish({"ok": True, "scene_sig": sig, "hmi_sig": "|".join(hmi)})
 
 
