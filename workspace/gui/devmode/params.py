@@ -233,8 +233,8 @@ def schema(name, cfg, scene):
             want(k)
     if kind_of(ctype) == "robot":
         want("ip")
-        want("has_rail")
-        want("rail_cfg.type")
+        # the rail is the chassis's (core_500 / core_1000): not a setting; only its
+        # measured offset is (rail calibration sends the user here for it)
         want("rail_cfg.offset")
     if ctype.startswith("inspection_"):
         for k in ("camera_cfg.server", "camera_cfg.type", "camera_cfg.serial_number", "camera_cfg.ip"):

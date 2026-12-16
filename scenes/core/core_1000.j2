@@ -1,6 +1,4 @@
-{# How far the four surrounding safety collision walls sit from the bench
-   edges, in mm. One knob moves all four walls in/out together. #}
-{%- set wall_offset = 100 -%}
+{# The chassis: the core on its rail, the fixture plates, the table and the tool racks. #}
 core:
   type: "core"
   simulation: true
@@ -117,46 +115,64 @@ table:
     child_anchor: "place"
     offset: [0, 0, 0, 0, 0, 0]
 
-collision_box_back:
-  type: "collision_box"
-  size: [10, 750, 600]
+# Tool racks: the most that fit, one per 125 mm along the back plates' column 17.
+# Move or delete them in the Scene tab.
+tool_rack_1:
+  type: "tool_rack_192mm"
   attach:
-    parent_name: "fixture_plate_2"
+    parent_name: "fixture_plate_7"
     parent_solid: "body"
-    parent_anchor: "back"
+    parent_anchor: "A17"
     child_solid: "body"
-    child_anchor: "front"
-    offset: [-{{ wall_offset }}, 0, 0, 0, 0, 0]
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 90]
 
-collision_box_front:
-  type: "collision_box"
-  size: [10, 750, 600]
+tool_rack_2:
+  type: "tool_rack_192mm"
+  attach:
+    parent_name: "fixture_plate_7"
+    parent_solid: "body"
+    parent_anchor: "F17"
+    child_solid: "body"
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 90]
+
+tool_rack_3:
+  type: "tool_rack_192mm"
   attach:
     parent_name: "fixture_plate_8"
     parent_solid: "body"
-    parent_anchor: "front"
+    parent_anchor: "A17"
     child_solid: "body"
-    child_anchor: "back"
-    offset: [{{ wall_offset }}, 0, 0, 0, 0, 0]
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 90]
 
-collision_box_left:
-  type: "collision_box"
-  size: [1500, 10, 600]
+tool_rack_4:
+  type: "tool_rack_192mm"
   attach:
-    parent_name: "fixture_plate_6"
+    parent_name: "fixture_plate_8"
     parent_solid: "body"
-    parent_anchor: "left"
+    parent_anchor: "F17"
     child_solid: "body"
-    child_anchor: "right"
-    offset: [0, {{ wall_offset }}, 0, 0, 0, 0]
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 90]
 
-collision_box_right:
-  type: "collision_box"
-  size: [1500, 10, 600]
+tool_rack_5:
+  type: "tool_rack_192mm"
   attach:
-    parent_name: "fixture_plate_4"
+    parent_name: "fixture_plate_9"
     parent_solid: "body"
-    parent_anchor: "right"
+    parent_anchor: "A17"
     child_solid: "body"
-    child_anchor: "left"
-    offset: [0, -{{ wall_offset }}, 0, 0, 0, 0]
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 90]
+
+tool_rack_6:
+  type: "tool_rack_192mm"
+  attach:
+    parent_name: "fixture_plate_9"
+    parent_solid: "body"
+    parent_anchor: "F17"
+    child_solid: "body"
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 90]

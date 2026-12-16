@@ -620,7 +620,8 @@ def _unit_values(scene_dir: str, chassis: str, src_chassis: str) -> None:
     if head not in text:
         raise ProjectError(f"The {chassis} chassis template has changed — its core block isn't recognised.")
     text = text.replace(head, '  simulation: {{ bench.robot_sim }}\n  ip: "{{ bench.robot_ip }}"\n', 1)
-    text = text.replace("\ncore:\n", '\n{%- import "bench.j2" as bench -%}\ncore:\n', 1)
+    imp = '{%- import "bench.j2" as bench -%}\n'
+    text = (imp + text) if text.startswith("core:\n") else text.replace("\ncore:\n", "\n" + imp + "core:\n", 1)
     with open(os.path.join(scene_dir, f"{chassis}.j2"), "w") as f:
         f.write(text)
     for fn in ("bench.j2", "bench.example.j2"):
