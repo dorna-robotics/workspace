@@ -1261,13 +1261,28 @@ if (node) {
       const __HOVER_EDGE_GREEN = new THREE.Color(0x34c759);
       const __DEFAULT_EDGE_COLOR = new THREE.Color(0x000000);
 
+      // The selected part keeps a blue outline while it is selected (setSelected).
+      let __selOutlined = null;
+      // test hook: the edge colours of a part
+      window.__sbEdgeHex = (name) => { const r = objectsByName.get(name); const out = new Set();
+        if (r) r.traverse(o => { if (o.isMesh && o.userData.__edgeLines) out.add(o.userData.__edgeLines.material.color.getHexString()); });
+        return [...out]; };
+      window.__sbSelOutline = (name) => {
+        const prev = __selOutlined;
+        __selOutlined = name || null;
+        window.__sbSelOutlinedName = __selOutlined;
+        if (prev && prev !== name) __setHoverHighlight(prev, prev === __hoveredName);
+        if (__selOutlined) __setHoverHighlight(__selOutlined, true);
+        try { markDirty(); } catch (e) {}
+      };
       function __setHoverHighlight(name, on) {
         const root = name ? objectsByName.get(name) : null;
         if (!root) return;
         const mode = window.builderState?.mode || "IDLE";
         const isTargetMode = mode === "PICK_TARGET_OBJECT" || mode === "PICK_TARGET_ANCHOR";
         const hoverColor = isTargetMode ? __HOVER_EDGE_GREEN : __HOVER_EDGE_BLUE;
-        const color = on ? hoverColor : __DEFAULT_EDGE_COLOR;
+        // off: the selected part keeps its blue outline
+        const color = on ? hoverColor : (name === __selOutlined ? __HOVER_EDGE_BLUE : __DEFAULT_EDGE_COLOR);
         root.traverse(o => {
           if (o.isMesh && o.userData.__edgeLines) {
             o.userData.__edgeLines.material.color.copy(color);
@@ -2091,7 +2106,8 @@ if (node) {
           o.updateMatrixWorld(true);
           return { name: n, p: o.position.clone(), q: o.quaternion.clone(), rel: inv.clone().multiply(o.matrixWorld) };
         }).filter(Boolean);
-        controls.enabled = false;
+        // the camera stays free on the other buttons (right: pan, wheel:
+        // zoom); the left button belongs to the placement (pointerdown below)
         try { clearAnchors(); } catch (_) {}
         try { document.body.classList.add("sb-placing"); } catch (_) {}
         let hint = document.getElementById("sbPlaceHint");
@@ -2234,8 +2250,11 @@ if (node) {
             edgesGeo = new THREE.EdgesGeometry(obj.geometry, 75);
             __edgeGeoCache.set(obj.geometry, edgesGeo);
           }
+          // a rebuilt part that is selected keeps its blue outline
+          let _owner = obj, _sel = window.__sbSelOutlinedName;
+          while (_sel && _owner && !(_owner.userData && _owner.userData.componentName === _sel) && _owner.name !== _sel) _owner = _owner.parent;
           const edgesMat = new THREE.LineBasicMaterial({
-            color: _edgeColor,
+            color: (_sel && _owner) ? 0x0a84ff : _edgeColor,
             toneMapped: false
           });
           const edgeLines = new THREE.LineSegments(edgesGeo, edgesMat);
@@ -5135,6 +5154,7 @@ function setSelected(name) {
   try { if (window.__builderUpdateHideBtn) window.__builderUpdateHideBtn(); } catch(e) {}
   try { if (window.__builderUpdateSizeRow) window.__builderUpdateSizeRow(name); } catch(e) {}
   try { if (window.__sbMountInfo) window.__sbMountInfo(name); } catch(e) {}
+  try { if (window.__sbSelOutline) window.__sbSelOutline(name && (meta || sceneObj) ? name : null); } catch(e) {}
 
   const enabled = !!(name && (meta || sceneObj));
   if (window.__builderSetActionsEnabled) window.__builderSetActionsEnabled(enabled);
