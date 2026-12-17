@@ -91,6 +91,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .cal-card .in7 { align-items: center; }
 .cal-card .in7 .grow { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .cal-card .trace { margin-top: var(--space-1); }
+/* the rail's state: its mark beside the first line of its text, never on a row of its own */
+#railState { flex-wrap: nowrap; align-items: flex-start; gap: var(--space-2); }
+#railState > .mark { flex: none; margin-top: 1px; }
+#railState > span:last-child { flex: 1; min-width: 0; }
 .bench svg { width: 100%; height: auto; display: block; }
 .st-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .st-table th { text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted);
