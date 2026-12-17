@@ -1173,14 +1173,10 @@ html.sb-dev #btnNew { display: none !important; }
 .sb-lib-wrap { position: sticky; top: -14px; z-index: 3; margin: -14px -14px 0; }
 .sb-lib-wrap .sb-controls { align-items: center; }
 .sb-lib-wrap .sb-insert-row { gap: var(--space-1); justify-content: center; }
-/* the side menu's pull-tab (vendor/sidetab.js) turned on its side: same
-   surface, border, corner, shadow and chevron, hanging from the top edge */
-.sb-cat-pull .sb-lib-btn, .sb-lib-wrap .sb-lib-btn { flex: none; width: 64px; min-width: 64px; height: 22px; min-height: 22px; padding: 0;
-  justify-content: center; border: 1px solid var(--border2); border-top: none;
-  border-radius: 0 0 var(--radius-sm, 8px) var(--radius-sm, 8px); background: var(--surface); color: var(--text);
-  box-shadow: 0 2px 6px rgba(0,0,0,.1); }
-.sb-cat-pull .sb-lib-btn:hover, .sb-lib-wrap .sb-lib-btn:hover { background: var(--surface2); filter: none; }
-@media (pointer: coarse) { .sb-cat-pull .sb-lib-btn, .sb-lib-wrap .sb-lib-btn { width: 72px; min-width: 72px; height: 28px; min-height: 28px; } }
+.sb-lib-wrap .sb-lib-btn { flex: none; min-height: 38px; height: 38px; gap: 6px; padding: 0 var(--space-4) 2px;
+  border: none; border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--accent); color: #fff;
+  font-size: var(--text-sm); font-weight: 650; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.sb-lib-wrap .sb-lib-btn:hover { background: var(--accent); filter: brightness(1.08); }
 .sb-lib-btn .sb-lib-chev { flex: none; }
 .sb-cat-head { cursor: pointer; }
 /* Undo / Redo beside the Components heading */
@@ -1203,26 +1199,15 @@ html.sb-dev #btnNew { display: none !important; }
 /* the side menu's pull-tab (vendor/sidetab.js): not in the view-only 3D (no side menu there) */
 html.sb-viewonly .side-tab { display: none !important; }
 
-/* The library is a sheet pulled down over the side menu with its tab on
-   the bottom edge: the tab slides down with it and back up with it. */
-.sb-lib-wrap .sb-lib-btn { position: relative; }
-html.sb-lib-open #btnLibrary { visibility: hidden; }
-.sb-cat-dock { overflow: hidden; pointer-events: none; }
-.sb-cat-sheet { flex: 1; min-height: 0; display: flex; flex-direction: column; pointer-events: none;
-  animation: sbSheetDown 200ms ease-out; }
-.sb-cat-sheet > .sb-cat-box { pointer-events: auto; }
-.sb-cat-dock.rolling .sb-cat-sheet { animation: sbSheetUp 200ms ease-in forwards; }
-.sb-cat-pull { flex: none; display: flex; justify-content: center; }
-.sb-cat-pull .sb-lib-btn { pointer-events: auto; }
-.sb-cat-pull .sb-lib-chev { transform: rotate(180deg); }
-@keyframes sbSheetDown { from { transform: translateY(calc(-100% + 22px)); } to { transform: none; } }
-@keyframes sbSheetUp { from { transform: none; } to { transform: translateY(calc(-100% + 22px)); } }
-@media (pointer: coarse) {
-  @keyframes sbSheetDown { from { transform: translateY(calc(-100% + 28px)); } to { transform: none; } }
-  @keyframes sbSheetUp { from { transform: none; } to { transform: translateY(calc(-100% + 28px)); } }
-}
-.sb-cat-dock .sb-cat-box { border-top: none; border-radius: 0; }
-
+/* The library unrolls from under its blue tab and rolls back up into it. */
+.sb-lib-wrap .sb-lib-btn { position: relative; z-index: 9999; }
+.sb-lib-btn .sb-lib-chev { transition: transform var(--motion-base, 180ms) ease; }
+.sb-lib-btn[aria-expanded="true"] .sb-lib-chev { transform: rotate(180deg); }
+.sb-cat-dock { transform-origin: top center; animation: sbUnroll 180ms ease-out; }
+.sb-cat-dock.rolling { animation: sbRollUp 170ms ease-in forwards; pointer-events: none; }
+@keyframes sbUnroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes sbRollUp { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 100% 0); } }
+.sb-cat-dock .sb-cat-box { border-radius: 0; border-top: none; }
 .sb-cat-dock .sb-cat-sub { margin-top: 0; }
 
 /* Parts list: a calm outline, not a grid. No row rules or boxed background;
@@ -1245,3 +1230,10 @@ html.sb-lib-open #btnLibrary { visibility: hidden; }
 .sb-object-item.active .sb-menu-btn { color: var(--accent); }
 /* Build component: a plain button at the end of the library list */
 .sb-build-btn { width: 100%; min-height: 40px; justify-content: center; gap: 8px; margin: var(--space-2) 0 var(--space-1); }
+
+/* Open, the tab keeps its place at the top but turns over: just the arrow
+   (pointing up, to roll the library back up), its round corners on top so
+   it sits on the library's top edge like a handle. */
+.sb-lib-wrap .sb-lib-btn[aria-expanded="true"] { padding: 0 var(--space-5) 0; border-radius: var(--radius-md) var(--radius-md) 0 0; box-shadow: none; }
+.sb-lib-wrap .sb-lib-btn[aria-expanded="true"] > span { display: none; }
+.sb-lib-wrap .sb-lib-btn > span { white-space: nowrap; }

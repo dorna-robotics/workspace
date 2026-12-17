@@ -6322,17 +6322,12 @@ function openInsertMenu() {
   const _lr = _lb && _lb.offsetParent ? _lb.getBoundingClientRect() : null;
   // flush over the side menu: the bar's place is the open library's heading
   // it unrolls from under the tab, which stays put and rolls it back up
-  // A sheet pulled down from the top of the side menu, its tab on its bottom
-  // edge (like the side tab on the side menu's edge): closed, the sheet is
-  // rolled up and only the tab shows at the top; open, the tab rides down
-  // with the sheet to the bottom and pushes it back up from there.
-  bg.style.top = (_lr ? Math.round(_lr.top) : Math.max(0, Math.round(_sr.top))) + "px";
+  bg.style.top = (_lr ? Math.round(_lr.bottom) : Math.max(0, Math.round(_sr.top))) + "px";
   bg.style.left = Math.max(0, Math.round(_sr.left || 0)) + "px";
   bg.style.width = Math.max(Math.round(_sr.width), 300) + "px";
   if (_lb) {
     _lb.setAttribute("aria-expanded", "true");
-    document.documentElement.classList.add("sb-lib-open");
-    const _back = () => { if (!document.body.contains(bg)) { _lb.setAttribute("aria-expanded", "false"); document.documentElement.classList.remove("sb-lib-open"); mo.disconnect(); } };
+    const _back = () => { if (!document.body.contains(bg)) { _lb.setAttribute("aria-expanded", "false"); mo.disconnect(); } };
     const mo = new MutationObserver(_back);
     mo.observe(document.body, { childList: true });
   }
@@ -6341,24 +6336,10 @@ function openInsertMenu() {
   box.className = "sb-insert-box sb-cat-box";
 
   // no heading of its own: the blue tab above it names it and rolls it back up
-  const sheet = document.createElement("div");
-  sheet.className = "sb-cat-sheet";
-  bg.appendChild(sheet);
-  const pull = document.createElement("div");
-  pull.className = "sb-cat-pull";
-  const pullBtn = document.createElement("button");
-  pullBtn.type = "button";
-  pullBtn.className = "btn sb-lib-btn";
-  pullBtn.title = "Close the component library";
-  pullBtn.setAttribute("aria-label", pullBtn.title);
-  pullBtn.setAttribute("aria-expanded", "true");
-  pullBtn.innerHTML = '<svg class="sb-lib-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
-  pullBtn.addEventListener("click", () => bg.__close());
-  pull.appendChild(pullBtn);
   bg.__close = () => {
     if (!document.body.contains(bg) || bg.classList.contains("rolling")) return;
     bg.classList.add("rolling");
-    setTimeout(() => bg.remove(), 200);
+    setTimeout(() => bg.remove(), 170);
   };
   const _sub = document.createElement("div");
   _sub.className = "sb-cat-sub";
@@ -6621,8 +6602,7 @@ function openInsertMenu() {
   };
   window.addEventListener("keydown", __catKey, true);
 
-  sheet.appendChild(box);
-  sheet.appendChild(pull);
+  bg.appendChild(box);
   document.body.appendChild(bg);
   if (!window.matchMedia?.("(pointer: coarse)")?.matches) setTimeout(() => { try { searchInput.focus(); } catch(_) {} }, 0);
 }
