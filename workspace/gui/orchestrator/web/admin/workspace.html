@@ -4,6 +4,8 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content"/>
   <title>Dorna Workspace</title>
+  <script>(function(){ if (/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.setAttribute("data-sidetab", ""); })();</script>
+  <script>(function(){ var w=parseInt(localStorage.getItem("sb_sidebar_w")||"",10); if(isFinite(w)){ w=Math.max(220,Math.min(560,w)); document.documentElement.style.setProperty("--sbw", w+"px"); } })();</script>
   <script>(function(){ document.documentElement.setAttribute("data-theme", localStorage.getItem("orch_theme")||"light"); if(/[?&]pendant=(1|true)(&|$)/i.test(location.search))document.documentElement.classList.add("pendant-boot"); if(/[?&]embed=1(&|$)/.test(location.search))document.documentElement.classList.add("embedded","hosted"); if(/[?&]hosted=1(&|$)/.test(location.search))document.documentElement.classList.add("hosted"); })();</script>
   <link rel="icon" type="image/png" href="favicon.png"/>
   <link rel="stylesheet" href="/vendor/base.css"/>
@@ -27,7 +29,6 @@
     html.hosted .acct, html.hosted .acct-fixed, html.hosted .ai-toggle, html.hosted .ai-panel,
     html.embedded .viewer-tab[data-vtab="sched"],
     html.embedded #deskHead,
-    html.embedded .ws-controls-sec,
     /* Developer mode's Info window has the status, HMI > Parameters the run parameters */
     html.embedded #statusSection, html.embedded #paramsSection { display: none !important; }
     /* Developer mode's HMI tab (?hosted=1): its bar names the project and its
@@ -40,6 +41,9 @@
     html.hosted:not(.embedded) .pendant-bar,
     html.hosted:not(.embedded) #ppSetLaunch { display: none !important; }
     /* (Launch is Developer mode's bar's; Set & Launch stays on the real operator screen) */
+    /* Developer mode's Workflow panel is as wide as its Scene panel (the
+       builder's side menu: the width dragged there, 340 px by default) */
+    html.embedded .sidebar { width: var(--sbw, 340px) !important; min-width: var(--sbw, 340px) !important; max-width: none !important; }
     /* each scene device's simulation switch (embedded only): saved to
        the project's scene — mode, not state (device-guide §16) */
     .sim-sw { flex: none; }
@@ -515,7 +519,7 @@
     @media (max-width: 768px) {
       html.embedded, html.embedded body { height: 100%; overflow: hidden; }
       html.embedded .ws-body { flex-direction: row; flex: 1; overflow: hidden; }
-      html.embedded .sidebar { width: 320px; min-width: 320px; flex: none; border-bottom: none; border-right: 1px solid var(--border2); overflow: hidden; }
+      html.embedded .sidebar { width: 340px; min-width: 340px; flex: none; border-bottom: none; border-right: 1px solid var(--border2); overflow: hidden; }
       html.embedded .sidebar-scroll { overflow-y: auto; }
       html.embedded .viewer-area { flex: 1; height: auto; }
     }
@@ -1003,6 +1007,7 @@
 
 <script src="/vendor/time.js"></script>
 <script src="/vendor/theme.js"></script>
+<script src="/vendor/sidetab.js"></script>
 <script src="/vendor/confirm.js"></script>
 <script src="/vendor/account.js"></script>
 <script src="/vendor/ai_chat.js"></script>

@@ -210,6 +210,25 @@ function placeView() {
 setInterval(placeView, 250);
 window.addEventListener("resize", placeView);
 
+// The Workflow panel's pull-tab, on this overlay's left edge (the project
+// page's own tab is under the overlay): folds the panel away and back.
+{
+  const t = document.createElement("button");
+  t.type = "button";
+  t.className = "dv-side-tab";
+  t.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>';
+  const st = () => { try { return $("#wfFrame").contentWindow.__sideTab; } catch (_) { return null; } };
+  const paint = () => {
+    const c = !!st()?.collapsed();
+    t.classList.toggle("collapsed", c);
+    t.title = c ? "Show the side menu" : "Hide the side menu";
+    t.setAttribute("aria-label", t.title);
+  };
+  t.addEventListener("click", () => { st()?.toggle(); paint(); setTimeout(placeView, 50); });
+  $("#dvView").appendChild(t);
+  setInterval(paint, 1000);
+}
+
 // The builder holds ONE project server-side and keeps its own copy in
 // the browser. Developer mode always starts it from the project's
 // files: the AI and the Parameters window write those files too, and a
@@ -1119,6 +1138,12 @@ async function launchFlow() {
   };
   launchOv.classList.add("show");
 }
+// the Workflow side panel's Launch (the project page, embedded): the scene
+// saved first, then launched with the parameters its Parameters button set
+window.__dvLaunch = async () => {
+  if (sceneUnsaved() && !(await saveScene(true))) return false;
+  return doLaunch(null);
+};
 async function doLaunch(vals) {
   try {
     if (vals) await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/kwargs`, { method: "POST", body: JSON.stringify({ kwargs_values: vals }) });

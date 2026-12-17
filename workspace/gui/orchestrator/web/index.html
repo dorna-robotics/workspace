@@ -199,7 +199,9 @@
     <p>Click the eye icon to resume.</p>
   </div>
 
-  <!-- Control Panel -->
+  <!-- Control Panel (no rendering, grid or edge-outline switches: the view
+       always draws the scene, outlined, without a grid) -->
+  <style>#btnRender, #btnGrid, #btnEdges { display: none !important; }</style>
   <div id="ctrlPanel">
     <button class="ctrl-btn active" id="btnRender" title="Toggle rendering">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

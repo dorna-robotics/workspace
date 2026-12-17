@@ -258,18 +258,25 @@ export const feedback = {
 // Park and Kill go through holdToActivate (the hold is their press);
 // every other command is a tap.
 export function wireCommand(btn, verb, run) {
+  // a held Kill or Park says so until it is done (stopping takes a few
+  // seconds after the fill completes; the button never looks idle meanwhile)
+  const BUSY = { kill: "Killing…", park: "Parking…" };
   const go = async (pressed) => {
     if (pressed) feedback.press();
     btn.disabled = true;
     btn.classList.add("cmd-pressed");
     setTimeout(() => btn.classList.remove("cmd-pressed"), 400);
+    const was = BUSY[verb] ? btn.innerHTML : null;
+    if (was !== null) { btn.textContent = BUSY[verb]; btn.classList.add("cmd-busy"); }
+    const back = () => { if (was !== null && btn.isConnected) { btn.innerHTML = was; btn.classList.remove("cmd-busy"); } };
     try {
-      if (await run() === false) { btn.disabled = false; return; }
+      if (await run() === false) { btn.disabled = false; back(); return; }
       feedback.ok();
     } catch (err) {
       feedback.err();
       toast(String(err?.message || err), "bad");
       btn.disabled = false;
+      back();
     }
   };
   if (verb === "park" || verb === "kill") holdToActivate(btn, () => go(false), { verb });

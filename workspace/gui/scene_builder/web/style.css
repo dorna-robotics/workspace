@@ -1164,17 +1164,38 @@ html.sb-dev #btnNew { display: none !important; }
 .sb-chip:focus-visible { outline: none; box-shadow: var(--glow); }
 .sb-tile:focus-visible { outline: none; box-shadow: var(--glow); }
 
-/* The component library pull-down at the top of the side menu (index.html
-   #btnLibrary): a full-width bar with a chevron; open, the library covers
-   the side menu from this bar down (.sb-cat-dock) until it is collapsed. */
-.sb-lib-btn { flex: 1; min-height: 48px; justify-content: flex-start; gap: var(--space-2); padding: 0 var(--space-3);
-  font-weight: 650; border: 1px solid var(--border); background: var(--surface); }
-.sb-lib-btn > span { flex: 1; text-align: left; }
-.sb-lib-btn .sb-lib-chev { color: var(--accent); flex: none; }
+/* The component library: a pull-down tab hanging from the top of the side
+   menu (index.html #btnLibrary), flush with its edges and always at the top
+   while the list scrolls. Open, the library covers the side menu from here
+   down (.sb-cat-dock) until its chevron collapses it. */
+/* a thin line across the top of the side menu with a small tab hanging
+   from its middle: the pull-down handle */
+.sb-lib-wrap { position: sticky; top: -14px; z-index: 3; margin: -14px -14px 0; padding-bottom: 2px;
+  border-top: 3px solid var(--accent); background: transparent; }
+.sb-lib-wrap .sb-controls { align-items: center; }
+.sb-lib-wrap .sb-insert-row { gap: var(--space-1); justify-content: center; }
+.sb-lib-wrap .sb-lib-btn { flex: none; min-height: 34px; height: 34px; gap: 6px; padding: 0 var(--space-3) 2px;
+  border: 3px solid var(--accent); border-top: none; border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  background: var(--surface); color: var(--accent); font-size: var(--text-sm); font-weight: 650; box-shadow: none; margin-top: -1px; }
+.sb-lib-wrap .sb-lib-btn:hover { background: var(--accent-dim); }
+.sb-lib-btn .sb-lib-chev { flex: none; }
 .sb-cat-head { cursor: pointer; }
+/* Undo / Redo beside the Components heading */
+.sb-comp-head { display: flex; align-items: center; gap: var(--space-1); }
+.sb-comp-head .sb-hist-btn { width: 40px; height: 40px; min-height: 40px; color: var(--text); }
 
-/* Move · Delete · Undo · Redo: one row of equal icon buttons */
+/* Move · Delete · turn X / Y / Z: one row of equal buttons (a part selected) */
 .sb-act-row { display: flex; gap: var(--space-1); }
 .sb-act-row > .btn { flex: 1; min-width: 0; width: auto; height: 44px; min-height: 44px; padding: 0; justify-content: center; }
 .sb-act-row > .btn svg { width: 18px; height: 18px; }
 .sb-act-row > .btn:disabled { opacity: 0.4; }
+.sb-turn { gap: 3px; }
+.sb-turn b { font-weight: 700; }
+.sb-act-row > .btn.sb-turn svg { width: 15px; height: 15px; }
+/* open, the library is the pull-down unrolled: flush over the side menu,
+   its heading where the bar was, the chevron (up) in the accent */
+.sb-cat-dock { bottom: 0; }
+.sb-cat-dock .sb-cat-box { border-radius: 0 0 var(--radius-md) var(--radius-md); border-top: none; }
+.sb-cat-dock .sb-cat-x { border-radius: 999px; width: 36px; height: 36px; min-width: 36px; background: var(--accent); color: #fff; }
+/* the side menu's pull-tab (vendor/sidetab.js): not in the view-only 3D (no side menu there) */
+html.sb-viewonly .side-tab { display: none !important; }

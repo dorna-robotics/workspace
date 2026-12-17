@@ -924,7 +924,7 @@ function makeRenderer(opts, mountEl) {
           button: e.button,
           x: e.clientX,
           y: e.clientY,
-          time: performance.now()
+          time: e.timeStamp
         };
         if (e.button === 2) {
           e.preventDefault();
@@ -934,7 +934,8 @@ function makeRenderer(opts, mountEl) {
 
       renderer.domElement.addEventListener("pointerup", (e) => {
         if (!downInfo) return;
-        const dt = performance.now() - downInfo.time;
+        // the events' own times (a busy page runs the handler late; the press was still short)
+        const dt = e.timeStamp - downInfo.time;
         const dx = Math.abs(e.clientX - downInfo.x);
         const dy = Math.abs(e.clientY - downInfo.y);
         const moved = (dx > CLICK_PX || dy > CLICK_PX);
@@ -1206,7 +1207,14 @@ if (hit.object.userData && hit.object.userData.__isAnchorPick) {
             })();
             let node = resolvedName ? objectsByName.get(resolvedName) : null;
             const compName = resolvedName;
-            if (!node || !compName) { showToast("Select a valid component."); downInfo=null; return; }
+            if (!node || !compName) {
+              // nothing of the scene's under it (the floor, the grid): a click off a part
+              if (window.builderState?.mode === "IDLE" && !window.__sbPlacing) {
+                try { clearAnchors(); } catch (_) {}
+                try { setSelected(null); updateObjectList(); } catch (_) {}
+              } else showToast("Select a valid component.");
+              downInfo = null; return;
+            }
 if (node) {
               if (window.builderState.mode === "PICK_TARGET_OBJECT" && window.builderState.pending) {
                 // Route through the attach modal: highlights the pick in its
@@ -1259,6 +1267,10 @@ if (node) {
             }
               if (window.builderState.mode === "IDLE") { const sel = compName; if (sel) setSelected(sel); }
 
+          } else if (window.builderState?.mode === "IDLE" && !window.__sbPlacing && window.builderState?.selectedName) {
+            // a click or tap on empty space (no part under it): nothing selected
+            try { clearAnchors(); } catch (_) {}
+            try { setSelected(null); updateObjectList(); } catch (_) {}
           }
         }
         downInfo = null;
@@ -3644,28 +3656,24 @@ function ensureBuilderBar() {
   }, "Move it: it follows the pointer and clicks into the nearest place it fits", "btn btn-sm btn-icon");
   btnEdit.setAttribute("aria-label", "Move");
   const btnHand = mkAction(`Mount by hand…`, () => moveSelected(), "Choose the anchors yourself");
-  const btnFlipX  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16l-4-4 4-4"/><path d="M17 8l4 4-4 4"/><line x1="3" y1="12" x2="21" y2="12" opacity=".3"/></svg> Flip X`, () => flipSelectedAxis("x"), "Flip 90° X");
-  const btnFlipY  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-4 4 4 4"/><path d="M16 7l4 4-4 4"/><line x1="12" y1="3" x2="12" y2="21" opacity=".3"/></svg> Flip Y`, () => flipSelectedAxis("y"), "Flip 90° Y");
-  const btnFlipZ  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4m0 16v-4M4 12H0m20 0h-4"/><circle cx="12" cy="12" r="4" opacity=".4"/></svg> Flip Z`, () => flipSelectedAxis("z"), "Flip 90° Z");
+  const btnFlipX  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2"/><path d="m15.194 13.707 3.814 1.86-1.86 3.814"/><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4"/></svg><b>X</b>`, () => flipSelectedAxis("x"), "Turn it 90° about X", "btn btn-sm sb-turn");
+  const btnFlipY  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2"/><path d="m15.194 13.707 3.814 1.86-1.86 3.814"/><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4"/></svg><b>Y</b>`, () => flipSelectedAxis("y"), "Turn it 90° about Y", "btn btn-sm sb-turn");
+  const btnFlipZ  = mkAction(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2"/><path d="m15.194 13.707 3.814 1.86-1.86 3.814"/><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4"/></svg><b>Z</b>`, () => flipSelectedAxis("z"), "Turn it 90° about Z", "btn btn-sm sb-turn");
 
   // no Hide: every part is always shown
   window.__builderUpdateHideBtn = () => {};
 
-  // Row 1: Move · Delete · Undo · Redo, icons only, one row (Undo and Redo
-  // always work; Move and Delete need a selected part)
+  // Undo · Redo always, and Move · Delete with a part selected: one row of
+  // equal icon buttons. The turns (X / Y / Z) and the hole steps follow,
+  // only with a part selected.
   const topRow = document.createElement("div");
   topRow.className = "sb-act-row";
-  topRow.append(btnEdit, btnRemove);
   for (const id of ["btnUndo", "btnRedo"]) { const b = document.getElementById(id); if (b) topRow.appendChild(b); }
+  topRow.append(btnEdit, btnRemove);
   actions.appendChild(topRow);
-
-  // Row 2: Flip X / Y / Z on one line
   const flipRow = document.createElement("div");
-  flipRow.style.cssText = "display:flex;gap:4px;margin-top:2px";
-  for (const b of [btnFlipX, btnFlipY, btnFlipZ]) {
-    b.style.flex = "1";
-    flipRow.appendChild(b);
-  }
+  flipRow.className = "sb-act-row";
+  flipRow.append(btnFlipX, btnFlipY, btnFlipZ);
   actions.appendChild(flipRow);
 
   // Row 3: Move to the adjacent parent anchor ("next hole") — X± / Y± / Z±
@@ -3787,6 +3795,7 @@ function ensureBuilderBar() {
   window.__builderSetActionsEnabled = (enabled) => {
     // the Move · Delete · Undo · Redo row stays; the flips and steps only with a part selected
     flipRow.style.display = nudgeRow.style.display = enabled ? "flex" : "none";
+    btnEdit.style.display = btnRemove.style.display = enabled ? "" : "none";
     mountBox.style.display = enabled ? "" : "none";
     for (const b of [btnRemove, btnEdit, btnHand, btnFlipX, btnFlipY, btnFlipZ, ...nudgeBtns]) b.disabled = !enabled;
   };
@@ -6302,14 +6311,16 @@ function openInsertMenu() {
   // over the side menu, from the library bar down (the bar opens into it)
   const _lb = document.getElementById("btnLibrary");
   const _lr = _lb && _lb.offsetParent ? _lb.getBoundingClientRect() : null;
-  bg.style.top = (_lr ? Math.round(_lr.top) - 8 : Math.max(0, Math.round(_sr.top)) + 8) + "px";
+  // flush over the side menu: the bar's place is the open library's heading
+  bg.style.top = (_lr ? Math.round(_lr.top) : Math.max(0, Math.round(_sr.top))) + "px";
+  bg.style.left = Math.max(0, Math.round(_sr.left || 0)) + "px";
+  bg.style.width = Math.max(Math.round(_sr.width), 300) + "px";
   if (_lb) {
     _lb.setAttribute("aria-expanded", "true");
     const _back = () => { if (!document.body.contains(bg)) { _lb.setAttribute("aria-expanded", "false"); mo.disconnect(); } };
     const mo = new MutationObserver(_back);
     mo.observe(document.body, { childList: true });
   }
-  bg.style.width = Math.max(Math.round(_sr.width) - 16, 300) + "px";
 
   const box = document.createElement("div");
   box.className = "sb-insert-box sb-cat-box";

@@ -3397,6 +3397,22 @@ function renderControls(state, launched, running) {
     return b;
   };
 
+  // Developer mode's Workflow panel: Parameters first, then Launch (which
+  // saves the scene, then launches with those parameters)
+  const devHost = document.documentElement.classList.contains("embedded") && (() => { try { return window.parent.__dvLaunch; } catch (_) { return null; } })();
+  if (!launched && devHost) {
+    const gear = document.createElement("button");
+    gear.className = "btn btn-sm";
+    gear.textContent = "Parameters";
+    gear.addEventListener("click", () => openParamsModal(launched));
+    controls.appendChild(gear);
+    const lb = document.createElement("button");
+    lb.className = "btn btn-sm btn-primary";
+    lb.textContent = "Launch";
+    wireCommand(lb, "launch", async () => { const ok = await devHost(); await refreshStatus(); if (ok) loadRunParams(); else return false; });
+    controls.appendChild(lb);
+    return;
+  }
   if (!launched) {
     addBtn("Launch", "launch", { primary: true });
   } else if (isBooting(s)) {
