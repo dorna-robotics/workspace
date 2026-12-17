@@ -6048,7 +6048,7 @@ function moveSelected() {
 // Thumbnails: single shared WebGL renderer, JPEG for localStorage (small), PNG in memory (crisp).
 // Fixes Chrome's ~16 WebGL context limit and ~5MB localStorage quota.
 const THUMB_SIZE = 256;
-const THUMB_VERSION = "edge_v7";
+const THUMB_VERSION = "edge_v8";
 const _thumbCache = new Map();
 
 // Shared offscreen renderer (1 WebGL context for all thumbnails)
@@ -6088,7 +6088,8 @@ function _prepareThumbModel(glbScene) {
   const meshes = [];
   glbScene.traverse((n) => { if (n.isMesh) meshes.push(n); });
   for (const m of meshes) {
-    m.material = new THREE.MeshPhongMaterial({ color: new THREE.Color("#e8e8e8"), specular: new THREE.Color("#ffffff"), shininess: 15 });
+    // light grey, not white: a plain plate must not vanish into the white background
+    m.material = new THREE.MeshPhongMaterial({ color: new THREE.Color("#c3c8cf"), specular: new THREE.Color("#ffffff"), shininess: 20 });
     try {
       const edges = new THREE.EdgesGeometry(m.geometry, 75);
       const lineSegs = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x333333, linewidth: 1 }));
@@ -6147,10 +6148,13 @@ function _renderThumbFromDir(modelKey, glbUrl, dirArr) {
       const r = _getThumbRenderer();
       const scn = new THREE.Scene();
       scn.background = new THREE.Color("#ffffff");
-      scn.add(new THREE.AmbientLight(0xffffff, 0.95));
-      const kL = new THREE.DirectionalLight(0xffffff, 0.5);
+      scn.add(new THREE.AmbientLight(0xffffff, 0.55));
+      const kL = new THREE.DirectionalLight(0xffffff, 0.9);
       kL.position.set(3, 4, 5);
       scn.add(kL);
+      const fL = new THREE.DirectionalLight(0xffffff, 0.3);
+      fL.position.set(-4, -2, 3);
+      scn.add(fL);
 
       _prepareThumbModel(obj);
       scn.add(obj);
@@ -6254,6 +6258,8 @@ async function _loadThumbModel(modelKey, glbUrl) {
 async function getOrCreateThumbnail(modelKey, glbUrl) {
   return _renderThumbFromDir(modelKey, glbUrl, [1, 0.8, 1]);
 }
+// for the one-off script that saves the library pictures (static/CAD/thumbs)
+window.__sbRenderThumb = (type) => getOrCreateThumbnail(type, "/static/CAD/" + type + ".glb");
 
 async function renderThumbnailFromAngle(modelKey, glbUrl, dirArr) {
   return _renderThumbFromDir(modelKey, glbUrl, dirArr);
@@ -6454,7 +6460,7 @@ function openInsertMenu() {
     wrap.style.width = "72px";
     wrap.style.height = "72px";
     wrap.style.borderRadius = "12px";
-    wrap.style.background = "var(--surface3)";
+    wrap.style.background = "#fff";
     wrap.style.display = "flex";
     wrap.style.alignItems = "center";
     wrap.style.justifyContent = "center";
@@ -6468,14 +6474,15 @@ function openInsertMenu() {
     img.style.imageRendering = "auto";
     wrap.appendChild(img);
 
-    // placeholder while generating
-    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`
-      <svg xmlns="http://www.w3.org/2000/svg" width="44" height="44">
-        <rect x="0" y="0" width="44" height="44" rx="12" fill="rgba(0,0,0,0.04)"/>
-        <path d="M22 10a12 12 0 1 0 0.01 0" fill="none" stroke="rgba(0,0,0,0.25)" stroke-width="3" stroke-linecap="round"/>
-      </svg>`);
-
-    getOrCreateThumbnail(modelKey, glbUrl).then((url) => { img.src = url; }).catch(() => {});
+    // the saved picture (static/CAD/thumbs) shows at once; a part without
+    // one (a newly built component) is drawn here, in the background
+    img.decoding = "async";
+    img.onerror = () => {
+      img.onerror = null;
+      img.removeAttribute("src");
+      getOrCreateThumbnail(modelKey, glbUrl).then((url) => { if (url) img.src = url; }).catch(() => {});
+    };
+    img.src = "/static/CAD/thumbs/" + modelKey + ".png";
     return wrap;
   }
 

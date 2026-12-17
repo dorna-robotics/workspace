@@ -351,7 +351,8 @@ select.input { cursor: pointer; }
   font-size: 11px;
   line-height: 1.25;
   text-align: center;
-  color: var(--muted);
+  color: var(--text);
+  font-weight: 500;
   word-break: break-word;
 }
 .sb-tile:hover .sb-tile-label { color: var(--text); }
