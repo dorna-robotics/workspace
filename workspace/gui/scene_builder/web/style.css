@@ -1168,13 +1168,14 @@ html.sb-dev #btnNew { display: none !important; }
    menu (index.html #btnLibrary), flush with its edges and always at the top
    while the list scrolls. Open, the library covers the side menu from here
    down (.sb-cat-dock) until its chevron collapses it. */
-/* The component library pull-down: one solid blue bar at the top of the
-   side menu, white text, like Launch (stays at the top while the list scrolls) */
-.sb-lib-wrap { position: sticky; top: -14px; z-index: 3; margin-top: -2px; background: var(--bg, transparent); }
-.sb-lib-wrap .sb-insert-row { gap: var(--space-1); }
-.sb-lib-wrap .sb-lib-btn { flex: 1; min-height: 44px; height: 44px; gap: 6px; padding: 0 var(--space-3); justify-content: center;
-  border: none; border-radius: var(--radius-sm); background: var(--accent); color: #fff;
-  font-size: var(--text-md, 15px); font-weight: 650; box-shadow: none; }
+/* The component library pull-down: a small blue tab hanging from the top
+   edge of the side menu, in its middle, white text like Launch (no line) */
+.sb-lib-wrap { position: sticky; top: -14px; z-index: 3; margin: -14px -14px 0; }
+.sb-lib-wrap .sb-controls { align-items: center; }
+.sb-lib-wrap .sb-insert-row { gap: var(--space-1); justify-content: center; }
+.sb-lib-wrap .sb-lib-btn { flex: none; min-height: 38px; height: 38px; gap: 6px; padding: 0 var(--space-4) 2px;
+  border: none; border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--accent); color: #fff;
+  font-size: var(--text-sm); font-weight: 650; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 .sb-lib-wrap .sb-lib-btn:hover { background: var(--accent); filter: brightness(1.08); }
 .sb-lib-btn .sb-lib-chev { flex: none; }
 .sb-cat-head { cursor: pointer; }
