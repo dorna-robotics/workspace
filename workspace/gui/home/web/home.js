@@ -17,7 +17,7 @@ const pendantUrl = (n) => `/orchestrator/workspace.html?name=${encodeURIComponen
 // Developer mode (gui/devmode) where this Workspace has it; else the project's full page
 let hasDev = true;
 fetch("/dev/dev.js", { method: "HEAD", cache: "no-store" }).then((r) => { hasDev = r.status !== 404; if (!hasDev) render(); }).catch(() => {});
-const devUrl = (n) => hasDev ? `/dev/?project=${encodeURIComponent(n)}` : `/orchestrator/workspace.html?name=${encodeURIComponent(n)}`;
+const devUrl = (n) => hasDev ? `/dev/?project=${encodeURIComponent(n)}#scene` : `/orchestrator/workspace.html?name=${encodeURIComponent(n)}`;
 const enc = encodeURIComponent;
 window.__toast = (m, k) => toast(m, k);
 window.__aiContext = { page: "home" };
