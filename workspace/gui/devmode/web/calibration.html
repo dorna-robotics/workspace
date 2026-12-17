@@ -14,8 +14,20 @@
    the simulated one, as the robot switch says. */
 body { min-height: 100vh; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); }
-.main { min-height: 100vh; }
-.page { max-width: 1440px; margin: 0 auto; padding: var(--space-6); }
+.main { min-height: 100vh; padding: 0; }
+/* the setup fits the screen (a tablet included): the bench picture takes
+   what height is left and scales to it; the stations list scrolls. A
+   short screen still scrolls the page rather than squash the bench. */
+@media (min-width: 1181px) {
+  #vSetup:not([hidden]) { height: calc(100vh - 2 * var(--space-4)); min-height: 640px; display: flex; flex-direction: column; }
+  #vSetup .setup-grid { flex: 1; min-height: 0; }
+  #vSetup .setup-main { flex: 1; min-height: 0; }
+  #vSetup .setup-left { min-height: 0; }
+  #vSetup .panel.bench { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #vSetup #benchMap { flex: 1; min-height: 0; display: flex; }
+  #vSetup #benchMap > svg { width: 100%; height: 100%; }
+}
+.page { max-width: 1440px; margin: 0 auto; padding: var(--space-4) var(--space-5); }
 .page h1 { font-size: var(--text-xl); font-weight: 700; margin: 0; }
 .page-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap;
              height: auto; padding: 0; border: 0; background: none; }   /* a heading row in the page, not base.css's bar */
@@ -59,14 +71,26 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .st-scroll { max-height: min(56vh, 520px); overflow-y: auto; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
 .st-scroll thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .sim-row { margin-top: var(--space-2); }
-.setup-grid { display: flex; flex-direction: column; gap: var(--space-5); }
+.setup-grid { display: flex; flex-direction: column; gap: var(--space-4); }
 .setup-grid .panel + .panel { margin-top: 0; }
-.setup-sides { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-5); align-items: stretch; }
+.setup-main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-4); align-items: stretch; }
+.setup-left { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 /* the stations take the bench's height (they add none of their own) and scroll inside */
 .st-panel { contain: size; display: flex; flex-direction: column; min-height: 0; }
 .st-panel .st-scroll { flex: 1; min-height: 0; max-height: none; }
-.setup-bottom { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5); align-items: stretch; }
-.setup-bottom .start-bar { flex-direction: column; align-items: stretch; gap: var(--space-3); }
+.setup-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: stretch; }
+.st-foot { border-top: 1px solid var(--border2); margin-top: var(--space-3); padding-top: var(--space-4); }
+.st-foot .start-bar { flex-wrap: nowrap; }
+.st-foot .start-bar .what { min-width: 0; }
+/* the two cards under the bench: their buttons at the foot, two of one width */
+.cal-card { display: flex; flex-direction: column; gap: var(--space-2); }
+.cal-card .section-label { margin-bottom: var(--space-1); }
+.card-foot { margin-top: auto; padding-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.btn-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.btn-pair .btn { justify-content: center; width: 100%; min-height: 44px; }
+.cal-card .in7 { align-items: center; }
+.cal-card .in7 .grow { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.cal-card .trace { margin-top: var(--space-1); }
 .bench svg { width: 100%; height: auto; display: block; }
 .st-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .st-table th { text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--muted);
@@ -178,7 +202,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 @media (max-width: 1180px) {
   .run-grid { grid-template-columns: minmax(0, 1fr); }
   .steps { max-height: 260px; }
-  .setup-sides, .setup-bottom, .sc-body { grid-template-columns: minmax(0, 1fr); }
+  .setup-main, .sc-body { grid-template-columns: minmax(0, 1fr); }
   .st-panel { contain: none; }
   .st-panel .st-scroll { max-height: 56vh; }
 }
@@ -205,58 +229,66 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 
   <!-- ═══ 2 · setup ═══ -->
   <section class="view" id="vSetup" hidden>
-    <!-- one top (the rail warning, when there is one), two sides of one
-         height (the bench; the stations, their list scrolling), one bottom
-         (probe check, rail, start) -->
+    <!-- one top (the rail warning, when there is one); the bench with the
+         probe check and the rail under it on the left; the stations, with
+         Start at their foot, one full-height column on the right -->
     <div class="setup-grid">
         <div class="panel rail-warn setup-top" id="railWarn" hidden>
           <div><b>The rail offset isn't set.</b></div>
           <button class="btn btn-primary" id="railSet" hidden></button>
         </div>
-      <div class="setup-sides">
+      <div class="setup-main">
+        <div class="setup-left">
         <div class="panel bench">
           <div class="row"><h2>Your bench</h2><div class="spacer"></div>
             <span class="row muted"><span class="mark ok">✓</span>calibrated <span class="mark warn">!</span>partly <span class="mark bad">!</span>not yet</span></div>
           <div id="benchMap"></div>
         </div>
+          <div class="setup-bottom">
+            <div class="panel cal-card">
+              <div class="section-label">Probe check: input 7</div>
+              <div class="in7">
+                <div class="in7-lamp" id="chkLamp">7</div>
+                <div class="grow">
+                  <div class="lbl" id="chkText">Reading the system…</div>
+                  <div class="seen" id="seen7"><span class="mark off"></span>Not seen yet</div>
+                </div>
+              </div>
+              <svg class="trace" id="chkTrace" viewBox="0 0 300 28" preserveAspectRatio="none"><line class="base" x1="0" y1="24" x2="300" y2="24"/><path d=""/></svg>
+              <div class="row" id="toolNote" hidden></div>
+              <div class="card-foot">
+                <div class="muted card-foot-lbl">Tool changer</div>
+                <div class="btn-pair">
+                  <button class="btn" id="btnToolRelease" title="Unlock the tool changer: whatever is on it comes free, hold it">Release tool</button>
+                  <button class="btn" id="btnToolAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button>
+                </div>
+              </div>
+            </div>
+            <div class="panel cal-card">
+              <div class="section-label">Rail</div>
+              <div class="row" id="railState"></div>
+              <div class="row" id="railNote" hidden></div>
+              <div class="row muted" id="railOffset"></div>
+              <div class="card-foot">
+                <div class="btn-pair">
+                  <button class="btn" id="railRefresh" title="Read the system again">Refresh</button>
+                  <button class="btn" id="railHome" title="Home the rail now. It crawls into its end stop and backs off">Home rail</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="panel st-panel">
           <div class="row"><h2>Stations</h2><div class="spacer"></div>
             <div class="seg" id="filterSeg"><button data-f="need" class="on">Needs calibration</button><button data-f="all">All</button><button data-f="none">None</button></div></div>
           <div class="st-scroll"><table class="st-table" id="stTable"><thead><tr><th></th><th>Station</th><th>Where</th><th>Points</th><th>Probe</th></tr></thead><tbody></tbody></table></div>
-        </div>
-      </div>
-      <div class="setup-bottom">
-        <div class="panel">
-          <div class="section-label">Probe check: input 7</div>
-          <div class="in7">
-            <div class="in7-lamp" id="chkLamp">7</div>
-            <div class="grow">
-              <div class="lbl" id="chkText">Reading the system…</div>
-              <svg class="trace" id="chkTrace" viewBox="0 0 300 28" preserveAspectRatio="none"><line class="base" x1="0" y1="24" x2="300" y2="24"/><path d=""/></svg>
-            </div>
-            <div class="seen" id="seen7"><span class="mark off"></span>Not seen yet</div>
-          </div>
-          <div class="row tool-row">
-            <span class="muted">Tool changer</span><div class="spacer"></div>
-            <button class="btn" id="btnToolRelease" title="Unlock the tool changer: whatever is on it comes free, hold it">Release tool</button>
-            <button class="btn" id="btnToolAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button>
-          </div>
-          <div class="row" id="toolNote" hidden></div>
-        </div>
-        <div class="panel">
-          <div class="row"><div class="section-label">Rail</div><div class="spacer"></div>
-            <button class="btn" id="railRefresh" title="Read the system again">Refresh</button>
-            <button class="btn" id="railHome" title="Home the rail now. It crawls into its end stop and backs off">Home rail</button></div>
-          <div class="row" id="railState"></div>
-          <div class="row" id="railNote" hidden></div>
-          <div class="row muted" id="railOffset"></div>
-        </div>
-        <div class="panel">
+          <div class="st-foot">
           <div class="cal-warn" id="recipeErrs" hidden></div>
           <div class="start-bar">
             <div class="what"><div class="st-name" id="startWhat"></div><div class="muted" id="startSub"></div>
               <div class="row sim-row"><label class="switch" id="robotSimSw" title="The system's simulation mode, in the scene (the same switch as the system's on Workflow). Simulated: the calibration and Home rail run on the simulated system and nothing is saved. Real system: they drive the real system and each measured point is saved."><input type="checkbox" id="robotSim" aria-label="Simulated system"/><span id="robotSimTxt">Simulated</span></label><span class="row" id="simNote" hidden></span></div></div>
             <button class="btn btn-primary btn-lg" id="btnStart">Start calibration</button>
+          </div>
           </div>
         </div>
       </div>

@@ -6299,7 +6299,7 @@ function openInsertMenu() {
   // The catalog is a panel over the parts list (never over the 3D view): drag
   // a part straight into the scene and let go where it fits, or tap it and
   // click where it goes. It steps aside while a part is being placed and
-  // closes once it is placed. Parts get their default name (rename in the
+  // comes back once it is placed (open until collapsed). Parts get their default name (rename in the
   // side list). No backdrop: the scene stays usable.
   let bg = document.getElementById("builderModalBg");
   if (bg) bg.remove();
@@ -6575,20 +6575,15 @@ function openInsertMenu() {
       const capType = type.startsWith("tube_") ? "cap_" + type.slice(5) : "";
       if (made && capType && allTiles.some((x) => x.type === capType)) __catCapWhenPlaced(made, capType);
       try { if (window.__updateConfigPreview) window.__updateConfigPreview(); } catch (_) {}
-      // no drag-and-snap for this part (the anchor steps run over the parts
-      // list): the catalog makes way
-      if (!window.__sbPlacing) bg.remove();
     } catch (e) { console.error(e); showToast("Add failed: " + (e?.message || e)); }
     finally { window.__sbSpawnHow = null; __catBusy = false; }
   }
-  // away while a part is being placed; closed once it is placed (or the
-  // placing is cancelled): New component opens it again
-  let __catSeen = false;
+  // out of the way while a part is being placed (or mounted by its anchors),
+  // back once it is placed: the library stays open until it is collapsed
   const __catWatch = setInterval(() => {
     if (!document.body.contains(bg)) { clearInterval(__catWatch); __catUnhook(); return; }
-    const placing = !!window.__sbPlacing;
-    if (placing) __catSeen = true;
-    if (__catSeen && !placing && !__catBusy) { clearInterval(__catWatch); __catUnhook(); bg.remove(); return; }
+    const mode = window.builderState?.mode;
+    const placing = !!window.__sbPlacing || (!!mode && mode !== "IDLE");
     bg.classList.toggle("away", placing || __catBusy);
   }, 150);
 
