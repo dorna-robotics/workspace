@@ -6298,8 +6298,8 @@ function openInsertMenu() {
 
   // The catalog is a panel over the parts list (never over the 3D view): drag
   // a part straight into the scene and let go where it fits, or tap it and
-  // click where it goes. It steps aside while a part is being placed and
-  // comes back once it is placed (open until collapsed). Parts get their default name (rename in the
+  // click where it goes. It stays where it is
+  // while a part is dragged and placed, open until it is collapsed. Parts get their default name (rename in the
   // side list). No backdrop: the scene stays usable.
   let bg = document.getElementById("builderModalBg");
   if (bg) bg.remove();
@@ -6559,7 +6559,6 @@ function openInsertMenu() {
     if (type === "core" || type === "collision_box") { bg.remove(); return openCreatePanel(type); }
     if (__catBusy) return;
     __catBusy = true;
-    bg.classList.add("away");
     try {
       const meta = await __sbTypeMeta(type);
       const opts = {};
@@ -6578,13 +6577,14 @@ function openInsertMenu() {
     } catch (e) { console.error(e); showToast("Add failed: " + (e?.message || e)); }
     finally { window.__sbSpawnHow = null; __catBusy = false; }
   }
-  // out of the way while a part is being placed (or mounted by its anchors),
-  // back once it is placed: the library stays open until it is collapsed
+  // The library stays put while a part is dragged and placed (it covers the
+  // side menu, not the 3D view), open until it is collapsed. Only a part
+  // mounted the old way (picking its anchors in the side menu) needs it out
+  // of the way for that.
   const __catWatch = setInterval(() => {
     if (!document.body.contains(bg)) { clearInterval(__catWatch); __catUnhook(); return; }
     const mode = window.builderState?.mode;
-    const placing = !!window.__sbPlacing || (!!mode && mode !== "IDLE");
-    bg.classList.toggle("away", placing || __catBusy);
+    bg.classList.toggle("away", !!mode && mode !== "IDLE" && !window.__sbPlacing);
   }, 150);
 
   searchInput.addEventListener("input", () => renderCatalog(searchInput.value));
