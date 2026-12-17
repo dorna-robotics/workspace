@@ -4,7 +4,8 @@
 // back. Remembered per page. Pages opt in with data-sidetab on <html>.
 (function () {
   if (!document.documentElement.hasAttribute("data-sidetab")) return;
-  var KEY = "side_collapsed::" + location.pathname;
+  // one setting for every side menu: folded in Scene, folded in Workflow too
+  var KEY = "side_collapsed";
   var css = document.createElement("style");
   css.textContent =
     "html.side-collapsed .sidebar{display:none!important}" +
@@ -17,7 +18,7 @@
     "html.side-collapsed .side-tab svg{transform:rotate(180deg)}" +
     "@media (pointer:coarse){.side-tab{width:28px;height:72px}}";
   document.head.appendChild(css);
-  function set(on) {
+  function set(on, quiet) {
     document.documentElement.classList.toggle("side-collapsed", on);
     var b = document.querySelector(".side-tab");
     if (b) {
@@ -25,7 +26,7 @@
       b.setAttribute("aria-label", b.title);
       b.setAttribute("aria-expanded", on ? "false" : "true");
     }
-    try { localStorage.setItem(KEY, on ? "1" : ""); } catch (e) {}
+    if (!quiet) try { localStorage.setItem(KEY, on ? "1" : ""); } catch (e) {}
     // the 3D view takes the room: let it resize
     setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 0);
   }
@@ -47,6 +48,10 @@
     try { on = localStorage.getItem(KEY) === "1"; } catch (e) {}
     set(on);
   }
+  // the other side menu (another frame of the same page) folded or opened
+  window.addEventListener("storage", function (e) {
+    if (e.key === KEY && document.querySelector(".side-tab")) set(e.newValue === "1", true);
+  });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
   else mount();
 })();
