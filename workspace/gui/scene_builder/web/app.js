@@ -3483,7 +3483,7 @@ function ensureBuilderBar() {
   const lib = document.getElementById("btnLibrary");
   if (lib) lib.addEventListener("click", () => {
     const open = document.querySelector("#builderModalBg.sb-cat-dock");
-    if (open) open.remove(); else openInsertMenu();
+    if (open) (open.__close || (() => open.remove()))(); else openInsertMenu();
   });
   if (SB_DEV) {
     const nb = document.getElementById("btnNew");
@@ -6321,7 +6321,8 @@ function openInsertMenu() {
   const _lb = document.getElementById("btnLibrary");
   const _lr = _lb && _lb.offsetParent ? _lb.getBoundingClientRect() : null;
   // flush over the side menu: the bar's place is the open library's heading
-  bg.style.top = (_lr ? Math.round(_lr.top) : Math.max(0, Math.round(_sr.top))) + "px";
+  // it unrolls from under the tab, which stays put and rolls it back up
+  bg.style.top = (_lr ? Math.round(_lr.bottom) : Math.max(0, Math.round(_sr.top))) + "px";
   bg.style.left = Math.max(0, Math.round(_sr.left || 0)) + "px";
   bg.style.width = Math.max(Math.round(_sr.width), 300) + "px";
   if (_lb) {
@@ -6334,18 +6335,12 @@ function openInsertMenu() {
   const box = document.createElement("div");
   box.className = "sb-insert-box sb-cat-box";
 
-  const header = document.createElement("div");
-  header.className = "sb-insert-title sb-cat-head";
-  const _ht = document.createElement("span");
-  // the pull-down's open state: the same bar, the chevron up collapses it
-  _ht.textContent = "Component library";
-  const _hx = document.createElement("button");
-  _hx.type = "button"; _hx.className = "btn btn-icon sb-cat-x"; _hx.title = "Collapse (Esc)"; _hx.setAttribute("aria-label", "Collapse the component library");
-  _hx.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>`;
-  _hx.addEventListener("click", () => bg.remove());
-  header.append(_ht, _hx);
-  header.addEventListener("click", (e) => { if (e.target === header || e.target === _ht) bg.remove(); });
-  box.appendChild(header);
+  // no heading of its own: the blue tab above it names it and rolls it back up
+  bg.__close = () => {
+    if (!document.body.contains(bg) || bg.classList.contains("rolling")) return;
+    bg.classList.add("rolling");
+    setTimeout(() => bg.remove(), 170);
+  };
   const _sub = document.createElement("div");
   _sub.className = "sb-cat-sub";
   _sub.textContent = (window.matchMedia?.("(pointer: coarse)")?.matches)
@@ -6599,7 +6594,7 @@ function openInsertMenu() {
   searchInput.addEventListener("input", () => renderCatalog(searchInput.value));
   const __catKey = (e) => {
     if (!document.body.contains(bg)) { window.removeEventListener("keydown", __catKey, true); return; }
-    if (e.key === "Escape" && !window.__sbPlacing) bg.remove();
+    if (e.key === "Escape" && !window.__sbPlacing) bg.__close();
   };
   window.addEventListener("keydown", __catKey, true);
 

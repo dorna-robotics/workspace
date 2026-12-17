@@ -1198,3 +1198,33 @@ html.sb-dev #btnNew { display: none !important; }
 .sb-cat-dock .sb-cat-x { border-radius: 999px; width: 36px; height: 36px; min-width: 36px; background: var(--accent); color: #fff; }
 /* the side menu's pull-tab (vendor/sidetab.js): not in the view-only 3D (no side menu there) */
 html.sb-viewonly .side-tab { display: none !important; }
+
+/* The library unrolls from under its blue tab and rolls back up into it. */
+.sb-lib-wrap .sb-lib-btn { position: relative; z-index: 9999; }
+.sb-lib-btn .sb-lib-chev { transition: transform var(--motion-base, 180ms) ease; }
+.sb-lib-btn[aria-expanded="true"] .sb-lib-chev { transform: rotate(180deg); }
+.sb-cat-dock { transform-origin: top center; animation: sbUnroll 180ms ease-out; }
+.sb-cat-dock.rolling { animation: sbRollUp 170ms ease-in forwards; pointer-events: none; }
+@keyframes sbUnroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes sbRollUp { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 100% 0); } }
+.sb-cat-dock .sb-cat-box { border-radius: 0; border-top: none; }
+.sb-cat-dock .sb-cat-sub { margin-top: 0; }
+
+/* Parts list: a calm outline, not a grid. No row rules or boxed background;
+   rows are rounded and only tinted on hover / selection. */
+.sb-object-list, [data-theme="light"] .sb-object-list { background: transparent; border-radius: 0; padding: 2px 0; }
+.sb-object-item { border-bottom: none; border-radius: var(--radius-sm); margin: 1px 0; min-height: 34px;
+  padding: 4px 8px 4px 6px; font-family: var(--font); font-size: var(--text-sm); font-weight: 500; gap: 8px;
+  transition: background var(--motion-fast, 120ms) ease, color var(--motion-fast, 120ms) ease; }
+.sb-object-item.in-group { padding-left: 30px; min-height: 30px; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.sb-object-item.in-group:hover, .sb-object-item.in-group.active { color: var(--text); }
+.sb-object-item.active, .sb-object-item.in-group.active { background: var(--accent-dim); color: var(--accent); font-weight: 650; }
+.sb-group { font-weight: 600; padding-left: 6px; }
+.sb-group.has-sel { box-shadow: none; color: var(--accent); }
+.sb-group.has-sel .sb-chev { color: var(--accent); }
+/* the settings button: an icon the height of the text, tinted only on hover */
+.sb-menu-btn, [data-theme="light"] .sb-menu-btn { width: 22px; height: 22px; border-radius: 6px;
+  background: transparent; color: var(--muted); }
+.sb-menu-btn svg { width: 15px; height: 15px; }
+.sb-menu-btn:hover, [data-theme="light"] .sb-menu-btn:hover { background: var(--accent-dim); color: var(--accent); }
+.sb-object-item.active .sb-menu-btn { color: var(--accent); }
