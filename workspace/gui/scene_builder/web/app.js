@@ -3498,6 +3498,15 @@ function ensureBuilderBar() {
 
   const redoB = document.getElementById("btnRedo");
   if (redoB) redoB.addEventListener("click", () => { try { window.__redo?.(); } catch(e) {} });
+  // greyed out when there is nothing to undo / redo (the stacks change in many places,
+  // so a light poll keeps them right)
+  const __syncUndoRedo = () => {
+    const st = window.builderState;
+    if (undoB) undoB.disabled = !(st?.undoStack?.length);
+    if (redoB) redoB.disabled = !(st?.redoStack?.length);
+  };
+  __syncUndoRedo();
+  setInterval(__syncUndoRedo, 250);
 
   const newBtn = document.getElementById("btnNew");
   if (newBtn) newBtn.addEventListener("click", async () => {
