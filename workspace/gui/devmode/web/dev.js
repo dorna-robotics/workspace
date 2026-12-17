@@ -857,6 +857,7 @@ $("#hmiFrame").addEventListener("load", () => {
 function openCalibration() {
   const f = $("#calFrame");
   if (!f.src) f.src = `/dev/calibration.html?project=${encodeURIComponent(PROJECT)}`;
+  else try { f.contentWindow.__calCheck?.(); } catch (_) {}   // the plan follows the files
   if ($("#dvMain").dataset.cv) { openScene(); liveTick(); }
 }
 

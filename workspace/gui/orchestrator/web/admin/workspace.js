@@ -291,6 +291,7 @@ function mountParams(host, schema, values, frozen, wsName) {
       });
       _wsKwargsValues = vals;
       _invalidateLaunchConfig();
+      try { _launchGate?.(); } catch (_) {}
       if (launch) {
         await sendCmd("launch");
       }
@@ -3357,6 +3358,27 @@ function updateProgress(progress, launched) {
 }
 
 let _lastControlsState = null;
+// The run's parameters still to set: each required one (not "_…", not
+// optional) with no value, or a number out of its range. A project with
+// its own setup screen must have been set at least once.
+let _launchGate = null;
+function paramsMissing(schema, values) {
+  const out = [];
+  const keys = Object.keys(schema).filter((k) => !k.startsWith("_"));
+  if (schema._setup && !Object.keys(values || {}).length) out.push("the setup screen");
+  for (const k of keys) {
+    const spec = schema[k];
+    if (!spec || typeof spec !== "object") continue;
+    const v = values?.[k] !== undefined ? values[k] : spec.default;
+    const empty = v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
+    if (empty) { if (!spec.optional) out.push(spec.label || k); continue; }
+    const t = String(spec.type || "").toLowerCase();
+    if ((t === "int" || t === "float") && typeof v === "number" &&
+        ((spec.min !== undefined && v < spec.min) || (spec.max !== undefined && v > spec.max))) out.push(spec.label || k);
+  }
+  return out;
+}
+
 function renderControls(state, launched, running) {
   // Sidebar controls only depend on ``state`` (launched / running /
   // parking / start-label all derive from it). When state hasn't
@@ -3411,6 +3433,18 @@ function renderControls(state, launched, running) {
     lb.textContent = "Launch";
     wireCommand(lb, "launch", async () => { const ok = await devHost(); await refreshStatus(); if (ok) loadRunParams(); else return false; });
     controls.appendChild(lb);
+    // greyed out until the run's parameters are set (every required one, in range)
+    lb.disabled = true;
+    _launchGate = async () => {
+      let j = null;
+      try { _invalidateLaunchConfig(); j = await _getLaunchConfig(); } catch (_) {}
+      const miss = j ? paramsMissing(j.kwargs_schema || {}, j.kwargs_values || {}) : ["?"];
+      if (!lb.isConnected) return;
+      lb.disabled = !!miss.length;
+      lb.title = miss.length ? (j ? `Set the parameters first: ${miss.slice(0, 3).join(", ")}${miss.length > 3 ? "…" : ""}` : "Reading the parameters…")
+                             : "Launch the project with these parameters";
+    };
+    _launchGate();
     return;
   }
   if (!launched) {

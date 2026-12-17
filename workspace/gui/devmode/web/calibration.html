@@ -55,6 +55,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .open-err { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--red); }
 
 /* ── setup ── */
+/* the stations: a list that scrolls in its panel (the column keeps its height) */
+.st-scroll { max-height: min(56vh, 520px); overflow-y: auto; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
+.st-scroll thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.sim-row { margin-top: var(--space-2); }
 .setup-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 .bench svg { width: 100%; height: auto; display: block; }
 .st-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
@@ -192,19 +196,12 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 
   <!-- ═══ 2 · setup ═══ -->
   <section class="view" id="vSetup" hidden>
-    <div class="page-head">
-      <div class="spacer"></div>
-      <span class="row" id="simNote" hidden></span>
-      <label class="switch" id="robotSimSw" title="The system's simulation mode, in the scene (the same switch as the system's on Workflow). Simulated: the calibration and Home rail run on the simulated system and nothing is saved. Real system: they drive the real system and each measured point is saved."><input type="checkbox" id="robotSim" aria-label="Simulated system"/><span id="robotSimTxt">Simulated</span></label>
-      <button class="btn" id="btnChange" title="Build the plan again from the project files">Rebuild plan</button>
-    </div>
     <div class="setup-grid">
       <div>
         <div class="panel bench">
           <div class="row"><h2>Your bench</h2><div class="spacer"></div>
             <span class="row muted"><span class="mark ok">✓</span>calibrated <span class="mark warn">!</span>partly <span class="mark bad">!</span>not yet</span></div>
           <div id="benchMap"></div>
-          <div class="fig-cap"><span>Seen from above, arm hidden. Boxes mark the stations you picked.</span><span class="mono" id="sceneFiles"></span></div>
         </div>
         <div class="panel">
           <div class="section-label">Probe check: input 7</div>
@@ -212,7 +209,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
             <div class="in7-lamp" id="chkLamp">7</div>
             <div class="grow">
               <div class="lbl" id="chkText">Reading the system…</div>
-              <div class="st">Mount a probe and tap its tip: the lamp lights while it touches. This is the system's real input 7, live.</div>
+              <div class="st">Mount a probe and tap its tip: the 7 lights up while it touches. This is the system's real input 7, live.</div>
               <svg class="trace" id="chkTrace" viewBox="0 0 300 28" preserveAspectRatio="none"><line class="base" x1="0" y1="24" x2="300" y2="24"/><path d=""/></svg>
             </div>
             <div class="seen" id="seen7"><span class="mark off"></span>Not seen yet</div>
@@ -241,13 +238,14 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
         <div class="panel">
           <div class="row"><h2>Stations</h2><div class="spacer"></div>
             <div class="seg" id="filterSeg"><button data-f="need" class="on">Needs calibration</button><button data-f="all">All</button><button data-f="none">None</button></div></div>
-          <table class="st-table" id="stTable"><thead><tr><th></th><th>Station</th><th>Where</th><th>Points</th><th>Probe</th></tr></thead><tbody></tbody></table>
-          <div class="fig-cap"><span>Click a row to add or drop it.</span><span class="mono" id="calFile"></span></div>
+          <div class="st-scroll"><table class="st-table" id="stTable"><thead><tr><th></th><th>Station</th><th>Where</th><th>Points</th><th>Probe</th></tr></thead><tbody></tbody></table></div>
+          <div class="fig-cap"><span>Click a row to add or drop it.</span></div>
         </div>
         <div class="panel">
           <div class="cal-warn" id="recipeErrs" hidden></div>
           <div class="start-bar">
-            <div class="what"><div class="st-name" id="startWhat"></div><div class="muted" id="startSub"></div></div>
+            <div class="what"><div class="st-name" id="startWhat"></div><div class="muted" id="startSub"></div>
+              <div class="row sim-row"><label class="switch" id="robotSimSw" title="The system's simulation mode, in the scene (the same switch as the system's on Workflow). Simulated: the calibration and Home rail run on the simulated system and nothing is saved. Real system: they drive the real system and each measured point is saved."><input type="checkbox" id="robotSim" aria-label="Simulated system"/><span id="robotSimTxt">Simulated</span></label><span class="row" id="simNote" hidden></span></div></div>
             <button class="btn btn-primary btn-lg" id="btnStart">Start calibration</button>
           </div>
         </div>
@@ -400,7 +398,19 @@ async function refreshStored() {
   } catch (_) {}
 }
 $("#btnRetry").onclick = () => loadPlan(true);
-$("#btnChange").onclick = () => loadPlan(true);
+// No Rebuild button: the plan follows the project's files. Each time the
+// Calibration tab is shown again (Developer mode calls this), the plan is
+// asked for in the background; the server builds it again only when the
+// scene, recipes or calibration files changed, and the page follows.
+window.__calCheck = async () => {
+  if ($("#vSetup").hidden) return;
+  try {
+    const j = await fetch(`/dev/api/projects/${encodeURIComponent(PROJECT)}/calibration/plan`, { cache: "no-store" }).then(r => r.json());
+    if (!j.ok) return;
+    const sig = (st) => JSON.stringify(Object.entries(st || {}).map(([h, x]) => [h, (x.points || []).length, x.probe]).sort());
+    if (sig(j.stations) !== sig(ST)) openProject(j);
+  } catch (_) {}
+};
 
 function status(h) { const s = ST[h], n = s.points.length; return s.stored >= n ? "ok" : s.stored > 0 ? "warn" : "bad"; }
 function where(s) {
@@ -428,8 +438,6 @@ function openProject(p) {
   railHomed = !p.rail_axis;            // until the robot answers (readRail)
   readRail();
   $("#runTitle").textContent = `Calibrating ${p.project}`;
-  $("#sceneFiles").textContent = p.scene.map(f => f.split("/").pop()).join(" + ");
-  $("#calFile").textContent = p.calibration_file ? p.calibration_file.split("/").slice(-2).join("/") : "core/calibrate.json";
   const errs = Object.entries(p.recipe_errors || {});
   $("#recipeErrs").hidden = !errs.length;
   $("#recipeErrs").textContent = errs.length ? `Left out, these recipes did not build: ${errs.map(([k, v]) => `${k} (${v})`).join("; ")}` : "";
@@ -552,7 +560,7 @@ function renderSetup() {
   $("#stTable").classList.toggle("loading", !ready);
   $$("#filterSeg button").forEach(b => b.disabled = !ready);
   $("#startSub").textContent = !ready ? "Loading the bench and the system… the stations can be picked in a moment."
-    : n ? `Uses the ${[...probes].map(p => PROBE[p]).join(" and the ")}. About ${Math.round(pts * 1.5 + 5)} min on the system.` : "Pick stations in the table.";
+    : n ? "" : "Pick stations in the table.";
   $("#btnStart").disabled = !n || !ready; $("#btnStart").title = !ready ? "Loading…" : n ? "" : "Select at least one station";
   startLabel();
 }

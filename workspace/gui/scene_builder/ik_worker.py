@@ -96,7 +96,7 @@ def _live(core, state, joints=None):
     if joints is not None:
         return _posed(core, joints)
     if not core.robot_ip:
-        return {"ok": False, "error": "The robot has no IP set."}
+        return {"ok": False, "error": "The system has no IP set."}
     client = core.dorna
     if not client.connected():
         now = time.monotonic()

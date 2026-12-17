@@ -776,11 +776,11 @@ class CalibrationRailHandler(_Base):
             return
         ws, _d = p
         if self.orch.is_launched(name):
-            return self.fail(409, "The project is launched — home the rail from its operator controls, or stop it first.")
+            return self.fail(409, "The project is launched. Home the rail from its operator controls, or stop it first.")
         if _rail_lock.locked():
             return self.fail(409, "The rail is already homing.")
         if _run_alive():
-            return self.fail(409, "A calibration is running — its own Home the rail step homes it.")
+            return self.fail(409, "A calibration is running. Its own Home the rail step homes it.")
         async with _rail_lock:
             res = await _rail(ws.path_to_file, "home", 240)
             if not res.get("ok"):
@@ -813,7 +813,7 @@ class CalibrationToolHandler(_Base):
         if op not in ("attach", "release"):
             return self.fail(400, "{op: attach | release}")
         if _rail_lock.locked():
-            return self.fail(409, "The rail is homing — wait for it to finish.")
+            return self.fail(409, "The rail is homing. Wait for it to finish.")
         res = await _rail(ws.path_to_file, op, 20)
         if not res.get("ok"):
             return self.fail(409 if "simulated" in str(res.get("error")) else 500, res.get("error") or f"{op} failed")
@@ -905,9 +905,9 @@ class CalibrationRunHandler(_Base):
             return self.finish({"ok": True, "halted": True, "alarm": h.get("alarm") or 0})
         if op == "open":
             if self.orch.is_launched(name):
-                return self.fail(409, "The project is launched — stop it first: a calibration drives the robot itself.")
+                return self.fail(409, "The project is launched. Stop it first: a calibration drives the system itself.")
             if _rail_lock.locked():
-                return self.fail(409, "The rail is homing — wait for it to finish.")
+                return self.fail(409, "The rail is homing. Wait for it to finish.")
             if _run_step.locked():
                 return self.fail(409, "A calibration step is still running.")
             await loop.run_in_executor(None, _run_end)
@@ -919,7 +919,7 @@ class CalibrationRunHandler(_Base):
             _run["lines"].clear()
             _threading.Thread(target=_run_read, args=(proc,), daemon=True).start()
         elif _run["project"] != name or not _run_alive():
-            return self.fail(409, "The calibration isn't open — start it again.")
+            return self.fail(409, "The calibration isn't open. Start it again.")
         if op not in ("open", "home", "mount", "unmount", "point", "lift"):
             return self.fail(400, f"unknown op {op!r}")
         if _run_step.locked():

@@ -81,7 +81,7 @@ class Runner:
         gone = []
         for name in clear:
             gone += self.remove_tree(name)
-        print(f"calibration bench up — {'SIMULATION' if self.sim else 'THE REAL ROBOT'}; "
+        print(f"calibration bench up: {'SIMULATION' if self.sim else 'THE REAL SYSTEM'}; "
               f"taken off the model: {', '.join(gone) or 'nothing'}")
         return {"sim": self.sim, "tool": self.tool_name(), "removed": gone}
 

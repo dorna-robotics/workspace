@@ -57,7 +57,7 @@ def _where(core):
     rail = {**Core.DEFAULTS["rail_cfg"], **(core.get("rail_cfg") or {})}
     ip = str(core.get("ip") or "").strip()
     if not ip:
-        return int(rail["axis"]), None, "The robot has no IP set — set it in the robot's settings first."
+        return int(rail["axis"]), None, "The system has no IP set. Set it in the system's settings first."
     return int(rail["axis"]), ip, None
 
 
@@ -146,12 +146,12 @@ def _tool_io(project_dir, which):
     from workspace.components.core.core import Core
     _name, core = _core_cfg(project_dir)
     if _sim(core):
-        return {"ok": False, "error": "The robot is simulated — switch it to Real robot to work the tool changer."}
+        return {"ok": False, "error": "The system is simulated. Switch it to Real system to work the tool changer."}
     if not core.get("has_tool_changer", Core.DEFAULTS["has_tool_changer"]):
         return {"ok": False, "error": "This robot has no tool changer."}
     ip = str(core.get("ip") or "").strip()
     if not ip:
-        return {"ok": False, "error": "The robot has no IP set."}
+        return {"ok": False, "error": "The system has no IP set."}
     cfg = {**Core.DEFAULTS["tool_changer_cfg"], **(core.get("tool_changer_cfg") or {})}
     rows = cfg["output_attach" if which == "attach" else "output_detach"]
     from dorna2 import Dorna
