@@ -6361,13 +6361,15 @@ function openInsertMenu() {
 
   // Developer mode: a part that is not in the catalog yet is built here,
   // from its model (the host's component builder)
+  // (a plain button at the end of the list, not a pinned card)
+  let build = null;
   if (SB_DEV && window.parent && window.parent.__dvBuildComponent) {
-    const build = document.createElement("button");
+    build = document.createElement("button");
     build.type = "button";
-    build.className = "btn sb-build-tile";
-    build.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><span><b>Build a new component</b><small>Not in the catalog? Make one from its 3D model (.glb, .step, .stl, .obj).</small></span>`;
+    build.className = "btn sb-build-btn";
+    build.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><span>Build component</span>`;
+    build.title = "Not in the library? Make one from its 3D model (.glb, .step, .stl, .obj)";
     build.addEventListener("click", () => { bg.remove(); try { window.parent.__dvBuildComponent(); } catch (e) { console.warn(e); } });
-    box.appendChild(build);
   }
 
   // Scrollable content area
@@ -6494,6 +6496,7 @@ function openInsertMenu() {
       empty.style.opacity = "0.6";
       empty.style.textAlign = "center";
       scrollArea.appendChild(empty);
+      if (build) scrollArea.appendChild(build);
       return;
     }
 
@@ -6518,6 +6521,7 @@ function openInsertMenu() {
         }
       }
     }
+    if (build) scrollArea.appendChild(build);
   }
 
   (async () => {

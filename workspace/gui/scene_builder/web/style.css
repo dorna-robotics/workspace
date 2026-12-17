@@ -1228,3 +1228,5 @@ html.sb-viewonly .side-tab { display: none !important; }
 .sb-menu-btn svg { width: 15px; height: 15px; }
 .sb-menu-btn:hover, [data-theme="light"] .sb-menu-btn:hover { background: var(--accent-dim); color: var(--accent); }
 .sb-object-item.active .sb-menu-btn { color: var(--accent); }
+/* Build component: a plain button at the end of the library list */
+.sb-build-btn { width: 100%; min-height: 40px; justify-content: center; gap: 8px; margin: var(--space-2) 0 var(--space-1); }
