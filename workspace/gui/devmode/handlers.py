@@ -314,7 +314,16 @@ class SceneSigHandler(_Base):
             hmi.append(f"launch.yaml:{st.st_mtime_ns}:{st.st_size}")
         except OSError:
             pass
-        self.finish({"ok": True, "scene_sig": sig, "hmi_sig": "|".join(hmi)})
+        # the flowchart (flow/*.json): the Workflow tab redraws it live, so a chart
+        # Dorna AI is changing shows each change as it is written
+        flow = []
+        try:
+            for f in sorted((p[1] / "flow").glob("*.json")):
+                st = f.stat()
+                flow.append(f"{f.name}:{st.st_mtime_ns}:{st.st_size}")
+        except OSError:
+            pass
+        self.finish({"ok": True, "scene_sig": sig, "hmi_sig": "|".join(hmi), "flow_sig": "|".join(flow)})
 
 
 class SceneSaveHandler(_Base):

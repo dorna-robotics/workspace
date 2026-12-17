@@ -74,7 +74,7 @@ _GITHUB_UI = ("the GitHub button on the project's card (" + ("the projects page"
 # The tabs a page remembers in the browser (localStorage) and opens on
 OPERATOR_TABS = {"main": "project", "view": "3d", "devices": "devices", "parameters": "params", "version": "version"}
 BUILDER_TABS = ("scene", "recipes", "schedule", "replay")
-DEV_TABS = ("scene", "workflow", "hmi", "calibration")
+DEV_TABS = ("scene", "workflow", "flowchart", "hmi", "calibration")   # flowchart = the Workflow tab's chart
 _PAGES_DOC = ("projects: the list of all projects; operator: a project's operator screen, to run it (tab: "
               + ", ".join(OPERATOR_TABS) + "); project: "
               + ("the project in Developer mode (tab: " + ", ".join(DEV_TABS) + "), to build or change it"

@@ -7,7 +7,7 @@
 // HMI shows the operator's screen; Calibration is its own page.
 import { apiFetch, esc, stateVariant, stateLabel, isLaunched, isBooting, isRunning, isStarted, canStart, deviceFaultGate, wireCommand, toast, notify, unnotify } from "/orchestrator/api.js";
 import { renderKwargsForm, readKwargsForm, validateKwargsForm } from "/orchestrator/kwargs.js";
-import { openFlowchart, closeFlowchart, preloadFlowchart } from "/dev/flow.js";
+import { openFlowchart, closeFlowchart, preloadFlowchart, refreshFlowchart } from "/dev/flow.js";
 import { openCameraWindow } from "/dev/camwin.js";
 import { openFileBrowser } from "/orchestrator/files.js";
 import { openGithub } from "/orchestrator/github.js";
@@ -386,7 +386,7 @@ setInterval(() => {
 
 // The files changed under the Scene tab (Dorna AI, a file edit, another
 // window): the builder loads them again, so what is shown is what is there.
-let sigBusy = false, hmiSig = null;
+let sigBusy = false, hmiSig = null, flowSig = null;
 setInterval(async () => {
   if (sigBusy || saving || !sceneReady || document.hidden) return;
   sigBusy = true;
@@ -395,6 +395,11 @@ setInterval(async () => {
     // the project's screens changed (hmi/): the HMI tab shows the new files
     if (hmiSig !== null && r.hmi_sig !== hmiSig && $("#hmiFrame").getAttribute("src")) reloadHmi();
     hmiSig = r.hmi_sig ?? "";
+    // the flowchart changed (Dorna AI writing it): redraw it where it is open
+    if (flowSig !== null && r.flow_sig !== flowSig && wv === "flow") {
+      try { wf = await api("/workflow"); refreshFlowchart(wf?.charts || []); } catch (_) {}
+    }
+    flowSig = r.flow_sig ?? "";
     if (r.scene_sig && baseSig && r.scene_sig !== baseSig && !saving) {
       if (sceneUnsaved()) return;                // the next save meets the change and asks
       baseSig = r.scene_sig;
@@ -403,7 +408,7 @@ setInterval(async () => {
     }
   } catch (_) { /* next time */ }
   finally { sigBusy = false; }
-}, 3000);
+}, 1500);
 
 // The component builder (compbuilder.js, loaded on first use — it brings
 // three.js): a dialog over the Scene tab. A saved part is registered with
@@ -1266,10 +1271,22 @@ async function boot() {
   ghDot();
   setInterval(ghDot, 30000);
   loadWorkflowPage();
-  let t = location.hash.slice(1);
-  if (!TABS.includes(t)) { try { t = localStorage.getItem("dv_tab"); } catch (_) {} }
-  showTab(t);
+  if (!goHash()) {
+    let t = null;
+    try { t = localStorage.getItem("dv_tab"); } catch (_) {}
+    showTab(t);
+  }
 }
+// #scene / #workflow / #hmi / #calibration, and #flowchart (the Workflow tab's
+// Flowchart view): also when the address changes on an open page (Dorna AI's
+// open_page while the person is here)
+function goHash() {
+  const t = location.hash.slice(1);
+  if (t === "flowchart") { showTab("workflow"); setView("flow"); return true; }
+  if (TABS.includes(t)) { showTab(t); return true; }
+  return false;
+}
+addEventListener("hashchange", goHash);
 boot();
 
 // ── the bar fits by measuring, not by a fixed width ──────────────────

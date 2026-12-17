@@ -85,6 +85,49 @@ export async function closeFlowchart() {
 }
 export const flowchartOpen = () => !!view && !view.hidden;
 
+// The chart's file changed (Dorna AI writing it while the person watches):
+// redraw in place. The view stays where it was if it was panned or zoomed by
+// hand; new and changed boxes pulse once. Hand edits not saved yet win: the
+// bar says the file changed instead of throwing them away.
+export async function refreshFlowchart(charts) {
+  if (!view || view.hidden || !window.joint) return;
+  const n = (name && (charts || []).some((c) => c.name === name)) ? name : (charts || [])[0]?.name;
+  if (!n) return;
+  if (dirty) {
+    const s = view.querySelector("#afState");
+    if (s) { s.textContent = "Changed on disk, save or reload"; s.classList.add("dirty"); }
+    return;
+  }
+  let r;
+  try { r = await api.get(`/flowchart?name=${encodeURIComponent(n)}`); } catch (_) { return; }
+  const old = new Map(((doc && doc.nodes) || []).map((x) => [x.id, JSON.stringify(x)]));
+  if (!paper || !graph || n !== name) { name = n; doc = r.doc; dirty = false; build(); status(r.check); pulse(old); return; }
+  const keep = userView ? { s: paper.scale().sx, t: paper.translate() } : null;
+  doc = r.doc; dirty = false;
+  graph.resetCells([]);
+  const byId = {};
+  for (const x of doc.nodes || []) { if (x.kind === "note") continue; const el = shapeFor(x); byId[x.id] = el; graph.addCell(el); }
+  for (const e of doc.edges || []) if (byId[e.from] && byId[e.to]) graph.addCell(linkFor(e, byId));
+  const placed = (doc.nodes || []).every((x) => x.kind === "note" || Array.isArray(x.at));
+  if (placed) for (const x of doc.nodes || []) { if (byId[x.id]) byId[x.id].position(x.at[0], x.at[1]); }
+  else arrange(false);
+  if (keep) { paper.scale(keep.s, keep.s); paper.translate(keep.t.tx, keep.t.ty); } else fit();
+  select(null);
+  status(r.check);
+  pulse(old);
+}
+function pulse(old) {
+  if (!paper || !old.size) return;               // first draw: nothing to compare with
+  for (const x of (doc && doc.nodes) || []) {
+    if (old.get(x.id) === JSON.stringify(x)) continue;
+    const el = graph.getCell(x.id) || graph.getElements().find((c) => c.get("nodeId") === x.id || c.id === x.id);
+    const v = el && paper.findViewByModel(el);
+    if (!v) continue;
+    v.el.classList.add("af-pulse");
+    setTimeout(() => v.el.classList.remove("af-pulse"), 1600);
+  }
+}
+
 function chooseStart() {
   view.innerHTML = `<div class="dv-flow-empty"><h3>No flowchart yet</h3>
     <p>A project has one workflow, for one sample; the scheduler runs the batch. Describe it to the AI, or start a blank chart here.</p>
