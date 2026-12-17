@@ -1173,10 +1173,14 @@ html.sb-dev #btnNew { display: none !important; }
 .sb-lib-wrap { position: sticky; top: -14px; z-index: 3; margin: -14px -14px 0; }
 .sb-lib-wrap .sb-controls { align-items: center; }
 .sb-lib-wrap .sb-insert-row { gap: var(--space-1); justify-content: center; }
-.sb-lib-wrap .sb-lib-btn { flex: none; min-height: 38px; height: 38px; gap: 6px; padding: 0 var(--space-4) 2px;
-  border: none; border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--accent); color: #fff;
-  font-size: var(--text-sm); font-weight: 650; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
-.sb-lib-wrap .sb-lib-btn:hover { background: var(--accent); filter: brightness(1.08); }
+/* the side menu's pull-tab (vendor/sidetab.js) turned on its side: same
+   surface, border, corner, shadow and chevron, hanging from the top edge */
+.sb-lib-wrap .sb-lib-btn { flex: none; width: 64px; min-width: 64px; height: 22px; min-height: 22px; padding: 0;
+  justify-content: center; border: 1px solid var(--border2); border-top: none;
+  border-radius: 0 0 var(--radius-sm, 8px) var(--radius-sm, 8px); background: var(--surface); color: var(--text);
+  box-shadow: 0 2px 6px rgba(0,0,0,.1); }
+.sb-lib-wrap .sb-lib-btn:hover { background: var(--surface2); filter: none; }
+@media (pointer: coarse) { .sb-lib-wrap .sb-lib-btn { width: 72px; min-width: 72px; height: 28px; min-height: 28px; } }
 .sb-lib-btn .sb-lib-chev { flex: none; }
 .sb-cat-head { cursor: pointer; }
 /* Undo / Redo beside the Components heading */
@@ -1201,7 +1205,7 @@ html.sb-viewonly .side-tab { display: none !important; }
 
 /* The library unrolls from under its blue tab and rolls back up into it. */
 .sb-lib-wrap .sb-lib-btn { position: relative; z-index: 9999; }
-.sb-lib-btn .sb-lib-chev { transition: transform var(--motion-base, 180ms) ease; }
+.sb-lib-btn .sb-lib-chev { transition: transform .15s; }
 .sb-lib-btn[aria-expanded="true"] .sb-lib-chev { transform: rotate(180deg); }
 .sb-cat-dock { transform-origin: top center; animation: sbUnroll 180ms ease-out; }
 .sb-cat-dock.rolling { animation: sbRollUp 170ms ease-in forwards; pointer-events: none; }
