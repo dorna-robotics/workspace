@@ -1231,9 +1231,8 @@ html.sb-viewonly .side-tab { display: none !important; }
 /* Build component: a plain button at the end of the library list */
 .sb-build-btn { width: 100%; min-height: 40px; justify-content: center; gap: 8px; margin: var(--space-2) 0 var(--space-1); }
 
-/* Open, the tab keeps its place at the top but turns over: just the arrow
-   (pointing up, to roll the library back up), its round corners on top so
+/* Open, the tab keeps its place and name at the top but turns over: the
+   arrow points up (to roll the library back up), its round corners on top so
    it sits on the library's top edge like a handle. */
-.sb-lib-wrap .sb-lib-btn[aria-expanded="true"] { padding: 0 var(--space-5) 0; border-radius: var(--radius-md) var(--radius-md) 0 0; box-shadow: none; }
-.sb-lib-wrap .sb-lib-btn[aria-expanded="true"] > span { display: none; }
+.sb-lib-wrap .sb-lib-btn[aria-expanded="true"] { border-radius: var(--radius-md) var(--radius-md) 0 0; box-shadow: none; }
 .sb-lib-wrap .sb-lib-btn > span { white-space: nowrap; }
