@@ -3,12 +3,11 @@
 .lights-toggle:not(.lights-on) svg { opacity: 0.55; }
 .lights-dot { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-radius: 50%;
   border: 1.5px solid var(--surface); background: transparent; display: none; }
-.lights-toggle[data-look="green"] .lights-dot { display: block; background: var(--green); }
-.lights-toggle[data-look="blue"] .lights-dot { display: block; background: var(--accent); }
-.lights-toggle[data-look="amber"] .lights-dot { display: block; background: var(--amber); }
-.lights-toggle[data-look="red"] .lights-dot { display: block; background: var(--red); animation: lights-blink 1s steps(2, jump-none) infinite; }
+/* the dot: the colour on the strip now (the lights' own colour, not a theme token) */
+.lights-toggle[data-look="on"] .lights-dot, .lights-toggle[data-look="alert"] .lights-dot { display: block; background: var(--lights-now); }
+.lights-toggle[data-look="alert"] .lights-dot { animation: lights-blink 1s steps(2, jump-none) infinite; }
 @keyframes lights-blink { 50% { opacity: 0.2; } }
-@media (prefers-reduced-motion: reduce) { .lights-toggle[data-look="red"] .lights-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .lights-toggle[data-look="alert"] .lights-dot { animation: none; } }
 
 .lights-panel { position: fixed; z-index: 50001; width: 290px; max-width: calc(100vw - 16px);
   padding: var(--space-4) var(--space-5) var(--space-5); display: grid; gap: var(--space-2);
@@ -21,11 +20,7 @@
 .lights-rows .switch-sm { min-height: 36px; color: var(--muted); }
 .lights-status { display: grid; }
 .lights-now { display: inline-flex; align-items: center; gap: var(--space-2); margin: -6px 0 var(--space-1) 52px; font-size: var(--text-sm); color: var(--muted); }
-.lights-swatch { width: 9px; height: 9px; border-radius: 50%; background: var(--muted2); }
-.lights-now[data-look="green"] .lights-swatch { background: var(--green); }
-.lights-now[data-look="blue"] .lights-swatch { background: var(--accent); }
-.lights-now[data-look="amber"] .lights-swatch { background: var(--amber); }
-.lights-now[data-look="red"] .lights-swatch { background: var(--red); }
+.lights-swatch { width: 9px; height: 9px; border-radius: 50%; background: var(--muted2); box-shadow: 0 0 0 1px var(--border); }
 .lights-note { font-size: var(--text-sm); color: var(--muted); }
 .lights-warn { font-size: var(--text-sm); color: var(--amber); }
 .lights-more { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--muted); }

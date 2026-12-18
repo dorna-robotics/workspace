@@ -16,7 +16,7 @@
   document.head.appendChild(css);
 
   const BULB = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>';
-  const LOOK = { idle: "green", running: "blue", done: "blue", paused: "amber", alert: "red" };
+  const rgb = (c) => Array.isArray(c) ? `rgb(${c.map((v) => Math.max(0, Math.min(255, v | 0))).join(",")})` : "";
   let S = null, panel = null, busy = false;
   const buttons = [];
 
@@ -97,8 +97,9 @@
 
   function paint() {
     for (const b of buttons) {
-      const c = S && S.configured && S.status ? LOOK[S.look] : "";
-      b.dataset.look = c || "off";
+      const on = !!(S && S.configured && S.status);
+      b.dataset.look = on ? (S.situation === "alert" ? "alert" : "on") : "off";
+      b.style.setProperty("--lights-now", on ? rgb(S.showing?.color) : "transparent");
       b.classList.toggle("lights-on", !!(S && S.white));
     }
     if (!panel || panel.hidden) return;
@@ -116,7 +117,7 @@
     const warn = S.reachable === false
       ? `<p class="lights-warn">! The light controller at ${esc(S.host)} does not answer. The switches apply once it does.</p>` : "";
     const now = S.status
-      ? `<span class="lights-now" data-look="${LOOK[S.look]}"><span class="lights-swatch"></span>${esc(S.look_text)}</span>`
+      ? `<span class="lights-now"><span class="lights-swatch" style="background:${rgb(S.showing?.color)}"></span>${esc(S.situation_text)}${S.showing?.effect && S.showing.effect !== "solid" ? ` · ${esc(S.showing.effect)}` : ""}</span>`
       : '<span class="lights-now">Off</span>';
     panel.innerHTML = `<div class="lights-head">Lights</div>${warn}
       <div class="lights-rows">

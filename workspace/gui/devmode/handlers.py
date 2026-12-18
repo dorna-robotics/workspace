@@ -845,6 +845,14 @@ def _run_alive():
     return _run["proc"] is not None and _run["proc"].poll() is None
 
 
+# The status lights show a calibration running (gui/lights: purple by default).
+try:
+    from gui.lights.lights import add_check as _lights_check
+    _lights_check("calibration", _run_alive)
+except Exception:
+    pass
+
+
 def _run_read(proc):
     for line in proc.stderr:
         line = line.rstrip("\n")

@@ -1296,6 +1296,11 @@ def _status_payload(rt, workspace) -> dict:
     si = getattr(rt, "step_info", None)
     if si:
         out["step"] = si
+    # The status lights (gui/lights): the project's own look (rt.light)
+    # and whether the operator is asked for something (rt.notice).
+    out["light"] = getattr(rt, "_light", None)
+    n = (getattr(rt, "_op", None) or {}).get("notice")
+    out["notice"] = {"level": n.get("level"), "title": n.get("title")} if isinstance(n, dict) else None
     # Always present (None when no Replan is pending): the UI merges
     # pushed status over its last poll, so an absent key would leave a
     # finished Replan showing.

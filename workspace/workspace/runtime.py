@@ -81,6 +81,7 @@ class Runtime:
         # cadence (see ``op_drain``) so a hot loop cannot flood the
         # socket. Bounded by construction — see the caps below.
         self._op: dict = {}
+        self._light: Optional[dict] = None     # rt.light: the project's own look for the status lights
         self._op_sizes: dict = {}   # key -> serialized bytes, for the total cap
         self._op_rev = 0
         self._op_dirty: set = set()
@@ -275,6 +276,7 @@ class Runtime:
             else:
                 self.run_started_at = time.time()
                 self.run_finished_at = None
+                self._light = None
                 self.run_stamp = self._new_run_stamp(self.run_started_at)
                 if self.record_dir:
                     self._rec_run_dir = os.path.join(self.record_dir, self.run_stamp)
@@ -298,6 +300,7 @@ class Runtime:
             self._count_saved_at = 0.0        # the run's counts are written on the next drain
             self._preparing = False
             self.run_log_dir = None
+            self._light = None                 # a project's light lasts the run at most
             print(f"[run] end {self.run_stamp} ({new_state.value})", flush=True)
             self._fire(self.on_run_end, new_state.value)
 
@@ -603,6 +606,48 @@ class Runtime:
         path = self.asset(NOTICE_KEY, img)          # None removes a previous picture
         self._op_write({NOTICE_KEY: dict(level=level, title=str(title), text=str(text or ""),
                                          img=path, caption=str(caption or ""))})
+
+    # ── The status lights (rt.light) ─────────────────────────────────
+    def light(self, color=None, effect: str = "solid", speed: Optional[int] = None) -> None:
+        """Show the project's own look on the camera frame's status lights
+        (the RGB bar; gui/lights) — for a reason of the project's:
+
+            rt.light([255, 0, 180])                    # solid pink
+            rt.light([0, 200, 255], "breathe")         # while the shaker runs
+            rt.light("calibration")                    # a named look (the system's settings)
+            rt.light(None)                             # back to the run's own look
+
+        ``color`` is ``[r, g, b]`` (0-255) or the name of one of the
+        system's looks (ready, launched, running, operator, paused, alert,
+        done, calibration — their colours and effects are the system's
+        lights settings). ``effect``: solid | blink | breathe | progress
+        (the run's progress bar in this colour) | any WLED effect name
+        ("Rainbow", "Fire 2012" …). ``speed`` 0-255, the effect's.
+
+        It shows over the run's own look (running, done …); an error, an
+        operator's notice and a pause still show over it. It lasts until
+        the project changes it, sets None, or the run ends. Observability
+        never blocks: a bad value is a log line, never an exception."""
+        if color is None:
+            spec = None
+        elif isinstance(color, str):
+            spec = {"look": color}
+        else:
+            try:
+                rgb = [max(0, min(255, int(c))) for c in color][:3]
+                if len(rgb) != 3:
+                    raise ValueError
+            except (TypeError, ValueError):
+                print(f"[light] color {color!r} is not [r, g, b] — ignored", flush=True)
+                return
+            spec = {"color": rgb, "effect": str(effect or "solid")}
+            if speed is not None:
+                spec["speed"] = max(0, min(255, int(speed)))
+        with self._lock:
+            if spec == self._light:
+                return
+            self._light = spec
+        self._push_status()
 
     # ── Assets (rt.asset) ────────────────────────────────────────────
     # What rt.op passes BY REFERENCE — a picture an operator screen shows,

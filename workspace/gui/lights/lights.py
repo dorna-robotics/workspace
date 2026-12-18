@@ -2,15 +2,24 @@
 
 One controller per system, in the GUI server (it is always up, a
 project or not). It follows the local projects' run state through the
-orchestrator's status broadcast (``follow``) and shows it on the RGB
-strip:
+orchestrator's status broadcast (``follow``) and shows one LOOK on the
+RGB strip — the most urgent situation wins:
 
-    green           nothing running — the system is ready
-    blue bar        a run in progress: the sections fill with the run's progress
-    yellow          paused, parking, parked, or stopped by a person
-    red, flashing   needs a person: an error, a run whose runtime died,
-                    a device the run depends on is down
-    solid blue      the run finished; until the next run or the project closes
+    alert        flashing red    needs a person: an error, a runtime that died
+                                 mid-run, a critical device down, a notice of level error
+    operator     blinking blue   the operator is asked for something (rt.notice)
+    paused       yellow          paused, parking, parked, or stopped by a person
+    project      (the project's) a project's own look (rt.light) during its run
+    calibration  purple          a calibration is running (Developer mode)
+    running      blue bar        a run: the sections fill with its progress
+    done         solid blue      the run finished; until the next run or the project closes
+    launched     blinking blue   a project is launched, no run started yet
+    ready        green           no project launched
+
+Every look's colour, effect and speed is a setting (``looks``): effect
+solid | blink | breathe | progress (the bar, in that colour) | any WLED
+effect by name ("Rainbow", "Fire 2012" …). A project shows its own look
+with ``rt.light`` (workspace/runtime.py) and may name one of these.
 
 The operator switches (``set``): the white light, the status (RGB)
 lights, and both at once. The controller's one power switch feeds both
@@ -19,11 +28,12 @@ and the status lights on bring the white light on; ``status`` is kept as
 the operator left it, so the white light back on brings it back.
 
 Settings (~/.workspace/lights.json): the controller's address, whether
-each light is on when the system starts, the RGB brightness. Nothing is
-sent while no address is set.
+each light is on when the system starts, the RGB brightness, the looks.
+Nothing is sent while no address is set.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -33,31 +43,45 @@ from gui.data_home import data_path
 from gui.lights.wled import Wled
 
 PATH = data_path("lights.json")
-DEFAULTS = {"host": "", "white_default": True, "status_default": True, "brightness": 200}
 
-GREEN = [0, 255, 0]
-BLUE = [0, 40, 255]
-BLUE_DIM = [0, 4, 26]          # the empty part of the progress bar
-YELLOW = [255, 150, 0]
-RED = [255, 0, 0]
+# The situations, most urgent first, and their looks out of the box.
+ORDER = ("alert", "operator", "paused", "project", "calibration", "running", "done", "launched", "ready")
+LOOKS = {
+    "alert":       {"color": [255, 0, 0],   "effect": "blink", "speed": 200},
+    "operator":    {"color": [0, 40, 255],  "effect": "blink", "speed": 120},
+    "paused":      {"color": [255, 150, 0], "effect": "solid"},
+    "calibration": {"color": [150, 0, 255], "effect": "solid"},
+    "running":     {"color": [0, 40, 255],  "effect": "progress"},
+    "done":        {"color": [0, 40, 255],  "effect": "solid"},
+    "launched":    {"color": [0, 40, 255],  "effect": "blink", "speed": 60},
+    "ready":       {"color": [0, 255, 0],   "effect": "solid"},
+}
+TEXT = {"alert": "Needs a person", "operator": "Operator asked for something", "paused": "Paused or parked",
+        "project": "The project's own light", "calibration": "Calibration running", "running": "Running",
+        "done": "Run finished", "launched": "Launched, not started", "ready": "Ready"}
+EFFECTS = {"solid": "Solid", "blink": "Blink", "breathe": "Breathe"}     # ours → WLED's names; "progress" is ours
+DEFAULTS = {"host": "", "white_default": True, "status_default": True, "brightness": 200, "looks": {}}
+
 OFF = [0, 0, 0]
-
-RESEND_S = 60                  # the same look again now and then: a rebooted controller, its own app
+RESEND_S = 60                  # the same frame again now and then: a rebooted controller, its own app
 RETRY_S = 10                   # an unreachable controller: try again after
 
-# Which look wins when several projects are launched.
-_RANK = {"alert": 4, "paused": 3, "running": 2, "done": 1, "idle": 0}
-LOOK_TEXT = {"idle": "Ready (green)", "running": "Running (blue progress bar)", "paused": "Paused or parked (yellow)",
-             "alert": "Needs a person (flashing red)", "done": "Run finished (solid blue)"}
+# Other parts of the server that know of a situation (gui/devmode: a
+# calibration running): name → () -> bool, asked on every follow.
+CHECKS: dict = {}
+
+
+def add_check(situation: str, fn) -> None:
+    CHECKS[situation] = fn
 
 
 def _load() -> dict:
     try:
         with open(PATH) as f:
             d = json.load(f)
-        return {**DEFAULTS, **{k: v for k, v in d.items() if k in DEFAULTS}}
+        return {**copy.deepcopy(DEFAULTS), **{k: v for k, v in d.items() if k in DEFAULTS}}
     except (OSError, ValueError):
-        return dict(DEFAULTS)
+        return copy.deepcopy(DEFAULTS)
 
 
 def _save(d: dict) -> None:
@@ -66,6 +90,26 @@ def _save(d: dict) -> None:
     with open(tmp, "w") as f:
         json.dump(d, f, indent=1)
     os.replace(tmp, PATH)
+
+
+def clean_look(spec) -> dict:
+    """A look as the settings keep it: color [r,g,b], effect, speed (0-255)."""
+    if not isinstance(spec, dict):
+        raise ValueError("a look is {color, effect, speed}")
+    out = {}
+    if "color" in spec:
+        c = spec["color"]
+        if not (isinstance(c, (list, tuple)) and len(c) == 3):
+            raise ValueError("color must be [r, g, b]")
+        out["color"] = [max(0, min(255, int(v))) for v in c]
+    if "effect" in spec:
+        e = str(spec["effect"]).strip()
+        if not e:
+            raise ValueError("effect is empty")
+        out["effect"] = e.lower() if e.lower() in (*EFFECTS, "progress") else e
+    if "speed" in spec:
+        out["speed"] = max(0, min(255, int(spec["speed"])))
+    return out
 
 
 class _Run:
@@ -86,8 +130,9 @@ class Lights:
         self.cfg = _load()
         self.white = bool(self.cfg["white_default"])
         self.status = bool(self.cfg["status_default"])     # the operator's status switch
-        self.look = "idle"
+        self.situation = "ready"
         self.progress = -1
+        self.project_look = None   # the winning project's rt.light
         self.runs: dict[str, _Run] = {}
         self.reachable = None      # None: not tried yet
         self.error = ""
@@ -98,17 +143,34 @@ class Lights:
         self._sent_at = 0.0
         threading.Thread(target=self._loop, name="lights", daemon=True).start()
 
+    # ── looks ──────────────────────────────────────────────────────
+    def look_of(self, name: str) -> dict:
+        return {**LOOKS[name], **(self.cfg["looks"].get(name) or {})}
+
+    def looks(self) -> dict:
+        return {n: {**self.look_of(n), "changed": n in self.cfg["looks"]} for n in LOOKS}
+
     # ── operator / AI ──────────────────────────────────────────────
     def snapshot(self) -> dict:
         return {"configured": bool(self.cfg["host"]), "host": self.cfg["host"],
                 "white": self.white, "status": self.white and self.status,
                 "white_default": self.cfg["white_default"], "status_default": self.cfg["status_default"],
                 "brightness": self.cfg["brightness"],
-                "look": self.look, "look_text": LOOK_TEXT[self.look], "progress": self.progress,
+                "situation": self.situation, "situation_text": TEXT[self.situation],
+                "showing": self._current(), "progress": self.progress,
+                "looks": self.looks(), "order": list(ORDER),
                 "reachable": self.reachable, "error": self.error}
 
     def set(self, white=None, status=None, all=None, white_default=None, status_default=None,
-            brightness=None, host=None) -> dict:
+            brightness=None, host=None, looks=None) -> dict:
+        if looks is not None:
+            if not isinstance(looks, dict):
+                raise ValueError("looks is {situation: {color, effect, speed} | null}")
+            new = {}
+            for n, spec in looks.items():
+                if n not in LOOKS:
+                    raise ValueError(f"no situation {n!r} (one of {', '.join(LOOKS)})")
+                new[n] = None if spec is None else clean_look(spec)
         with self._cv:
             if all is not None:
                 self.white = bool(all)
@@ -135,6 +197,13 @@ class Lights:
                 self._dev = Wled(self.cfg["host"]) if self.cfg["host"] else None
                 self.reachable, self.error = None, ""
                 save = True
+            if looks is not None:
+                for n, spec in new.items():
+                    if spec is None:
+                        self.cfg["looks"].pop(n, None)        # back to the default
+                    else:
+                        self.cfg["looks"][n] = {**(self.cfg["looks"].get(n) or {}), **spec}
+                save = True
             if save:
                 _save(self.cfg)
             self._dirty = True
@@ -148,30 +217,38 @@ class Lights:
     # ── the run state ──────────────────────────────────────────────
     def follow(self, statuses: dict) -> None:
         """Every status broadcast (gui/orchestrator/websockets.py): each
-        local project's status → one look for the whole system."""
-        best, prog = "idle", -1
-        for name, st in statuses.items():
-            look, p = self._one(name, st or {})
-            if _RANK[look] > _RANK[best]:
-                best, prog = look, p
+        local project's status → one situation for the whole system."""
+        best, prog, plook = "ready", -1, None
+        rank = {n: i for i, n in enumerate(ORDER)}
+        found = [self._one(name, st or {}) for name, st in statuses.items()]
+        for n, fn in CHECKS.items():
+            try:
+                if fn():
+                    found.append((n, -1, None))
+            except Exception:
+                pass
+        for sit, p, pl in found:
+            if rank[sit] < rank[best]:
+                best, prog, plook = sit, p, pl
         for gone in set(self.runs) - set(statuses):
             self.runs.pop(gone, None)
         with self._cv:
-            if (best, prog) != (self.look, self.progress):
-                self.look, self.progress = best, prog
+            if (best, prog, plook) != (self.situation, self.progress, self.project_look):
+                self.situation, self.progress, self.project_look = best, prog, plook
                 self._dirty = True
                 self._cv.notify()
 
     def _one(self, name, st):
+        """(situation, progress, project look) for one project."""
         state = str(st.get("state") or "").upper()
         if state.startswith("REMOTE"):
-            return "idle", -1                  # another system's run has its own lights
+            return "ready", -1, None           # another system's run has its own lights
         r = self.runs.setdefault(name, _Run())
         prev, r.prev = r.prev, state
         err = st.get("last_error") or None
         if state == "LAUNCHED_NOT_READY":
             r.prev = prev                      # booting, or a status that did not come: no change
-            state = prev
+            state = prev or "IDLE"
         if prev == "NOT_LAUNCHED" and state != "NOT_LAUNCHED":
             r.alert, r.ended = False, None     # launched again: the person has dealt with it
         if state == "NOT_LAUNCHED":
@@ -181,7 +258,7 @@ class Lights:
                 r.alert, r.ended = False, None
             r.stop_asked = False
             r.err = None
-            return ("alert" if r.alert else "idle"), -1
+            return ("alert" if r.alert else "ready"), -1, None
         if err and err != r.err:
             r.alert = True                     # a new error
         r.err = err
@@ -193,19 +270,43 @@ class Lights:
             r.ended = "parked" if prev == "PARKING" else "done"
         if state == "KILLED":
             r.ended = "stopped"
+        notice = st.get("notice") or None
         blocking = ((st.get("devices_summary") or {}).get("blocking") or 0) > 0
-        if r.alert or blocking:
-            return "alert", -1
+        if r.alert or blocking or (notice and notice.get("level") == "error"):
+            return "alert", -1, None
+        if notice:
+            return "operator", -1, None
         if state in ("PAUSED", "PARKING", "KILLED") or r.ended in ("parked", "stopped"):
-            return "paused", -1
+            return "paused", -1, None
+        p = (st.get("step") or {}).get("progress", -1) if state == "RUNNING" else -1
+        p = p if isinstance(p, (int, float)) else -1
+        light = st.get("light")
+        if isinstance(light, dict) and state in ("RUNNING", "PAUSED", "PARKING"):
+            if "look" in light:                # a look by name: an unknown name shows nothing of its own
+                if light["look"] in LOOKS:
+                    return "project", p, {"look": light["look"]}
+            else:
+                try:
+                    lk = clean_look(light)
+                    if lk.get("color"):
+                        return "project", p, lk
+                except (ValueError, TypeError):
+                    pass
         if state == "RUNNING":
-            p = (st.get("step") or {}).get("progress", -1)
-            return "running", (p if isinstance(p, (int, float)) else -1)
+            return "running", p, None
         if r.ended == "done":
-            return "done", -1
-        return "idle", -1
+            return "done", -1, None
+        return "launched", -1, None
 
     # ── the controller ─────────────────────────────────────────────
+    def _current(self) -> dict:
+        """The look on the strip now."""
+        if self.situation == "project" and self.project_look:
+            if "look" in self.project_look:
+                return self.look_of(self.project_look["look"])
+            return {"effect": "solid", **self.project_look}
+        return self.look_of(self.situation)
+
     def _frame(self, dev: Wled) -> dict:
         """The WLED state for the switches and the look."""
         status_on = self.white and self.status
@@ -213,19 +314,22 @@ class Lights:
         if not status_on:
             out["seg"] = [{"id": 0, "on": False}]
             return out
+        look = self._current()
+        color = look.get("color") or [255, 255, 255]
+        effect = look.get("effect") or "solid"
         seg = {"id": 0, "on": True, "frz": False}
-        if self.look == "running":
+        if effect == "progress":
             n = dev.length()
             fill = max(0.0, min(1.0, (self.progress if self.progress >= 0 else 0) / 100.0)) * n
+            dim = [round(c * 0.1) for c in color]
             px = []
             for i in range(n):
                 k = max(0.0, min(1.0, fill - i))      # this section's share of the bar
-                px.append([round(d + (b - d) * k) for d, b in zip(BLUE_DIM, BLUE)])
+                px.append([round(d + (b - d) * k) for d, b in zip(dim, color)])
             seg.update(fx=0, i=px)
-        elif self.look == "alert":
-            seg.update(fx=dev.effect("Blink"), sx=200, ix=128, col=[RED, OFF, OFF])
         else:
-            seg.update(fx=0, col=[{"idle": GREEN, "paused": YELLOW, "done": BLUE}[self.look], OFF, OFF])
+            fx = dev.effect(EFFECTS.get(effect, effect))
+            seg.update(fx=fx, col=[color, OFF, OFF], sx=look.get("speed", 128))
         out["seg"] = [seg]
         return out
 
@@ -238,13 +342,21 @@ class Lights:
             if dev is None:
                 continue
             try:
-                frame = self._frame(dev)
+                warn = ""
+                try:
+                    frame = self._frame(dev)
+                except ValueError:                     # a look names an effect this controller lacks
+                    warn = f"this light controller has no effect {self._current().get('effect')!r}: shown solid"
+                    look = self._current()
+                    frame = {"on": self.white, "bri": self.cfg["brightness"],
+                             "seg": [{"id": 0, "on": self.white and self.status, "frz": False, "fx": 0,
+                                      "col": [look.get("color") or [255, 255, 255], OFF, OFF]}]}
                 if frame != self._sent or time.time() - self._sent_at >= RESEND_S:
                     dev.send(frame)
                     self._sent, self._sent_at = frame, time.time()
                 if self.reachable is not True:
                     print(f"[lights] the light controller at {dev.base} answers", flush=True)
-                self.reachable, self.error = True, ""
+                self.reachable, self.error = True, warn
             except Exception as e:                     # noqa: BLE001 — the lights never stop the system
                 if self.reachable is not False:
                     print(f"[lights] the light controller at {dev.base} does not answer: {e}", flush=True)

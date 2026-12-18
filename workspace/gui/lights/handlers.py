@@ -4,7 +4,8 @@
                         status lights show, whether the controller answers
     POST /api/lights    any of: white, status, all (on/off now);
                         white_default, status_default (at start-up);
-                        brightness (1-255); host (the controller's address)
+                        brightness (1-255); host (the controller's address);
+                        looks {situation: {color, effect, speed} | null (default)}
 """
 import json
 
@@ -42,7 +43,17 @@ class LightsHandler(AuthedHandler):
             kw["brightness"] = int(d["brightness"])
         if "host" in d:
             kw["host"] = str(d["host"])
-        self.write(lights().set(**kw))
+        if "looks" in d:
+            kw["looks"] = d["looks"]
+        try:
+            self.write(lights().set(**kw))
+        except (ValueError, TypeError) as e:
+            raise tornado.web.HTTPError(400, str(e))
+
+    def write_error(self, status_code, **kwargs):
+        exc = kwargs.get("exc_info")
+        msg = exc[1].log_message if exc and isinstance(exc[1], tornado.web.HTTPError) and exc[1].log_message else self._reason
+        self.finish({"error": msg})
 
 
 def routes():
