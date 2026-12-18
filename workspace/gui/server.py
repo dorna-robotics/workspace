@@ -124,6 +124,7 @@ finally:
 import socketio as _socketio
 from gui.account import routes as account_routes
 from gui.ai.handlers import routes as ai_routes
+from gui.lights.handlers import routes as lights_routes
 
 # A project's GitHub: its private repository, versions and who has access (gui/orchestrator/github.py)
 from gui.orchestrator.github import github_routes
@@ -207,6 +208,8 @@ def make_app(port=5000):
         # ---- Account + on-device AI (gui/account, gui/ai) ----
         *account_routes(),
         *ai_routes(orch),
+        # ---- The camera frame's lights (gui/lights) ----
+        *lights_routes(),
 
         # ---- Orchestrator API (must be before catch-all) ----
         (r"/orchestrator/api/workspaces/status", WorkspacesStatusHandler, dict(orch=orch)),

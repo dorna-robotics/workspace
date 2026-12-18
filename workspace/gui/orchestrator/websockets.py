@@ -256,6 +256,14 @@ async def broadcast_status(orch: Orchestrator):
         # dead → NOT_LAUNCHED → no step → panel shows "No steps yet",
         # which is the correct cleared view.)
 
+        # The camera frame's status lights follow the same statuses
+        # (gui/lights) — with or without a browser open.
+        try:
+            from gui.lights.lights import lights
+            lights().follow(statuses)
+        except Exception:
+            pass
+
         if not _ws_clients:
             return
         msg = json.dumps({"type": "status", "statuses": statuses}, sort_keys=True)

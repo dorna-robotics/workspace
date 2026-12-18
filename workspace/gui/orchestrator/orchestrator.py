@@ -471,6 +471,12 @@ class Orchestrator:
         _stop_status_subscriber(self, name)
         # The operator ended it: a launch still starting has not failed.
         ws.boot = None
+        # ... and the status lights take the runtime leaving for a stop, not a crash.
+        try:
+            from gui.lights.lights import lights
+            lights().stop_asked(name)
+        except Exception:
+            pass
 
         if ws.is_remote():
             return self._proxy_cmd_to_node(ws, "kill")
