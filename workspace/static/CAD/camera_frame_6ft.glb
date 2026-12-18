@@ -1,0 +1,263 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 62052
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 10846,
+      "max": [
+        91.59003448486328,
+        95.6500015258789,
+        2.210080146789551
+      ],
+      "min": [
+        -92.44003295898438,
+        -1.2749801214795298e-12,
+        -3.2399799823760986
+      ]
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1758
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 313,
+      "max": [
+        1.6750541925430298,
+        95.63999938964844,
+        1.50003182888031
+      ],
+      "min": [
+        -1.6750271320343018,
+        92.13999938964844,
+        -2.0000455379486084
+      ]
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 36
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 8,
+      "max": [
+        91.42996215820312,
+        94.54000091552734,
+        1.4624794721603394
+      ],
+      "min": [
+        -91.43003845214844,
+        93.73999786376953,
+        1.2775205373764038
+      ]
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 28928
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 28928,
+      "byteLength": 1585
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 30513,
+      "byteLength": 99
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "camera_frame_6ft.glb.bin",
+      "byteLength": 30612
+    }
+  ],
+  "materials": [
+    {
+      "name": "Aluminum",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.6196078431372549,
+          0.6313725490196078,
+          0.6509803921568628,
+          1
+        ],
+        "roughnessFactor": 0.6,
+        "metallicFactor": 0
+      }
+    },
+    {
+      "name": "Camera_Black",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.12156862745098039,
+          0.12156862745098039,
+          0.12941176470588237,
+          1
+        ],
+        "roughnessFactor": 0.6,
+        "metallicFactor": 0
+      }
+    },
+    {
+      "name": "LED_Blue",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.050980392156862744,
+          0.25098039215686274,
+          0.8509803921568627,
+          1
+        ],
+        "roughnessFactor": 0.6,
+        "metallicFactor": 0
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "camera_frame_6ft_alu",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 0,
+              "attributes": {
+                "POSITION": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "camera_frame_6ft_cam",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 3
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 2,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 1,
+              "attributes": {
+                "POSITION": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "camera_frame_6ft_led",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 5
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 4,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 2,
+              "attributes": {
+                "POSITION": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "camera_frame_6ft_alu",
+      "rotation": [
+        0.7071067811865475,
+        0,
+        0,
+        0.7071067811865476
+      ],
+      "scale": [
+        10,
+        10,
+        10
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "camera_frame_6ft_cam",
+      "rotation": [
+        0.7071067811865475,
+        0,
+        0,
+        0.7071067811865476
+      ],
+      "scale": [
+        10,
+        10,
+        10
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "camera_frame_6ft_led",
+      "rotation": [
+        0.7071067811865475,
+        0,
+        0,
+        0.7071067811865476
+      ],
+      "scale": [
+        10,
+        10,
+        10
+      ],
+      "mesh": 2
+    }
+  ],
+  "scenes": [
+    {
+      "nodes": [
+        0,
+        1,
+        2
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_draco_mesh_compression"
+  ],
+  "extensionsRequired": [
+    "KHR_draco_mesh_compression"
+  ]
+}

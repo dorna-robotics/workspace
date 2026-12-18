@@ -118,6 +118,19 @@ table:
     child_anchor: "place"
     offset: [0, 0, 0, 0, 0, 0]
 
+# Overhead camera frame: spans the table's length on the bench centre line, its
+# feet bolted into the outermost plate hole rows (column 1 at the back, 20 at
+# the front). Blue LED bar on the -y side; the camera is integrated later.
+camera_frame:
+  type: "camera_frame_6ft"
+  attach:
+    parent_name: "fixture_plate_2"
+    parent_solid: "body"
+    parent_anchor: "E1"
+    child_solid: "body"
+    child_anchor: "hole_0"
+    offset: [0, 0, 0, 0, 0, 0]
+
 # Tool racks: the most that fit, one per 125 mm along the back plates' column 17, rows B and G.
 # Move or delete them in the Scene tab.
 tool_rack_1:

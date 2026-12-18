@@ -149,6 +149,15 @@ class PhMeterSite(_ProbeOps, DipSite):
             **prm
         )
 
+    def _dip_target(self):
+        """The rack on this site when its component is an adapter (so the
+        adapter's calibration points are this site's, as DosingSite does);
+        else the component itself, a rack whose anchors are the vessels."""
+        try:
+            return self._resolve_attached_component()
+        except RecipeError:
+            return self.component, "body"
+
     # ── Device pass-throughs ──────────────────────────────────────────
     # Resolved through the mounted tool, so the same recipe works with
     # the probe on any tool-changer slot.

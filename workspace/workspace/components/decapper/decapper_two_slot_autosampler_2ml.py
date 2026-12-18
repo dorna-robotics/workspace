@@ -38,7 +38,10 @@ class DecapperTwoSlotAutosampler2ml(DecapperTwoSlot):
     DEFAULTS = dict(
         anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "place": [0, 0, 38.5, 0, 0, 90], "top": [0, 0, 59.6, 0, 0, 90],
             "A1": [0, -20.5, 38.5, 0, 0, 90], "A2": [0, 20.5, 38.5, 0, 0, 90],
-            "hole_0": [0, 12.5, 0, 0, 0, 0], "hole_1": [0, -12.5, 0, 0, 0, 0]}},
+            "hole_0": [0, 12.5, 0, 0, 0, 0], "hole_1": [0, -12.5, 0, 0, 0, 0],
+            # calibration: the plate holes just past the jaws (outside the body), so the
+            # calibration block goes on with the decapper still screwed down
+            "clb_0": [0, 62.5, 0, 0, 0, 0], "clb_1": [0, -62.5, 0, 0, 0, 0]}},
         collision_box =
             {"body":[
                 {"pose":[0.0, 0.0, 59.6/2, 0.0, 0.0, 0.0], "scale":[70.0, 65.0, 59.6], "padding_enabled": True}   #[xyzabc] , [lx,ly,lz]
@@ -50,7 +53,7 @@ class DecapperTwoSlotAutosampler2ml(DecapperTwoSlot):
 
     def __init__(self, name: str, cfg: dict, workspace, **kwargs):
         # prm — own DEFAULTS only: the 1-slot / two-slot anchors (holes at
-        # +/-25, clb_*) do not exist on this unit
+        # +/-25) do not exist on this unit
         prm = deepcopy(self.DEFAULTS) # default
         merge(prm, cfg) # cfg
         merge(prm, kwargs) # kwargs
