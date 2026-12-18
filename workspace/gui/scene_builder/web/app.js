@@ -2796,7 +2796,8 @@ if (node) {
         for (const [n, cc] of Object.entries(comps)) {
           const t = String((cc && cc.type) || ""), o = objectsByName.get(n);
           if (!o || n === "core") continue;
-          if (/robot/.test(t) || (mode === "cal" && t !== "fixture_plate" && !/^table/.test(t))) hide.push(o);
+          // the overhead camera frame hangs over the whole bench: never in a top-down map
+          if (/robot/.test(t) || /^camera_frame/.test(t) || (mode === "cal" && t !== "fixture_plate" && !/^table/.test(t))) hide.push(o);
         }
         scene.traverse((o) => {
           if (/^__/.test(o.name || "")) hide.push(o);
