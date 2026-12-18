@@ -250,6 +250,8 @@ examples/*/data/
 uploads/
 # Images detections keep (display.client_save_img paths) — data, not source.
 captures/
+# What the server makes inside a project (the card's picture, thumb.png) — not source.
+.workspace/
 
 # Dorna's guides, skills and CLAUDE.md live in the private knowledge repo
 # (dorna-builder/knowledge); developers link them in here — see its README
