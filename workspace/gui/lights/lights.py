@@ -27,9 +27,16 @@ loads (wled.py), so the white light off takes the status lights with it,
 and the status lights on bring the white light on; ``status`` is kept as
 the operator left it, so the white light back on brings it back.
 
-Settings (~/.workspace/lights.json): the controller's address, whether
-each light is on when the system starts, the RGB brightness, the looks.
-Nothing is sent while no address is set.
+Settings (~/.workspace/lights.json): the controller's address, the
+frame (``frame``: core_500 by default), whether each light is on when
+the system starts, the RGB brightness, the looks. Nothing is sent while
+no address is set.
+
+The frame names its strip (STRIPS: the output pin, the sections, the
+colour order); before its first look a controller is set up to that
+strip (wled.py ``setup``), so a new controller out of the box shows the
+right colours over the whole bar. A frame with no strip here is left as
+its controller is set.
 """
 from __future__ import annotations
 
@@ -60,7 +67,14 @@ TEXT = {"alert": "Needs a person", "operator": "Operator asked for something", "
         "project": "The project's own light", "calibration": "Calibration running", "running": "Running",
         "done": "Run finished", "launched": "Launched, not started", "ready": "Ready"}
 EFFECTS = {"solid": "Solid", "blink": "Blink", "breathe": "Breathe"}     # ours → WLED's names; "progress" is ours
-DEFAULTS = {"host": "", "white_default": True, "status_default": True, "brightness": 255, "looks": {}}
+DEFAULTS = {"host": "", "frame": "core_500", "white_default": True, "status_default": True,
+            "brightness": 255, "looks": {}}
+# Each frame's RGB strip: the 24 V COB bar on the controller's IO16, in
+# sections (one WLED "LED" each), and its colour order.
+STRIPS = {
+    "core_500": {"pin": 16, "sections": 11, "order": "RGB"},
+}
+FRAMES = ("core_500", "core_1000")
 
 OFF = [0, 0, 0]
 RESEND_S = 60                  # the same frame again now and then: a rebooted controller, its own app
@@ -153,6 +167,7 @@ class Lights:
     # ── operator / AI ──────────────────────────────────────────────
     def snapshot(self) -> dict:
         return {"configured": bool(self.cfg["host"]), "host": self.cfg["host"],
+                "frame": self.cfg["frame"], "strip": STRIPS.get(self.cfg["frame"]),
                 "white": self.white, "status": self.white and self.status,
                 "white_default": self.cfg["white_default"], "status_default": self.cfg["status_default"],
                 "brightness": self.cfg["brightness"],
@@ -162,7 +177,9 @@ class Lights:
                 "reachable": self.reachable, "error": self.error}
 
     def set(self, white=None, status=None, all=None, white_default=None, status_default=None,
-            brightness=None, host=None, looks=None) -> dict:
+            brightness=None, host=None, looks=None, frame=None) -> dict:
+        if frame is not None and frame not in FRAMES:
+            raise ValueError(f"no frame {frame!r} (one of {', '.join(FRAMES)})")
         if looks is not None:
             if not isinstance(looks, dict):
                 raise ValueError("looks is {situation: {color, effect, speed} | null}")
@@ -196,6 +213,13 @@ class Lights:
                 self.cfg["host"] = str(host).strip()
                 self._dev = Wled(self.cfg["host"]) if self.cfg["host"] else None
                 self.reachable, self.error = None, ""
+                self._sent = None                     # a new controller: paint it now
+                save = True
+            if frame is not None:
+                self.cfg["frame"] = frame
+                if self._dev is not None:
+                    self._dev.ready = False           # set its strip up again
+                self._sent = None
                 save = True
             if looks is not None:
                 for n, spec in new.items():
@@ -343,6 +367,14 @@ class Lights:
                 continue
             try:
                 warn = ""
+                if not dev.ready:
+                    strip = STRIPS.get(self.cfg["frame"])
+                    if strip and dev.setup(strip["pin"], strip["sections"], strip["order"]):
+                        print(f"[lights] set the light controller at {dev.base} up for the "
+                              f"{self.cfg['frame']} strip: {strip['sections']} sections on IO{strip['pin']}, "
+                              f"{strip['order']}", flush=True)
+                        self._sent = None              # its outputs restarted: paint again
+                    dev.ready = True
                 try:
                     frame = self._frame(dev)
                 except ValueError:                     # a look names an effect this controller lacks

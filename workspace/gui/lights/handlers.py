@@ -5,6 +5,7 @@
     POST /api/lights    any of: white, status, all (on/off now);
                         white_default, status_default (at start-up);
                         brightness (1-255); host (the controller's address);
+                        frame (core_500 | core_1000: the strip it sets up);
                         looks {situation: {color, effect, speed} | null (default)}
 """
 import json
@@ -43,6 +44,8 @@ class LightsHandler(AuthedHandler):
             kw["brightness"] = int(d["brightness"])
         if "host" in d:
             kw["host"] = str(d["host"])
+        if "frame" in d:
+            kw["frame"] = str(d["frame"])
         if "looks" in d:
             kw["looks"] = d["looks"]
         try:
