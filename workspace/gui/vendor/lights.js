@@ -66,6 +66,7 @@
       panel.addEventListener("click", (e) => e.stopPropagation());
       panel.addEventListener("change", onChange);
       panel.addEventListener("submit", onHost);
+      panel.addEventListener("click", onStep);
       document.body.appendChild(panel);
     }
     const r = btn.getBoundingClientRect();
@@ -84,6 +85,15 @@
   function onChange(e) {
     const k = e.target?.dataset?.k;
     if (k) send({ [k]: e.target.checked });
+  }
+
+  // − / +: a tenth of full brightness a press, never below a tenth
+  function onStep(e) {
+    const b = e.target.closest?.("[data-bri]");
+    if (!b || !S) return;
+    const step = 255 / 10, cur = S.brightness, idx = Math.round(cur / step);      // tenths: 1..10
+    const next = Math.round(Math.max(1, Math.min(10, idx + (b.dataset.bri === "+" ? 1 : -1))) * step);
+    if (next !== cur) send({ brightness: next });
   }
 
   function onHost(e) {
@@ -124,6 +134,12 @@
         ${sw("all", "All lights", S.white && S.status)}
         ${sw("white", "White light", S.white, false, "The work light over the bench. Turning it off turns the status lights off too (they share its power).")}
         <div class="lights-status">${sw("status", "Status lights", S.status, false, "The coloured bar: what the system is doing. Turning it on turns the white light on too (they share its power).")}${now}</div>
+        <div class="lights-bri" title="The status lights' brightness (the white light is not dimmable)">
+          <span>Brightness</span>
+          <button class="btn btn-sm btn-icon" type="button" data-bri="-" aria-label="Dimmer"${busy || S.brightness <= 26 ? " disabled" : ""}>−</button>
+          <span class="lights-bri-val">${Math.round(S.brightness / 255 * 100)}%</span>
+          <button class="btn btn-sm btn-icon" type="button" data-bri="+" aria-label="Brighter"${busy || S.brightness >= 255 ? " disabled" : ""}>+</button>
+        </div>
       </div>
       <div class="lights-sub">When the system starts</div>
       <div class="lights-rows">

@@ -60,7 +60,7 @@ TEXT = {"alert": "Needs a person", "operator": "Operator asked for something", "
         "project": "The project's own light", "calibration": "Calibration running", "running": "Running",
         "done": "Run finished", "launched": "Launched, not started", "ready": "Ready"}
 EFFECTS = {"solid": "Solid", "blink": "Blink", "breathe": "Breathe"}     # ours → WLED's names; "progress" is ours
-DEFAULTS = {"host": "", "white_default": True, "status_default": True, "brightness": 200, "looks": {}}
+DEFAULTS = {"host": "", "white_default": True, "status_default": True, "brightness": 255, "looks": {}}
 
 OFF = [0, 0, 0]
 RESEND_S = 60                  # the same frame again now and then: a rebooted controller, its own app

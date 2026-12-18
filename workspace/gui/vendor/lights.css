@@ -29,3 +29,7 @@
 .lights-host { display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--muted); }
 .lights-host-row { display: flex; gap: var(--space-2); }
 .lights-host-row .input { flex: 1; min-width: 0; }
+.lights-bri { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: var(--text-sm); color: var(--text); }
+.lights-bri > span:first-child { flex: 1; }
+.lights-bri .btn { width: 44px; height: 44px; padding: 0; justify-content: center; font-size: var(--text-lg); }
+.lights-bri-val { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
