@@ -95,6 +95,8 @@ class PhMeter(Gripper):
         settle_n=3,                # consecutive readings that must agree
         settle_tolerance=0.08,     # ...within this many pH units
         settle_max_readings=20,    # give-up budget (~0.9 s per reading)
+        settle_min_s=0,            # never settled sooner than this after the dip (0: off)
+        settle_max_drift=None,     # max |slope| of the n readings, pH/min (None: off)
         # Calibration settles harder than a reading: calibrate() waits for
         # cal_settle_n readings within cal_settle_tolerance before it sets
         # the point, on a budget long enough that a buffer transfer should
@@ -103,6 +105,8 @@ class PhMeter(Gripper):
         cal_settle_n=5,              # consecutive readings that must agree
         cal_settle_tolerance=0.02,   # ...within this many pH units
         cal_settle_max_readings=120, # give-up budget, ~110 s
+        cal_settle_min_s=0,          # as settle_min_s, for calibration (0: off)
+        cal_settle_max_drift=None,   # as settle_max_drift, for calibration (None: off)
         # ``critical`` controls whether a non-sim, unreachable transition
         # pauses the runtime. A probe we can't read mid-run is a real fault
         # worth pausing for; set ``critical: false`` in scene yaml where the
@@ -141,6 +145,10 @@ class PhMeter(Gripper):
         self._cal_settle_n = int(prm["cal_settle_n"])
         self._cal_settle_tolerance = float(prm["cal_settle_tolerance"])
         self._cal_settle_max_readings = int(prm["cal_settle_max_readings"])
+        self._settle_min_s = float(prm["settle_min_s"] or 0)
+        self._settle_max_drift = None if prm["settle_max_drift"] is None else float(prm["settle_max_drift"])
+        self._cal_settle_min_s = float(prm["cal_settle_min_s"] or 0)
+        self._cal_settle_max_drift = None if prm["cal_settle_max_drift"] is None else float(prm["cal_settle_max_drift"])
         # what the last calibrate() calibrated on: {value, reading, settled, seconds}
         self.last_calibration = None
 
@@ -216,17 +224,22 @@ class PhMeter(Gripper):
         return self.probe.is_connected()
 
     def read(self, settle: bool = None, n: int = None, tolerance: float = None,
-             max_readings: int = None,
-             sim_return=Reading(status="ok", ph=7.000, raw="sim")):
+             max_readings: int = None, min_seconds: float = None,
+             max_drift_per_min: float = None,
+             sim_return=Reading(status="ok", ph=7.000, raw="sim"), on_reading=None):
         """THE reading call (``Reading`` or None).
 
         ``settle`` unset -> the component's ``settle`` setting (on unless
         scene yaml turns it off): block until ``n`` consecutive readings
-        agree within ``tolerance`` pH units, giving up after
-        ``max_readings``. Each unset tuning argument falls back to the
-        scene-yaml values (``settle_n`` / ``settle_tolerance`` /
-        ``settle_max_readings``). ``settle=False`` -> one instantaneous
-        reading.
+        agree within ``tolerance`` pH units — no sooner than
+        ``min_seconds`` and drifting no more than ``max_drift_per_min``
+        pH/min — giving up after ``max_readings``. Each unset tuning
+        argument falls back to the scene-yaml values (``settle_n`` /
+        ``settle_tolerance`` / ``settle_max_readings`` / ``settle_min_s``
+        / ``settle_max_drift``). ``settle=False`` -> one instantaneous
+        reading. ``on_reading(seconds, ph)``: optional, every reading of
+        the settle as it arrives, for a live display (driver
+        ``read_stable``); it changes nothing about the read.
         """
         settle = self._settle if settle is None else bool(settle)
         if not settle:
@@ -235,10 +248,13 @@ class PhMeter(Gripper):
             n=self._settle_n if n is None else n,
             tolerance=self._settle_tolerance if tolerance is None else tolerance,
             max_readings=self._settle_max_readings if max_readings is None else max_readings,
+            min_seconds=self._settle_min_s if min_seconds is None else min_seconds,
+            max_drift_per_min=self._settle_max_drift if max_drift_per_min is None else max_drift_per_min,
             sim_return=sim_return,
+            on_reading=on_reading,
         )
 
-    def calibrate(self, value: float, sim_return: bool = True):
+    def calibrate(self, value: float, sim_return: bool = True, on_reading=None):
         """Calibrate against the buffer the probe is sitting in — the point
         (low/mid/high) is picked from ``value``. Mid (~pH 7) must come
         first and WIPES the other points; the chip enforces it.
@@ -247,11 +263,15 @@ class PhMeter(Gripper):
         point on that still reading — and still sets it if the budget runs
         out. What it calibrated on is ``last_calibration``: {value, reading,
         settled, seconds}. Returns True/False (False: no reading, or the
-        chip refused), never raises."""
+        chip refused), never raises. ``on_reading``: as ``read``'s, for
+        the settle before the point is set."""
         t0 = time.monotonic()
         r = self.read(settle=True, n=self._cal_settle_n, tolerance=self._cal_settle_tolerance,
                       max_readings=self._cal_settle_max_readings,
-                      sim_return=Reading(status="ok", ph=float(value), raw="sim"))
+                      min_seconds=self._cal_settle_min_s,
+                      max_drift_per_min=self._cal_settle_max_drift,
+                      sim_return=Reading(status="ok", ph=float(value), raw="sim"),
+                      on_reading=on_reading)
         ok = r is not None and r.ok and self.probe.calibrate(value, sim_return=sim_return)
         self.last_calibration = {"value": value, "reading": r.ph if r is not None and r.ok else None,
                                  "settled": bool(r is not None and r.ok and r.settled is not False),

@@ -2,10 +2,23 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 import serial
 import serial.tools.list_ports
+
+
+def _slope_per_min(points: list[tuple[float, float]]) -> float:
+    """Least-squares slope of (seconds, pH) points, in pH per minute."""
+    k = len(points)
+    if k < 2:
+        return 0.0
+    mt = sum(t for t, _ in points) / k
+    mp = sum(p for _, p in points) / k
+    var = sum((t - mt) ** 2 for t, _ in points)
+    if var == 0:
+        return 0.0
+    return 60.0 * sum((t - mt) * (p - mp) for t, p in points) / var
 
 
 @dataclass
@@ -255,24 +268,52 @@ class AtlasPH:
         return self._parse_ph(lines, code)
 
     def read_stable(self, n: int = 3, tolerance: float = 0.02,
-                    max_readings: int = 20) -> Reading:
+                    max_readings: int = 20, min_seconds: float = 0.0,
+                    max_drift_per_min: Optional[float] = None,
+                    on_reading: Optional[Callable[[float, float], None]] = None) -> Reading:
         """Poll until ``n`` consecutive readings agree within ``tolerance``
         pH units (probe has settled), or give up after ``max_readings``.
         Returns the last reading either way; its ``settled`` says which
-        (True: n agreed, False: gave up)."""
-        window: list[float] = []
+        (True: settled, False: gave up).
+
+        Two optional extra conditions, both off by default:
+        ``min_seconds`` — never settled before this long after the first
+        reading (a fresh dip drifts for 15-30 s however flat a few
+        readings look); ``max_drift_per_min`` — the least-squares slope
+        of the ``n`` readings against time must be within this many pH
+        per minute, so a slow steady creep that fits inside ``tolerance``
+        is not taken for a still reading.
+
+        ``on_reading(seconds, ph)`` — optional, called with every valid
+        reading as it arrives (seconds since this call began), for a live
+        display. Observability only: it changes nothing about the loop,
+        and an exception in it is swallowed. Keep it fast — it runs
+        between two chip reads."""
+        window: list[tuple[float, float]] = []   # (monotonic s, pH)
         last = Reading("disconnected", None, "")
+        t0 = time.monotonic()
         for _ in range(max_readings):
             last = self.read()
             if not last.ok:
                 if not last.connected:
                     return last
                 continue
-            window.append(last.ph)
+            window.append((time.monotonic(), last.ph))
             window = window[-n:]
-            if len(window) == n and max(window) - min(window) <= tolerance:
-                last.settled = True
-                return last
+            if on_reading is not None:
+                try:
+                    on_reading(window[-1][0] - t0, last.ph)
+                except Exception:
+                    pass
+            if len(window) < n or time.monotonic() - t0 < min_seconds:
+                continue
+            phs = [p for _, p in window]
+            if max(phs) - min(phs) > tolerance:
+                continue
+            if max_drift_per_min is not None and abs(_slope_per_min(window)) > max_drift_per_min:
+                continue
+            last.settled = True
+            return last
         last.settled = False
         return last
 

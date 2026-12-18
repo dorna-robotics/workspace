@@ -44,7 +44,7 @@ class _ProbeOps:
 
     def read(self, settle: bool = None, n: int = None, tolerance: float = None,
              max_readings: int = None,
-             sim_return=Reading(status="ok", ph=7.000, raw="sim")):
+             sim_return=Reading(status="ok", ph=7.000, raw="sim"), on_reading=None):
         """A reading (``Reading`` or None). ``settle`` unset → the probe's
         ``settle`` setting: block until ``n`` consecutive readings agree
         within ``tolerance``, giving up after ``max_readings`` (each unset
@@ -52,9 +52,13 @@ class _ProbeOps:
         ``settle_max_readings``); ``False`` → one instantaneous reading.
         Call it AFTER ``immerse``: settling starts when the bulb hits
         liquid. A plain blocking call — a BT action wanting a checkpoint
-        sits behind ``rt.*`` like any other long step."""
+        sits behind ``rt.*`` like any other long step.
+        ``on_reading(seconds, ph)``: optional, every reading of the settle
+        as it arrives — a live display (``rt.op``); it changes nothing
+        about the read."""
         return self._probe().read(settle=settle, n=n, tolerance=tolerance,
-                                  max_readings=max_readings, sim_return=sim_return)
+                                  max_readings=max_readings, sim_return=sim_return,
+                                  on_reading=on_reading)
 
     def ph(self, settle: bool = None, sim_return: float = 7.000):
         """The pH value (float or None) — ``read`` with the same settle
@@ -73,7 +77,7 @@ class _ProbeOps:
         settled, seconds}, or None before the first."""
         return self._probe().last_calibration
 
-    def calibrate(self, value: float, sim_return: bool = True):
+    def calibrate(self, value: float, sim_return: bool = True, on_reading=None):
         """Calibrate against the buffer the probe is sitting in; the point
         (low / mid / high) is picked from ``value``. The chip's rule: mid
         (~pH 7) FIRST — it wipes the other points — then low (~4) and
@@ -87,7 +91,7 @@ class _ProbeOps:
             rcp["buffer_7"].calibrate(7.00)
             rcp["buffer_7"].retract()
         """
-        return self._probe().calibrate(value, sim_return=sim_return)
+        return self._probe().calibrate(value, sim_return=sim_return, on_reading=on_reading)
 
 
 class PhMeter(_ProbeOps, Recipe):

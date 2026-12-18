@@ -271,11 +271,17 @@ class EzoPHStation:
                 self._touch()
 
     def read_stable(self, n: int = 3, tolerance: float = 0.02, max_readings: int = 20,
-                    sim_return: Reading = Reading(status="ok", ph=7.000, raw="sim")) -> Optional[Reading]:
+                    min_seconds: float = 0.0, max_drift_per_min: Optional[float] = None,
+                    sim_return: Reading = Reading(status="ok", ph=7.000, raw="sim"),
+                    on_reading: Optional[Callable[[float, float], None]] = None) -> Optional[Reading]:
         """Poll until the probe settles — ``n`` consecutive readings
-        within ``tolerance`` pH units, or ``max_readings`` tries. The
+        within ``tolerance`` pH units (and, if set, no sooner than
+        ``min_seconds`` and drifting no more than ``max_drift_per_min``
+        pH/min — see the driver), or ``max_readings`` tries. The
         settling wait is the probe's, not the bus's: a freshly dipped
-        electrode needs seconds. In sim, returns ``sim_return``."""
+        electrode needs seconds. In sim, returns ``sim_return``.
+        ``on_reading(seconds, ph)``: every valid reading as it arrives, for
+        a live display — see the driver (never called in sim)."""
         if self.simulation:
             return sim_return
         with self._io_lock:
@@ -284,7 +290,10 @@ class EzoPHStation:
             self._touch()
             try:
                 r = self._driver.read_stable(n=n, tolerance=tolerance,
-                                             max_readings=max_readings)
+                                             max_readings=max_readings,
+                                             min_seconds=min_seconds,
+                                             max_drift_per_min=max_drift_per_min,
+                                             on_reading=on_reading)
                 if not r.connected:
                     self._set_state("down", "no reading")
                 return r
