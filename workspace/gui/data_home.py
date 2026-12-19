@@ -17,12 +17,24 @@ import os
 
 
 def _invoker():
-    """(name, pwd entry) of the sudo invoker, or (None, None)."""
+    """(name, pwd entry) of the user Workspace belongs to, or (None, None).
+
+    Run with sudo: the sudo invoker. Run as root without sudo (a root shell,
+    a boot service): the owner of this Workspace install, so the projects
+    folder and ~/.workspace stay that user's (/home/<user>/Downloads/projects)
+    and never move to /root. A plain user run: None (their own home)."""
+    import pwd
     user = os.environ.get("SUDO_USER", "").strip()
-    if user:
+    if user and user != "root":
         try:
-            import pwd
             return user, pwd.getpwnam(user)
+        except Exception:
+            pass
+    if os.geteuid() == 0:
+        try:
+            pw = pwd.getpwuid(os.stat(os.path.dirname(os.path.abspath(__file__))).st_uid)
+            if pw.pw_uid != 0:
+                return pw.pw_name, pw
         except Exception:
             pass
     return None, None

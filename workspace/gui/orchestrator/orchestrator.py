@@ -106,11 +106,10 @@ class Orchestrator:
         os.replace(tmp, REG_PATH)
         # The sudo-run server must not lock a plain dev run out of the
         # shared file: hand dir + file back to the invoking user.
-        user = os.environ.get("SUDO_USER", "").strip()
+        from gui.data_home import _invoker
+        user, pw = _invoker()
         if user and os.geteuid() == 0:
             try:
-                import pwd
-                pw = pwd.getpwnam(user)
                 os.chown(os.path.dirname(REG_PATH), pw.pw_uid, pw.pw_gid)
                 os.chown(REG_PATH, pw.pw_uid, pw.pw_gid)
             except Exception:
