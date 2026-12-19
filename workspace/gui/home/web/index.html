@@ -76,7 +76,9 @@
         <div class="field" data-pane="git" hidden>
           <label for="imUrl">Link to the project on GitHub</label>
           <input class="input" id="imUrl" type="url" placeholder="https://github.com/owner/repo" autocomplete="off"/>
-          <div class="im-note">This makes a new repository for the project in Dorna's GitHub. Your repository is only read, never changed: Get latest brings in its new changes, but anything changed or saved on this system goes to the new repository, not to yours.</div>
+          <div class="im-note" id="imNoteNew">This makes a new repository for the project in Dorna's GitHub. Your repository is only read, never changed: Get latest brings in its new changes, but anything changed or saved on this system goes to the new repository, not to yours.</div>
+          <div class="im-note" id="imNoteOrg" hidden>This repository is in Dorna's organization, so the project keeps using it: Get latest brings in its changes and Save to GitHub saves to it. No new repository is made.</div>
+          <label class="switch im-gh" id="imNewRepoRow" hidden><input type="checkbox" id="imNewRepo"/><span>Create a new repository for it instead</span></label>
         </div>
         <div class="field" data-pane="zip" hidden>
           <div class="im-drop" id="imDrop">

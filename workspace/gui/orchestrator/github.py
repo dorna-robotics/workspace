@@ -37,6 +37,15 @@ GitHub holds the versions people chose to keep.
     access(name) / grant(name, user, can_edit) / revoke(name, user)
                                  people's own GitHub accounts on the repository
 
+A project added from a link to a repository already in Dorna's organization
+(github.com/dorna-robotics/<repo>) keeps that repository: link() notes it in
+the project's own .git/config (``workspace.githubRepo``, and the branch it
+came on as ``workspace.githubBranch``), and every fetch, pull and push goes
+there instead of to ``<account>_<project>``. The token is asked for that
+repository by name (``repo``); Dorna's agent reaches every repository in the
+organization. Its name is never changed by a project rename. Ticking "Create
+a new repository for it" on the import leaves it unlinked, like any other.
+
 The project's own remotes (origin — where it was imported from) are never
 touched: the repository is reached by URL and fetched into
 ``refs/remotes/dorna/main``. Everything here blocks — the handlers run it in
@@ -48,6 +57,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import shutil
 import threading
 from typing import Dict, List, Optional
@@ -56,6 +66,10 @@ from gui.orchestrator.handlers import AuthedHandler, _run_state, _status_pool
 from gui.orchestrator.project_git import GitError, _commit, _git
 
 REF = "refs/remotes/dorna/main"
+ORG = "dorna-robotics"
+LINK_KEY, BRANCH_KEY = "workspace.githubRepo", "workspace.githubBranch"
+_ORG_URL_RE = re.compile(r"^(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)"
+                         + ORG + r"/([\w.-]+?)(?:\.git)?/?$", re.I)
 NET_TIMEOUT_S = 120
 TOKEN_TIMEOUT_S = 30
 
@@ -94,16 +108,49 @@ def _lock(d: str) -> threading.Lock:
     return _LOCKS.setdefault(os.path.realpath(d), threading.Lock())
 
 
+# ── a repository already in Dorna's organization ────────────────────────
+def org_repo(url: str) -> Optional[str]:
+    """"dorna-robotics/<repo>" when ``url`` links a repository in Dorna's
+    organization on GitHub, else None."""
+    m = _ORG_URL_RE.match((url or "").strip())
+    return f"{ORG}/{m.group(1)}" if m else None
+
+
+def link(d: str, repo: str) -> None:
+    """The project in ``d`` keeps ``repo`` (dorna-robotics/<repo>) as its GitHub
+    repository, on the branch it was cloned on."""
+    _git(d, "config", LINK_KEY, repo)
+    rc, branch, _ = _git(d, "symbolic-ref", "--short", "-q", "HEAD", check=False)
+    _git(d, "config", BRANCH_KEY, branch.strip() if rc == 0 and branch.strip() else "main")
+
+
+def linked(d: str) -> str:
+    """The organization repository the project keeps ("" when it has its own)."""
+    if not d or not os.path.isdir(os.path.join(d, ".git")):
+        return ""
+    rc, out, _ = _git(d, "config", "--get", LINK_KEY, check=False)
+    return out.strip() if rc == 0 else ""
+
+
+def _linked_branch(d: str) -> str:
+    rc, out, _ = _git(d, "config", "--get", BRANCH_KEY, check=False)
+    return (out.strip() if rc == 0 else "") or "main"
+
+
 # ── the account server's token ──────────────────────────────────────────
-def _repo(name: str) -> dict:
-    """{url, remote, token, expires_at} for this project's repository."""
+def _repo(name: str, d: str = "") -> dict:
+    """{url, remote, token, expires_at, branch} for this project's repository:
+    its own ``<account>_<project>``, or the organization repository it keeps
+    (linked)."""
+    repo = linked(d)
     from gui.account import account
     from gui.account.client import _http
     tok = account.token()
     if not tok:
         raise GitError("Log in to use GitHub.")
     try:
-        code, j = _http("POST", "/s/device/api/github/token", {"project": name}, token=tok,
+        code, j = _http("POST", "/s/device/api/github/token",
+                        {"project": name, **({"repo": repo} if repo else {})}, token=tok,
                         timeout=TOKEN_TIMEOUT_S)
     except OSError:
         raise GitError("The Dorna account server can't be reached — check this system's network.")
@@ -112,6 +159,9 @@ def _repo(name: str) -> dict:
         raise GitError("This system isn't logged in any more — log in again.")
     if code != 200 or not isinstance(j, dict) or not j.get("token"):
         raise GitError((j or {}).get("error") if isinstance(j, dict) else f"the account server answered {code}")
+    if repo:                                 # the repository it keeps, whatever the server named
+        j = {**j, "url": f"https://github.com/{repo}", "remote": f"https://github.com/{repo}.git",
+             "branch": _linked_branch(d)}
     _URLS[name] = j.get("url") or ""
     return j
 
@@ -147,6 +197,7 @@ class _Auth:
 
     def __init__(self, repo: dict):
         self.remote = repo["remote"]
+        self.branch = repo.get("branch") or "main"
         self._tok = repo["token"]
         self._basic = base64.b64encode(f"x-access-token:{self._tok}".encode()).decode()
         self.env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader",
@@ -164,7 +215,7 @@ class _Auth:
 
 def _fetch(d: str, auth: _Auth) -> Optional[str]:
     """The repository's main into REF; None while it has nothing yet."""
-    rc, _, err = auth.git(d, "fetch", "--no-tags", "-q", auth.remote, f"+refs/heads/main:{REF}", check=False)
+    rc, _, err = auth.git(d, "fetch", "--no-tags", "-q", auth.remote, f"+refs/heads/{auth.branch}:{REF}", check=False)
     if rc:
         err = auth.scrub(err)
         if "couldn't find remote ref" in err.lower():
@@ -268,7 +319,7 @@ def state(d: str, name: str, fetch: bool = True) -> dict:
         remote = None
         if fetch:                      # GitHub out of reach: the project's own state still shows
             try:
-                repo = _repo(name)
+                repo = _repo(name, d)
                 out["url"] = repo.get("url") or out["url"]
                 if own:
                     remote = _fetch(d, _Auth(repo))
@@ -367,7 +418,7 @@ def _start(d: str, name: str) -> None:
     if not name:
         return
     try:
-        repo = _repo(name)
+        repo = _repo(name, d)
         if repo.get("made_by") != "website":
             return
         remote = _fetch(d, _Auth(repo))
@@ -462,9 +513,9 @@ def push(d: str, name: str) -> dict:
         if not _own(d) or not _rev(d, "HEAD"):
             raise ValueError("Save a version first — there is nothing to push yet.")
         _branch(d)
-        repo = _repo(name)
+        repo = _repo(name, d)
         auth = _Auth(repo)
-        rc, out, err = auth.git(d, "push", "--porcelain", auth.remote, "HEAD:refs/heads/main", check=False)
+        rc, out, err = auth.git(d, "push", "--porcelain", auth.remote, f"HEAD:refs/heads/{auth.branch}", check=False)
         if rc:
             text = auth.scrub(err or out)
             if "rejected" in text or "non-fast-forward" in text or "fetch first" in text:
@@ -500,8 +551,8 @@ def first_version(d: str, name: str, email: str = "") -> str:
     if unpushed:
         return f"pushed {push(d, name)['short']}"
     with _lock(d):
-        auth = _Auth(_repo(name))
-        rc, out, err = auth.git(d, "ls-remote", auth.remote, "refs/heads/main", check=False)
+        auth = _Auth(_repo(name, d))
+        rc, out, err = auth.git(d, "ls-remote", auth.remote, f"refs/heads/{auth.branch}", check=False)
         if rc:
             raise GitError(f"couldn't read the project's GitHub repository: {auth.scrub(err).strip()[-300:]}")
         there = bool(out.strip())
@@ -534,7 +585,7 @@ def _continue_website(d: str, name: str, email: str) -> str:
             return "on GitHub"
         _git(d, "init", "-q", "-b", "main")
         try:
-            top = _fetch(d, _Auth(_repo(name)))
+            top = _fetch(d, _Auth(_repo(name, d)))
         except GitError:
             shutil.rmtree(os.path.join(d, ".git"), ignore_errors=True)   # made just now
             raise
@@ -651,7 +702,7 @@ def panel_version(d: str, name: str, fetch: bool = True) -> dict:
     if fetch:
         try:
             with _lock(d):
-                _fetch(d, _Auth(_repo(name)))
+                _fetch(d, _Auth(_repo(name, d)))
             ok = True
         except GitError as e:
             ok, err = False, str(e)
@@ -699,7 +750,7 @@ def conflicts(d: str, name: str) -> dict:
     with _lock(d):
         if not _own(d) or not _rev(d, "HEAD"):
             raise ValueError("Save a version first.")
-        remote = _fetch(d, _Auth(_repo(name)))
+        remote = _fetch(d, _Auth(_repo(name, d)))
         head = _rev(d, "HEAD")
         ahead, behind = _counts(d, remote)
         out = {"behind": behind, "ahead": ahead, "unsaved": _changes(d), "conflicts": []}
@@ -769,7 +820,7 @@ def pull(d: str, name: str, email: str = "", resolved: Optional[Dict[str, Option
     with _lock(d):
         if not _own(d):
             raise ValueError("Save a version first — then Pull brings GitHub's changes in.")
-        auth = _Auth(_repo(name))
+        auth = _Auth(_repo(name, d))
         remote = _fetch(d, auth)
         head = _rev(d, "HEAD")
         if head:

@@ -511,6 +511,19 @@ imDrop.addEventListener("drop", (e) => {
   showErr("imErr", ""); imSetZip(f);
 });
 
+// A link to a repository in Dorna's organization: the project keeps it, unless
+// "Create a new repository for it instead" is ticked (gui/orchestrator/github.py org_repo)
+const ORG_URL_RE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)dorna-robotics\/[\w.-]+?(?:\.git)?\/?$/i;
+function imOrgLink() { return ORG_URL_RE.test($("imUrl").value.trim()); }
+function imSyncOrg() {
+  const org = imOrgLink(), fresh = org && $("imNewRepo").checked;
+  $("imNewRepoRow").hidden = !org;
+  $("imNoteOrg").hidden = !org || fresh;
+  $("imNoteNew").hidden = org && !fresh;
+}
+$("imUrl").addEventListener("input", imSyncOrg);
+$("imNewRepo").addEventListener("change", imSyncOrg);
+
 // Also save it to GitHub: only ticked does the project's first version go to GitHub
 function imGhWanted() { return loggedIn && $("imGh").checked; }
 async function imImport(send) {
@@ -523,7 +536,9 @@ async function imImport(send) {
     $("imZip").value = ""; imSetZip(null);
     imOther = null; imFoundLoaded = false;
     const names = (r.added || []).map((a) => a.name).join(", ");
-    toast(`Imported ${names}. ` + (gh ? "Its first version is being saved to GitHub."
+    $("imNewRepo").checked = false; imSyncOrg();
+    toast(`Imported ${names}. ` + (r.repo ? `It keeps using ${r.repo} on GitHub.`
+      : gh ? "Its first version is being saved to GitHub."
       : loggedIn ? "It is not on GitHub until you press Save to GitHub." : ""), "ok");
     await loadProjects(); await refreshStatuses();
   } catch (e) { showErr("imErr", String(e.message || e)); }
@@ -544,7 +559,8 @@ $("imGo").addEventListener("click", () => busy($("imGo"), "Importing…", async 
   if (importKind === "git") {
     const url = $("imUrl").value.trim();
     if (!url) { showErr("imErr", "Paste the project's GitHub link first."); return; }
-    return imImport(() => home("/import/git", { method: "POST", body: JSON.stringify({ url, name, save_to_github }) }));
+    const new_repo = imOrgLink() && $("imNewRepo").checked;
+    return imImport(() => home("/import/git", { method: "POST", body: JSON.stringify({ url, name, save_to_github, new_repo }) }));
   }
   const path = $("imPath").value.trim();
   if (!path) { showErr("imErr", "Choose a project from the list, or press Browse… to find its folder."); return; }

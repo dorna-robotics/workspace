@@ -10,7 +10,9 @@
     POST /home/api/projects/<n>/copy          {name?}
     POST /home/api/projects/<n>/delete        {confirm: <the project's name>}
     POST /home/api/new                        {chassis: core_500|core_1000, name?}
-    POST /home/api/import/git                 {url, name?}
+    POST /home/api/import/git                 {url, name?, new_repo?}  (a dorna-robotics
+                                              repository stays the project's GitHub
+                                              repository unless new_repo is true)
     POST /home/api/import/zip                 multipart "file" (+ name?)
     POST /home/api/import/path                {path, name?}
          (each import: save_to_github, default true; false = nothing goes to GitHub
@@ -271,7 +273,8 @@ class ImportHandler(_Base):
         def jargs():
             b = self.body()
             self.save_to_github = _flag(b.get("save_to_github", True))
-            return (str(b.get(key) or ""), str(b.get("name") or ""), self.save_to_github)
+            out = (str(b.get(key) or ""), str(b.get("name") or ""), self.save_to_github)
+            return out + (_flag(b.get("new_repo", False)),) if kind == "git" else out
         await self.run(fn, jargs)
 
 

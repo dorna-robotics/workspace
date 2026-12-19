@@ -712,7 +712,10 @@ GIT_URL_RE = re.compile(r"^(https://[\w.-]+/[\w.~/-]+?|git@[\w.-]+:[\w.~/-]+?)(\
 
 
 @locked
-def import_git(orch, url: str, name: str = "", github: bool = True) -> Dict:
+def import_git(orch, url: str, name: str = "", github: bool = True, new_repo: bool = False) -> Dict:
+    """A project from a repository link. A repository already in Dorna's
+    organization stays the project's GitHub repository (github.link) unless
+    ``new_repo``: then it gets its own, as every other import does."""
     url = (url or "").strip()
     if not GIT_URL_RE.match(url):
         raise ProjectError("Paste a repository link, e.g. https://github.com/<owner>/<repo>.")
@@ -734,11 +737,22 @@ def import_git(orch, url: str, name: str = "", github: bool = True) -> Dict:
         shutil.rmtree(target, ignore_errors=True)
         msg = (p.stderr or p.stdout).strip().splitlines()
         raise ProjectError("git clone failed: " + (msg[-1] if msg else f"exit {p.returncode}"))
+    from . import github as G
+    org = None if new_repo else G.org_repo(url)
+    if org:
+        try:
+            G.link(target, org)      # before registering: the first version goes to this repository
+        except G.GitError as ex:
+            shutil.rmtree(target, ignore_errors=True)
+            raise ProjectError(f"Couldn't keep {org} as the project's repository: {ex}")
     try:
-        return {"status": "ok", "added": _titled(orch, _register_found(orch, target, name, github), name, typed)}
+        out = {"status": "ok", "added": _titled(orch, _register_found(orch, target, name, github), name, typed)}
     except ProjectError:
         shutil.rmtree(target, ignore_errors=True)
         raise
+    if org:
+        out["repo"] = org
+    return out
 
 
 @locked
@@ -869,8 +883,8 @@ def rename_project(orch, name: str, new: str) -> Dict:
     # GitHub first: a name GitHub already has stops the rename before anything moves.
     # Any other GitHub trouble only means GitHub keeps the old name (said in the answer).
     from . import github as G
-    try:
-        gh_kept = G.rename_repo(name, new)
+    try:                                   # a kept organization repository keeps its name
+        gh_kept = "" if G.linked(project_dir(ws)) else G.rename_repo(name, new)
     except G.GitError as ex:
         raise ProjectError(str(ex))
     why = folder_owned(orch, name)
