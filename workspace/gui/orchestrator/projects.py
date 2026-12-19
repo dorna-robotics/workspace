@@ -724,21 +724,36 @@ def import_git(orch, url: str, name: str = "", github: bool = True, new_repo: bo
     name = check_name(name) if name else unique_name(orch, base)
     target = _free_target(orch, name)
     env = ["GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10"]
+    from . import github as G
+    in_org = G.org_repo(url)
+    auth, secret, src = None, None, url
+    if in_org:                               # Dorna's repositories are private: the account's token
+        try:
+            auth = G.clone_auth(in_org)
+        except G.GitError as ex:
+            raise ProjectError(f"Couldn't download {in_org}: {ex}")
+        secret, src = auth.env, f"https://github.com/{in_org}.git"
     user, _ = _invoker()
-    cmd = ["env", *env, "git", "clone", "--", url, target]
+    cmd = ["env", *env, "git", "clone", "--", src, target]
     if os.geteuid() == 0 and user:
-        cmd = ["sudo", "-u", user, "-H", *cmd]
+        keep = [f"--preserve-env={','.join(secret)}"] if secret else []
+        cmd = ["sudo", *keep, "-u", user, "-H", *cmd]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+                           env=dict(os.environ, **secret) if secret else None)
     except subprocess.TimeoutExpired:
         shutil.rmtree(target, ignore_errors=True)
         raise ProjectError("git clone took longer than 5 minutes.")
     if p.returncode != 0:
         shutil.rmtree(target, ignore_errors=True)
         msg = (p.stderr or p.stdout).strip().splitlines()
-        raise ProjectError("git clone failed: " + (msg[-1] if msg else f"exit {p.returncode}"))
-    from . import github as G
-    org = None if new_repo else G.org_repo(url)
+        last = auth.scrub(msg[-1]) if (auth and msg) else (msg[-1] if msg else f"exit {p.returncode}")
+        if "could not read Username" in last or "not found" in last.lower():
+            last = (f"{in_org} isn't one this system's account can reach." if in_org else
+                    "the repository is private or doesn't exist. Only public repositories and "
+                    "Dorna's own (github.com/dorna-robotics/…) can be imported by link.")
+        raise ProjectError("git clone failed: " + last)
+    org = None if new_repo else in_org
     if org:
         try:
             G.link(target, org)      # before registering: the first version goes to this repository

@@ -138,11 +138,11 @@ def _linked_branch(d: str) -> str:
 
 
 # ── the account server's token ──────────────────────────────────────────
-def _repo(name: str, d: str = "") -> dict:
+def _repo(name: str, d: str = "", repo: str = "") -> dict:
     """{url, remote, token, expires_at, branch} for this project's repository:
     its own ``<account>_<project>``, or the organization repository it keeps
-    (linked)."""
-    repo = linked(d)
+    (linked, or ``repo`` for one not downloaded yet)."""
+    repo = repo or linked(d)
     from gui.account import account
     from gui.account.client import _http
     tok = account.token()
@@ -161,9 +161,16 @@ def _repo(name: str, d: str = "") -> dict:
         raise GitError((j or {}).get("error") if isinstance(j, dict) else f"the account server answered {code}")
     if repo:                                 # the repository it keeps, whatever the server named
         j = {**j, "url": f"https://github.com/{repo}", "remote": f"https://github.com/{repo}.git",
-             "branch": _linked_branch(d)}
+             "branch": _linked_branch(d) if d else "main"}
     _URLS[name] = j.get("url") or ""
     return j
+
+
+def clone_auth(repo: str) -> "_Auth":
+    """The token for downloading ``repo`` (dorna-robotics/<repo>, private): what
+    git needs to clone it — the token stays in the environment, never in the
+    clone's config."""
+    return _Auth(_repo(repo.split("/", 1)[-1], repo=repo))
 
 
 def rename_repo(old: str, new: str) -> str:
