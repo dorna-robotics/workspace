@@ -719,6 +719,11 @@ def import_git(orch, url: str, name: str = "", github: bool = True, new_repo: bo
     url = (url or "").strip()
     if not GIT_URL_RE.match(url):
         raise ProjectError("Paste a repository link, e.g. https://github.com/<owner>/<repo>.")
+    if re.match(r"^(?:https?://(?:www\.)?github\.com/|git@github\.com:|ssh://git@github\.com/)dorna-builder/", url, re.I):
+        # the account's own repositories (<code>_<project>): the project keeps
+        # that repository and its name, downloaded with the account's token
+        from .github_import import import_project
+        return import_project(orch, url, name, github=github)
     base = re.sub(r"\.git/?$", "", url.rstrip("/")).rsplit("/", 1)[-1].rsplit(":", 1)[-1]
     typed = name
     name = check_name(name) if name else unique_name(orch, base)

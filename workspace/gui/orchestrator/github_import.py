@@ -175,7 +175,7 @@ def _mains(target: str) -> List[Tuple[str, str]]:
     return out
 
 
-def import_project(orch, link: str, name: str = "", label: str = "") -> Dict:
+def import_project(orch, link: str, name: str = "", label: str = "", github: bool = True) -> Dict:
     from gui.account import account
     from gui.orchestrator import projects as P
     owner, repo = parse(link)
@@ -196,6 +196,9 @@ def import_project(orch, link: str, name: str = "", label: str = "") -> Dict:
             raise ValueError(f"A project from your Dorna repositories keeps its name ({project}) — "
                              "that is how systems on the account share it. Leave the name empty.")
         name = P.check_name(project)
+        if name in orch.workspaces:
+            raise ValueError(f"{name} is already on this system, and it already uses this repository: "
+                             "open it from the projects page (Pull brings in the latest versions).")
     else:
         name = P.check_name(name) if name else P.unique_name(orch, project)
     target = P._free_target(orch, name)
@@ -229,8 +232,8 @@ def import_project(orch, link: str, name: str = "", label: str = "") -> Dict:
             raise ValueError(f"{owner}/{repo} isn't a Workspace project: {'; '.join(bad)}. "
                              "A project folder holds main.py, launch.yaml and the files launch.yaml names.")
     bench = _bench(target)
-    added = [P._register(orch, name + suffix, m, label=label) for suffix, m in mains]
-    if dorna or not mains[0][0]:             # one project: its first version on GitHub
+    added = [P._register(orch, name + suffix, m, label=label, github=github) for suffix, m in mains]
+    if github and (dorna or not mains[0][0]):   # one project: its first version on GitHub
         from gui.orchestrator import github as G
         G.kick(orch)
     return {"status": "ok", "added": added, "how": how, "bench": bench, "repo": f"{owner}/{repo}"}
