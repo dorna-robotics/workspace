@@ -81,23 +81,23 @@ class Shaker4slot(Shaker):
         }
 
 
-# falcon_shaker: the same four-slot head with its top plate raised 40 mm: 100 mm standoffs
+# falcon_shaker: the same four-slot head with its top plate raised 30 mm: 90 mm standoffs
 # instead of 60, so the top plate (and its four bores and the two M5 holes)
-# sits at 104 - 116 instead of 64 - 76. Base, drive block, hub, fingers and
+# sits at 94 - 106 instead of 64 - 76. Base, drive block, hub, fingers and
 # place_1..4 / A1..A4 (the finger top face, z = 37) are unchanged.
 # Mesh: falcon_shaker_rotating.glb — shaker_rotating.glb with everything above
-# z = 58 (the post tops and the top plate) moved up 40.
+# z = 58 (the post tops and the top plate) moved up 30.
 @register("falcon_shaker")
 class FalconShaker(Shaker4slot):
-    RAISE = 40.0   # mm the top plate went up
+    RAISE = 30.0   # mm the top plate went up
     DEFAULTS = deepcopy(Shaker4slot.DEFAULTS)
     _r = DEFAULTS["anchors"]["rotating"]
     for _k in ("clb_0", "clb_1", "top"):
         _r[_k] = [_r[_k][0], _r[_k][1], _r[_k][2] + RAISE, *_r[_k][3:]]
-    # the head's box: base plate (z -4) to the raised top face (z 116)
+    # the head's box: base plate (z -4) to the raised top face (z 106)
     DEFAULTS["collision_box"]["rotating"] = [
-        {"pose": [-5.85, 82.0, 56.0, 0.0, 0.0, 0.0],
-         "scale": [81.7, 164.0, 120.0], "padding_enabled": True},
+        {"pose": [-5.85, 82.0, 51.0, 0.0, 0.0, 0.0],
+         "scale": [81.7, 164.0, 110.0], "padding_enabled": True},
     ]
     del _r, _k
 
