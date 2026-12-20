@@ -172,9 +172,14 @@ class Runner:
         core.update_pose()
         return {"tool": None, "removed": gone}
 
-    def _station(self, h):
+    def _station(self, h, clb=None):
+        """(recipe, the solid that carries ``clb``, probe, probe solid). The
+        clb anchors can sit on a sub-solid (shaker_4slot's on ``rotating``),
+        as ProbeCalibration._solid_for finds them."""
         r = self.rcp[h]
         sol = r.component.assembly.get(getattr(r, "target_solid_name", "body")) or r.component.assembly["body"]
+        if clb is not None and clb not in sol.anchors:
+            sol = next((s for s in r.component.assembly.values() if clb in s.anchors), sol)
         tool = self.core.current_tool()
         if tool is None:
             raise RuntimeError("no probe mounted")
@@ -204,7 +209,7 @@ class Runner:
         own wrist angle: the one whose j5 there is nearest the wrist the
         station is worked at — a tool rack's latch, else the station
         recipe's ref_joints (the branch its gripper works it at)."""
-        r, sol, tool, tb = self._station(h)
+        r, sol, tool, tb = self._station(h, clb)
         ref = self._latch_j5(r, sol) if self.is_rack(h) else None
         if ref is None:
             ref = float(r.ref_joints[5])
@@ -225,7 +230,7 @@ class Runner:
     def lift(self, h, clb, tool_anchor=None):
         """Unplanned retreat from ``clb`` so the next planned move can start:
         LIFT_MM out along its axis, or a tool rack's way out of its seat."""
-        r, sol, tool, tb = self._station(h)
+        r, sol, tool, tb = self._station(h, clb)
         tool_anchor = tool_anchor or self.wrist(h, clb)
         path = RACK_LIFT if self.is_rack(h) else [[0, 0, LIFT_MM]]
         for off in path:
