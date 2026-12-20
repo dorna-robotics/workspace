@@ -48,6 +48,8 @@ STATUS_S = 0.25
 LIFT_MM = 150.0
 # A tool rack's jig is in its tool seat: up off the jig, then out of the rack's open front.
 RACK_LIFT = [[0, 0, 20], [0.0, 130.0, 40]]
+# A tool rack is probed at this many probe angles (veracyte's calibration notebook).
+RACK_YAWS = 4
 
 
 class Runner:
@@ -184,28 +186,48 @@ class Runner:
                             base_distance=r.base_distance, rail_step=r.rail_step, rail_span=r.rail_span,
                             ref_joints=r.ref_joints, left_approach=r.left_approach)
 
+    def _latch_j5(self, r, sol):
+        """A tool rack: the wrist (j5) the tool changer latches at (its robot
+        side's tool_changer_connection on the rack's ``place``, as
+        ToolRack.pick drives it). NOT ref_joints[5]: that is the bare flange
+        at clb_0, 90 deg away."""
+        core = self.core
+        J, C = core.IK(target_solid=sol, target_anchor="place", target_offset=[0, 0, 0, 0, 0, 0],
+                       tool_solid=core.tool_changer_robot_side, tool_anchor="tool_changer_connection",
+                       tool_offset=[0, 0, 0, 0, 0, 0], base_distance=r.base_distance,
+                       rail_step=r.rail_step, rail_span=r.rail_span, ref_joints=r.ref_joints,
+                       left_approach=r.left_approach)
+        return float(J[5]) if C == 2 else None
+
     def wrist(self, h, clb):
         """The mounted probe's tcp_<deg> that works ``clb`` at the station's
-        own wrist angle: the one whose j5 there is nearest the station
+        own wrist angle: the one whose j5 there is nearest the wrist the
+        station is worked at — a tool rack's latch, else the station
         recipe's ref_joints (the branch its gripper works it at)."""
         r, sol, tool, tb = self._station(h)
+        ref = self._latch_j5(r, sol) if self.is_rack(h) else None
+        if ref is None:
+            ref = float(r.ref_joints[5])
         best = None
         for a in sorted(k for k in tb.anchors if k.startswith("tcp_")):
             J, C = self._ik(r, sol, clb, tb, a, [0, 0, 0, 0, 0, 0])
             if C == 2:
-                d = abs((J[5] - r.ref_joints[5] + 180) % 360 - 180)
+                d = abs((J[5] - ref + 180) % 360 - 180)
                 if best is None or d < best[0]:
                     best = (d, a)
         if best is None:
             raise RuntimeError(f"no tcp_<deg> of {tool.type} reaches {h} {clb}")
         return best[1]
 
+    def is_rack(self, h):
+        return type(self.rcp[h]).__name__ == "ToolRack"
+
     def lift(self, h, clb, tool_anchor=None):
         """Unplanned retreat from ``clb`` so the next planned move can start:
         LIFT_MM out along its axis, or a tool rack's way out of its seat."""
         r, sol, tool, tb = self._station(h)
         tool_anchor = tool_anchor or self.wrist(h, clb)
-        path = RACK_LIFT if type(r).__name__ == "ToolRack" else [[0, 0, LIFT_MM]]
+        path = RACK_LIFT if self.is_rack(h) else [[0, 0, LIFT_MM]]
         for off in path:
             J, C = self._ik(r, sol, clb, tb, tool_anchor, list(off) + [0, 0, 0])
             if C != 2:
@@ -225,10 +247,17 @@ class Runner:
         r = self.rcp[h]
         a = self.wrist(h, clb)
         print(f"{h} {clb}: {mode} with {self.tool_name()} at {a}")
-        res = ProbeCalibration(r, tool_anchor=a, mode=mode).calibrate_clb_anchor(clb)
+        kw = {}
+        if mode == "precise" and self.is_rack(h):
+            # a tool rack: RACK_YAWS probe angles — the position plus the wrist
+            # (j5) correction the tool changer mates with — leaving through the
+            # rack's open front before each turn of the wrist
+            kw = dict(yaws=RACK_YAWS, retreat=RACK_LIFT)
+        res = ProbeCalibration(r, tool_anchor=a, mode=mode, **kw).calibrate_clb_anchor(clb)
         d = [round(float(c) - float(w), 3) for c, w in zip(res["corrected"][:3], res["raw"][:3])]
         self.lift(h, clb, a)
-        return {"d": d, "saved": not self.sim, "stored_as": r.calibration_name}
+        return {"d": d, "j5": res.get("j5"), "yaws": res.get("yaws"),
+                "saved": not self.sim, "stored_as": r.calibration_name}
 
     # ── the status line ──────────────────────────────────────────────
     def status(self):
