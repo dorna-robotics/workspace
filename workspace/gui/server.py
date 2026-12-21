@@ -124,6 +124,7 @@ finally:
 import socketio as _socketio
 from gui.account import routes as account_routes
 from gui.ai.handlers import routes as ai_routes
+from gui.ai.mcp import routes as mcp_routes
 from gui.lights.handlers import routes as lights_routes
 
 # A project's GitHub: its private repository, versions and who has access (gui/orchestrator/github.py)
@@ -208,6 +209,7 @@ def make_app(port=5000):
         # ---- Account + on-device AI (gui/account, gui/ai) ----
         *account_routes(),
         *ai_routes(orch),
+        *mcp_routes(),
         # ---- The camera frame's lights (gui/lights) ----
         *lights_routes(),
 
@@ -244,6 +246,7 @@ def make_app(port=5000):
         # ---- Account + on-device AI (gui/account, gui/ai) ----
         *account_routes(),
         *ai_routes(orch),
+        *mcp_routes(),
 
         # ---- Orchestrator WebSocket + GUI (catch-all last) ----
         (r"/orchestrator/ws/status", StatusWebSocket, dict(orch=orch)),

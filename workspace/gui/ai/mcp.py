@@ -1,0 +1,229 @@
+"""Workspace as an MCP server: the person's own Claude (claude.ai, Desktop,
+Claude Code) drives this system with the SAME tools, instructions and
+knowledge as the built-in assistant (tools.py, prompts.py, knowledge.py).
+
+    POST /mcp      JSON-RPC 2.0 (MCP streamable HTTP, JSON responses only)
+    GET  /mcp      405: no server-initiated stream
+
+Auth: ``Authorization: Bearer <token>``, the system's MCP token
+(token() below, kept in ~/.workspace/mcp.json). The account server's relay
+(claude.ai -> Dorna sign-in -> this system) presents the same token.
+
+Approvals: the built-in chat asked with its own Approve / Decline card; over
+MCP the person's Claude app asks before each tool call, so every tool that
+can change something carries ``destructiveHint`` and the instructions tell
+Claude to say what a hardware action will do before calling it.
+"""
+import asyncio
+import base64
+import hmac
+import json
+import os
+import secrets
+import traceback
+import uuid
+
+import tornado.web
+
+from gui.data_home import data_path
+
+from .tools import TOOLS, ToolError, run_tool      # first: show.py imports from tools
+from .images import Shot
+from .show import Excerpt
+
+PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+SERVER_INFO = {"name": "dorna-workspace", "title": "Dorna Workspace", "version": "1"}
+
+# tools that only look: Claude's app can run them without asking
+READ_ONLY = {"list_projects", "list_project_files", "read_project_file", "get_scene", "check_scene",
+             "list_catalog", "describe_component", "runtime_status", "runtime_logs", "list_devices",
+             "diagnose_run", "get_run_parameters", "read_hmi_spec", "project_versions", "project_conflicts",
+             "read_docs", "search_docs", "list_uploads", "read_upload", "camera_view", "roi_preview",
+             "show_image", "show_excerpt", "setup_status", "fs_list", "fs_read", "fs_search"}
+
+MCP_NOTE = """You are connected to this Dorna system through MCP, from the user's own Claude app — not the \
+chat panel built into Workspace. So:
+- There is no <page_context>: you don't know which page or project the user has open. Call list_projects and \
+pass `project` explicitly to every tool that takes one; ask when it isn't clear which project they mean.
+- Approvals come from the user's Claude app, which asks them before a tool runs (there is no Approve / Decline \
+card). Before any hardware action (runtime_command launch / start / resume / park / kill / relaunch, \
+device_command, camera_settings, detection_test with apply_focus, run_command) say in one line what will \
+happen and why, then call the tool. A declined call is not retried unasked.
+- Pictures from camera_view, roi_preview and detection_test come back in the tool result; show_image and \
+show_excerpt return what they would have shown in the panel.
+- Workspace pages open on the robot's screen are not driven from here (open_page has no screen to open on): \
+tell the user which page to open instead."""
+
+
+# ── the system's MCP token ────────────────────────────────────────────
+def _token_file():
+    return data_path("mcp.json")
+
+
+def token(rotate=False):
+    """This system's MCP bearer token (made on first use)."""
+    f = _token_file()
+    try:
+        d = json.load(open(f))
+    except (OSError, ValueError):
+        d = {}
+    if rotate or not d.get("token"):
+        d["token"] = secrets.token_urlsafe(32)
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        tmp = f + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(d, fh)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, f)
+    return d["token"]
+
+
+# ── what Claude sees ──────────────────────────────────────────────────
+def instructions():
+    from .prompts import system_blocks
+    return MCP_NOTE + "\n\n" + "\n\n".join(b["text"] for b in system_blocks())
+
+
+def tool_list():
+    out = []
+    for t in TOOLS:
+        ro = t["name"] in READ_ONLY
+        out.append({"name": t["name"], "description": t.get("description", ""),
+                    "inputSchema": t.get("input_schema") or {"type": "object", "properties": {}},
+                    "annotations": {"readOnlyHint": ro, "destructiveHint": not ro,
+                                    "openWorldHint": False}})
+    return out
+
+
+def _content(result):
+    """run_tool's result -> MCP content blocks (text / image)."""
+    if not isinstance(result, list):
+        return [{"type": "text", "text": str(result) if result is not None else "(no content)"}]
+    out = []
+    for part in result:
+        if isinstance(part, Shot):
+            out.append({"type": "image", "data": base64.b64encode(part.jpeg).decode(), "mimeType": "image/jpeg"})
+            if part.caption:
+                out.append({"type": "text", "text": part.caption})
+        elif isinstance(part, Excerpt):
+            pub = part.public()
+            out.append({"type": "text", "text": json.dumps(pub, default=str)[:20000]})
+        elif part:
+            out.append({"type": "text", "text": str(part)})
+    return out or [{"type": "text", "text": "(no content)"}]
+
+
+class _McpSession:
+    """What the tools read off a chat session (tools.py: id, project, owner)."""
+
+    def __init__(self, sid):
+        self.id = "mcp-" + sid
+        self.owner = None
+        self.project = None
+        self.cancel = False
+        self.approvals = {}
+
+
+_SESSIONS = {}
+
+
+def _session(sid):
+    s = _SESSIONS.get(sid)
+    if s is None:
+        if len(_SESSIONS) > 200:
+            _SESSIONS.clear()
+        s = _SESSIONS[sid] = _McpSession(sid)
+    return s
+
+
+async def handle(msg, sid):
+    """One JSON-RPC message -> its response dict (None for a notification)."""
+    mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+    if mid is None:                       # notifications (initialized, cancelled, …)
+        return None
+
+    def ok(result):
+        return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+    def err(code, text):
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": text}}
+
+    if method == "initialize":
+        want = params.get("protocolVersion")
+        return ok({"protocolVersion": want if want in PROTOCOLS else PROTOCOLS[0],
+                   "capabilities": {"tools": {"listChanged": False}},
+                   "serverInfo": SERVER_INFO,
+                   "instructions": instructions()})
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": tool_list()})
+    if method == "tools/call":
+        name, args = params.get("name"), params.get("arguments") or {}
+        if not any(t["name"] == name for t in TOOLS):
+            return err(-32602, f"unknown tool: {name}")
+        loop = asyncio.get_running_loop()
+        try:
+            res, _events = await loop.run_in_executor(None, run_tool, _session(sid), name, args)
+            return ok({"content": _content(res), "isError": False})
+        except ToolError as ex:
+            return ok({"content": [{"type": "text", "text": str(ex)}], "isError": True})
+        except Exception as ex:          # noqa: BLE001 — a tool's bug is the model's error result
+            traceback.print_exc()
+            return ok({"content": [{"type": "text", "text": f"internal error: {type(ex).__name__}: {ex}"}],
+                       "isError": True})
+    return err(-32601, f"method not found: {method}")
+
+
+class McpHandler(tornado.web.RequestHandler):
+    def set_default_headers(self):
+        self.set_header("Cache-Control", "no-store")
+
+    def _authed(self):
+        h = self.request.headers.get("Authorization", "")
+        got = h[7:].strip() if h.lower().startswith("bearer ") else ""
+        return bool(got) and hmac.compare_digest(got, token())
+
+    def _deny(self):
+        self.set_status(401)
+        self.set_header("WWW-Authenticate", 'Bearer realm="dorna-workspace"')
+        self.finish({"error": "MCP token required"})
+
+    def get(self):
+        if not self._authed():
+            return self._deny()
+        self.set_status(405)
+        self.set_header("Allow", "POST, DELETE")
+        self.finish()
+
+    def delete(self):
+        if not self._authed():
+            return self._deny()
+        _SESSIONS.pop(self.request.headers.get("Mcp-Session-Id", ""), None)
+        self.set_status(204)
+        self.finish()
+
+    async def post(self):
+        if not self._authed():
+            return self._deny()
+        try:
+            body = json.loads(self.request.body or b"null")
+        except ValueError:
+            self.set_status(400)
+            return self.finish({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
+        sid = self.request.headers.get("Mcp-Session-Id") or ""
+        msgs = body if isinstance(body, list) else [body]
+        if any(isinstance(m, dict) and m.get("method") == "initialize" for m in msgs):
+            sid = uuid.uuid4().hex
+        out = [r for r in [await handle(m, sid) for m in msgs if isinstance(m, dict)] if r is not None]
+        if sid:
+            self.set_header("Mcp-Session-Id", sid)
+        if not out:
+            self.set_status(202)
+            return self.finish()
+        self.set_header("Content-Type", "application/json")
+        self.finish(json.dumps(out if isinstance(body, list) else out[0]))
+
+
+def routes():
+    return [(r"/mcp", McpHandler)]
