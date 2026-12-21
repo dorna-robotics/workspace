@@ -223,7 +223,6 @@
               <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>Edit</button></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
           + sec("GitHub", ghSection(reach))
-          + sec("Claude", claudeSection(reach))
           + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
@@ -232,7 +231,6 @@
       main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof-row")));
       wirePic(main.querySelector(".set-prof-row"));
       main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
-      wireClaude(main);
       main.querySelector(".set-gh-copy")?.addEventListener("click", () => {
         copyText(ghFlow.code).then((ok) => toast(ok ? "Code copied" : "Couldn't copy. Select the code and copy it", ok ? "ok" : "bad"));
       });
@@ -267,11 +265,10 @@
       main.innerHTML = title("Updates") + `<div class="set-sys"></div>`;
       mountUpdates(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
-      // the assistant is the person's own Claude: Claude asks before each tool,
-      // and only Claude's settings change that. This tab says where.
-      main.innerHTML = title("AI") + sec("Assistant", row("Your own Claude",
-          "You chat with Claude in the Claude app or claude.ai, and it works this system through the Dorna connector. Link it under Settings, Account, Claude.",
-          `<button type="button" class="btn set-ai-acct">Open Account</button>`))
+      // the assistant is the person's own Claude: linking it, who is linked,
+      // and how often it asks (Claude's own setting; this tab says where)
+      const reachAi = status && status.reachable !== false;
+      main.innerHTML = title("AI") + (on ? sec("Claude", claudeSection(reachAi))
         + sec("Approvals", `<div class="set-row"><div class="set-row-main">
             <div class="set-row-t">Claude asks before it uses a tool</div>
             <div class="set-row-d">This is Claude's setting, not the system's. To ask less:</div>
@@ -279,8 +276,9 @@
               <li>The first time Claude asks for a tool that only looks (projects, files, logs, status, pictures), choose <b>Always allow</b>. It won't ask for that tool again.</li>
               <li>For tools that move the arm, change devices, edit files or delete things, choose <b>Allow once</b>, and only while you're at the system.</li>
             </ol>
-            <div class="set-row-d"><b>Team and Enterprise plans</b>: an owner can set it once for everyone under <b>Organization settings</b>, <b>Connectors</b>, <b>Dorna</b>, <b>Tools</b>, where all the read-only tools are one group.</div></div></div>`);
-      main.querySelector(".set-ai-acct")?.addEventListener("click", () => { tab = "account"; paintSettings(); });
+            <div class="set-row-d"><b>Team and Enterprise plans</b>: an owner can set it once for everyone under <b>Organization settings</b>, <b>Connectors</b>, <b>Dorna</b>, <b>Tools</b>, where all the read-only tools are one group.</div></div></div>`)
+        : sec("Claude", row("Log in to use Claude", "Linking Claude to this system needs your Dorna account. Projects run without logging in.", loginBtn)));
+      if (on) wireClaude(main);
     } else if (tab === "look") {
       const cur = document.documentElement.getAttribute("data-theme") || "light";
       main.innerHTML = title("Appearance") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">
@@ -362,7 +360,7 @@
     } catch (_) { mcp = { error: "Couldn't reach this system's server." }; }
     mcpBusy = false;
     window.dispatchEvent(new CustomEvent("dorna-claude", { detail: mcp }));
-    if (settingsEl && tab === "account" && !editing) paintSettings();
+    if (settingsEl && tab === "ai") paintSettings();
   }
   // while the steps are open, look every few seconds: the row turns to Linked
   // as soon as Claude finishes signing in

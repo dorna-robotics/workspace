@@ -1,11 +1,11 @@
 // The Dorna Robotics assistant is the person's own Claude. They chat in the
 // Claude app or claude.ai, and Claude works this system through Dorna's MCP
 // server (gui/ai/mcp.py here, builder/mcp_relay.py on the account server).
-// The link is made under Settings → Account → Claude.
+// The link is made under Settings → AI → Claude.
 //
 // There is no assistant button in the top bar: people open Claude themselves.
 // window.aiChat.open() starts a new Claude chat that says which page and
-// project the person is on (Settings → Account first if Claude isn't linked).
+// project the person is on (Settings → AI first if Claude isn't linked).
 // Any page brings a message to the assistant with
 //   window.dispatchEvent(new CustomEvent("ask-ai", {detail: {level, label, title, text}}))
 // (vendor/messages.js's "Ask Dorna AI" on an error / warning card): Claude
@@ -53,8 +53,8 @@
     if (!window.open(url, "_blank", "noopener")) location.href = url;
   }
   function linkFirst() {
-    toast("Link your Claude first. The steps are under Claude", "");
-    window.dornaAccount && window.dornaAccount.settings("account");
+    toast("Link your Claude first. The steps are in Settings, AI", "");
+    window.dornaAccount && window.dornaAccount.settings("ai");
   }
   function press() {
     if (!linked()) return linkFirst();
