@@ -266,7 +266,8 @@
               <li>Set the tools that only look to <b>Always allow</b>: projects, files, logs, status and pictures.</li>
               <li>Leave the tools that move the arm, change devices, edit files or delete things on <b>Always ask</b>.</li>
             </ol>
-            <div class="set-row-d">On a Team or Enterprise plan, an owner sets it once for everyone under <b>Organization settings</b>, <b>Connectors</b>, <b>Dorna</b>, <b>Tools</b>, where the read-only tools are one group.</div>
+            <div class="set-row-d"><b>Personal plans</b> (Free, Pro, Max): the Permissions tab is still rolling out and may not be there yet. Until it is, choose <b>Always allow</b> the first time Claude asks for a tool in a chat; it stops asking for that tool.</div>
+            <div class="set-row-d"><b>Team and Enterprise plans</b>: an owner sets it once for everyone under <b>Organization settings</b>, <b>Connectors</b>, <b>Dorna</b>, <b>Tools</b>, where all the read-only tools are one group. The organization's setting comes first, so people on the plan may not see their own Permissions tab.</div>
             <div class="set-row-d">Choosing <b>Always allow</b> when Claude asks in a chat does the same for that one tool. Allow arm moves only while you're at the system.</div></div>
             <button type="button" class="btn set-ai-open">Open your connectors</button></div>`);
       main.querySelector(".set-ai-acct")?.addEventListener("click", () => { tab = "account"; paintSettings(); });
