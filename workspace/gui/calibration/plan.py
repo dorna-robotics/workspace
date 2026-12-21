@@ -311,7 +311,6 @@ def build(main_py, port=5997):
             points=points, more=extra, footprint=fp,
             remove=[f"{n} × {t}" if n > 1 else t for t, n in counts.items()], remove_components=on,
             plate=under(comp.assembly["body"].pose(anchor="center")[:2]) if "body" in comp.assembly else None,
-            lift_after=cls == "Decapper" or "decapper" in comp.name,
             left_approach=getattr(r, "left_approach", None), base_distance=getattr(r, "base_distance", None),
             rail_step=getattr(r, "rail_step", None), rail_span=getattr(r, "rail_span", None))
     for alias, also in shares.items():

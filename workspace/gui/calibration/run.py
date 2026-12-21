@@ -49,6 +49,7 @@ import traceback
 
 VIEW_PORT = 5996        # the bench's Display has nowhere to stream here; any free port
 STATUS_S = 0.25
+TOUCH_S = 0.005              # the probe touch watcher's look at the inputs
 LIFT_MM = 150.0
 JOG_MM = 10.0                # one jog step from the page (x / y / z / rail)
 # A tool rack's jig is in its tool seat: up off the jig, then out of the rack's open front.
@@ -85,12 +86,38 @@ class Runner:
             cal.file_path = Path(tmp)
         else:
             self.rt.motor(1)
+            threading.Thread(target=self._watch_touches, daemon=True).start()
         gone = []
         for name in clear:
             gone += self.remove_tree(name)
         print(f"calibration bench up: {'SIMULATION' if self.sim else 'THE REAL SYSTEM'}; "
               f"taken off the model: {', '.join(gone) or 'nothing'}")
         return {"sim": self.sim, "tool": self.tool_name(), "removed": gone}
+
+    touches = 0                     # probe touches seen since the bench came up (real robot)
+
+    def _watch_touches(self):
+        """Count every probe touch on the real robot. A touch is a blip (the
+        arm stops and backs off at once), shorter than the status line's
+        STATUS_S, so the page's lamp missed some when it only saw the input
+        at each status line. This reads the controller's last reported
+        inputs (a local copy, no request) every TOUCH_S and counts each
+        change to the trigger value; the status line carries the count."""
+        last = None
+        while self.bench is not None:
+            time.sleep(TOUCH_S)
+            try:
+                tool = self.core.current_tool()
+                idx = getattr(tool, "probe_input_index", None) if tool is not None else None
+                if idx is None:
+                    last = None
+                    continue
+                hit = self.core.dorna.val(f"in{int(idx)}") == getattr(tool, "probe_trigger_value", 1)
+            except Exception:
+                continue
+            if hit and last is False:
+                self.touches += 1
+            last = hit
 
     @property
     def core(self):
@@ -336,7 +363,7 @@ class Runner:
                 probe_in = core.dorna.val(f"in{int(idx)}")
             except Exception:
                 probe_in = None
-        return {"joints": joints, "probe_in": probe_in, "probe_input": idx,
+        return {"joints": joints, "probe_in": probe_in, "probe_input": idx, "touches": self.touches,
                 "probe_trigger": getattr(tool, "probe_trigger_value", None) if tool is not None else None,
                 "tool": getattr(tool, "type", None), "sim": self.sim}
 
