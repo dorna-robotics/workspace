@@ -18,6 +18,7 @@ import asyncio
 import base64
 import hmac
 import json
+import urllib.parse
 import os
 import secrets
 import traceback
@@ -76,6 +77,37 @@ def token(rotate=False):
         os.chmod(tmp, 0o600)
         os.replace(tmp, f)
     return d["token"]
+
+
+def system_id():
+    """This copy of Workspace's permanent id (made once, kept across sign-ins
+    in mcp.json). The Dorna server ties a Claude link to it, so signing out
+    and back in, or a restart, keeps Claude connected to this copy."""
+    f = _token_file()
+    try:
+        d = json.load(open(f))
+    except (OSError, ValueError):
+        d = {}
+    if not d.get("system_id"):
+        d["system_id"] = secrets.token_urlsafe(24)
+        d.setdefault("token", secrets.token_urlsafe(32))
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        tmp = f + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(d, fh)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, f)
+    return d["system_id"]
+
+
+def system_name():
+    """What the Connect page shows: the machine and which copy, e.g.
+    'workspace · :5000' or 'workspace · installed' (the root service)."""
+    import socket
+    host = socket.gethostname() or "Dorna system"
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return f"{host} · installed"
+    return f"{host} · :{os.environ.get('PORT', '5000')}"
 
 
 # ── what Claude sees ──────────────────────────────────────────────────
@@ -249,7 +281,8 @@ async def _link_forever():
         ws = None
         try:
             ws = await tornado.websocket.websocket_connect(
-                HTTPRequest(url, headers={"Authorization": f"Bearer {tok}"}, request_timeout=20),
+                HTTPRequest(url, headers={"Authorization": f"Bearer {tok}", "X-System-Id": system_id(),
+                                          "X-System-Name": urllib.parse.quote(system_name())}, request_timeout=20),
                 ping_interval=LINK_PING_S, ping_timeout=LINK_PING_S * 2)
             delay = 5
 
@@ -320,7 +353,7 @@ class McpStatusHandler(tornado.web.RequestHandler):
             return self.finish({"logged_in": False})
         loop = asyncio.get_running_loop()
         try:
-            code, d = await loop.run_in_executor(None, lambda: _http(method, "/s/device/api/mcp", body, tok))
+            code, d = await loop.run_in_executor(None, lambda: _http(method, "/s/device/api/mcp?system=" + urllib.parse.quote(system_id()), body, tok))
         except OSError:
             return self.finish({"logged_in": True, "error": "The Dorna account server can't be reached."})
         if code != 200 or not isinstance(d, dict):
