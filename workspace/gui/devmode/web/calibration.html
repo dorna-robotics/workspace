@@ -414,10 +414,10 @@ async function loadPlan(refresh) {
 }
 // The tool changer by hand: Release (unlock — the tool comes free) and Attach
 // (lock), on the real system (rail.py attach / release), for mounting a probe.
-async function toolIO(op) {
+async function toolIO(op, a = $("#btnToolAttach"), r = $("#btnToolRelease"), noteEl = $("#toolNote")) {
   if (op === "release" && !await confirmDialog({ title: "Release the tool?", icon: "warning", confirm: "Release tool",
       message: "The tool changer unlocks and whatever is on it comes free. Hold the tool before you release it." })) return;
-  const a = $("#btnToolAttach"), r = $("#btnToolRelease"), b = op === "attach" ? a : r, label = b.textContent;
+  const b = op === "attach" ? a : r, label = b.textContent;
   a.disabled = r.disabled = true; b.textContent = op === "attach" ? "Attaching…" : "Releasing…";
   let note;
   try {
@@ -428,7 +428,7 @@ async function toolIO(op) {
                           : { warn: true, text: j.error || res.statusText };
   } catch (e) { note = { warn: true, text: e.message }; }
   a.disabled = r.disabled = false; b.textContent = label;
-  $("#toolNote").hidden = false; $("#toolNote").innerHTML = noteHTML(note);
+  noteEl.hidden = false; noteEl.innerHTML = noteHTML(note);
 }
 $("#btnToolAttach").onclick = () => toolIO("attach");
 $("#btnToolRelease").onclick = () => toolIO("release");
@@ -910,15 +910,15 @@ function renderCard() {
   } else if (s.kind === "mount" || s.kind === "swap") {
     kicker = "Tool change"; title = s.kind === "mount" ? `Mount the ${PROBE[s.to]}` : `Swap to the ${PROBE[s.to]}`;
     chips = [`<span class="chip big"><span class="k">Use</span> <b>${PROBE[s.to]}</b></span>`];
-    todo = [...(s.from ? [`Take the <span class="where">${PROBE[s.from]}</span> off the arm's tool changer.`] : []),
-            `Lock the <span class="where">${PROBE[s.to]}</span> onto the arm's tool changer by hand.`,
+    todo = [...(s.from ? [`Hold the <span class="where">${PROBE[s.from]}</span> and take it off the arm's tool changer${runSim ? "" : " (<b>Release tool</b> unlocks it)"}.`] : []),
+            `Hold the <span class="where">${PROBE[s.to]}</span> against the arm's tool changer and lock it${runSim ? " by hand" : " (<b>Attach tool</b> locks it)"}.`,
             `Press <b>I've mounted it</b>. The calibration then knows the ${PROBE[s.to]} is on the arm.`];
     const uses = steps.filter(t => t.kind === "point" && t.pt.probe === s.to).length;
     note = `The ${PROBE[s.to]} does the next ${uses} point${uses > 1 ? "s" : ""}.` + (s.to === "probe_vertical_50" || s.to === "probe_vertical_150" ? "" : " It reads the calibration block on its middle hole: both big pockets and the hole.");
     primary = r ? "Next" : "I've mounted it";
   } else if (s.kind === "unmount") {
     kicker = "Finish"; title = `Take the ${PROBE[s.from]} off`;
-    todo = [`Take the <span class="where">${PROBE[s.from]}</span> off the tool changer by hand.`, "Put the tools, poles and racks back for production.", "Press <b>I've taken it off</b>."];
+    todo = [`Hold the <span class="where">${PROBE[s.from]}</span> and take it off the tool changer${runSim ? " by hand" : " (<b>Release tool</b> unlocks it)"}.`, "Put the tools, poles and racks back for production.", "Press <b>I've taken it off</b>."];
     primary = r ? "Finish" : "I've taken it off";
   } else if (s.kind === "lift") {
     kicker = "Automatic"; title = stepLabel(s);
@@ -944,12 +944,18 @@ function renderCard() {
   else if (r?.state === "done") stline = `<span class="mark ok">✓</span><span class="msg">${esc(r.msg || "Done.")}</span>`;
   else stline = `<span class="mark off"></span><span class="msg muted">Waiting for you.</span>`;
   const isPoint = s.kind === "point";
+  // the tool changer by hand where the operator swaps a probe (real runs only)
+  const toolStep = !runSim && (s.kind === "mount" || s.kind === "swap" || s.kind === "unmount");
   card.innerHTML = `<div class="sc-kicker">${esc(kicker)}</div><div class="sc-title">${esc(title)}</div>
     ${chips.length ? `<div class="sc-chips">${chips.join("")}</div>` : ""}
     <div class="sc-body ${fig ? "" : "one"}">
       <div><ol class="do-list">${list}</ol>${note ? `<div class="note">${esc(note)}</div>` : ""}</div>
       ${fig ? `<div><div class="fig">${fig}</div>${isPoint ? `<div class="fig-cap"><span>Seen from above. The item is see-through so you can find the hole under it.</span></div>` : ""}</div>` : ""}
     </div>
+    ${toolStep ? `<div class="tool-row"><div class="card-foot"><div class="muted card-foot-lbl">Tool changer</div>
+      <div class="btn-pair"><button class="btn" id="btnStepRelease" title="Unlock the tool changer: whatever is on it comes free, hold it">Release tool</button>
+      <button class="btn" id="btnStepAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button></div></div>
+      <div class="row" id="stepToolNote" hidden></div></div>` : ""}
     <div class="statusline ${r?.state === "failed" ? "failed" : ""}">${stline}</div>
     <div class="actions">
       <button class="btn btn-primary btn-lg" id="btnPrimary">${busy ? `<span class="spin on-fill"></span>Working…` : esc(r?.state === "failed" ? "Retry" : primary)}</button>
@@ -965,10 +971,15 @@ function renderCard() {
   checks.forEach(c => c.onclick = () => { c.classList.toggle("ticked"); gate(); });
   if (checks.length) gate();
   const pb = $("#btnPrimary");
-  if (busy || halted) { $$(".actions .btn", card).forEach(b => { b.disabled = true; b.title = halted ? "Stopped. Restart from this step first." : "Working…"; }); }
+  if (busy || halted) { $$(".actions .btn, .tool-row .btn", card).forEach(b => { b.disabled = true; b.title = halted ? "Stopped. Restart from this step first." : "Working…"; }); }
   pb.onclick = onPrimary;
   $("#btnSkip") && ($("#btnSkip").onclick = () => finish({ state: "skipped" }, true));
   $("#btnSkipSt") && ($("#btnSkipSt").onclick = skipStation);
+  if (toolStep) {
+    const ta = $("#btnStepAttach"), tr = $("#btnStepRelease"), tn = $("#stepToolNote");
+    ta.onclick = () => toolIO("attach", ta, tr, tn);
+    tr.onclick = () => toolIO("release", ta, tr, tn);
+  }
   $("#btnBackStep") && ($("#btnBackStep").onclick = () => { if (busy) return; cur--; render(); });
   $("#modePill").className = `pill ${runSim ? "sim" : "warn"}`;
   $("#modePill").innerHTML = `<span class="dot ${runSim ? "sim" : ""}"></span><span>${runSim ? "Simulation · nothing saved" : "Real system"}</span>`;
