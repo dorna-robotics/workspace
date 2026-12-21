@@ -618,16 +618,27 @@ function startLabel() {
 
 /* ── the probe's input: the real system's, live from the runner (rail.py's
    status in real runs: @@S probe_in); a simulated probe has none ── */
-let in7 = false, in7Touches = 0; const trace = [];
+let in7 = false, in7Touches = 0, seenTouches = null, flashT = 0; const trace = [];
 function setIn7(v, st) {
   const idx = st?.probe_input, sim = st?.sim !== false;
   $("#in7Label").textContent = idx != null ? `Probe input ${idx}` : "Probe input";
   $("#in7Lamp").textContent = idx != null ? String(idx) : "–";
   $$("[data-in7-text]").forEach(t => t.textContent = !st?.tool ? "No probe" : sim ? "Simulated probe" : v ? "Triggered" : "Open");
+  // the real robot's runner counts every touch (run.py _watch_touches), so
+  // a touch shorter than a status line still counts and lights the lamp
+  const n = st && typeof st.touches === "number" ? st.touches : null;
+  let fresh = 0;
+  if (n != null) { if (seenTouches != null && n > seenTouches) fresh = n - seenTouches; seenTouches = n; }
+  else if (v && !in7) fresh = 1;
+  if (fresh) {
+    in7Touches += fresh;
+    $("#in7Count").textContent = `${in7Touches} touch${in7Touches === 1 ? "" : "es"} this point`;
+    clearTimeout(flashT);
+    $$("[data-in7]").forEach(l => l.classList.add("on"));
+    flashT = setTimeout(() => $$("[data-in7]").forEach(l => l.classList.toggle("on", in7)), 400);
+  }
   if (v === in7) return; in7 = v;
-  if (v) in7Touches++;
-  $$("[data-in7]").forEach(l => l.classList.toggle("on", v));
-  $("#in7Count").textContent = `${in7Touches} touch${in7Touches === 1 ? "" : "es"} this point`;
+  if (!fresh) $$("[data-in7]").forEach(l => l.classList.toggle("on", v));
 }
 /* ── the probe check (setup): the real system's input 7, read through the
    scene builder's worker (/scene-builder/api/robot_live: its connection to
