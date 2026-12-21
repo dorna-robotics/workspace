@@ -33,6 +33,20 @@
   };
   const post = (path, body) => fetch(API + path, { method: "POST", headers: hdrs(),
     body: JSON.stringify(body || {}) }).then((r) => r.json());
+  // copy text: the clipboard API needs https or localhost; over plain http
+  // (a system's own address on the network) fall back to a hidden textarea
+  async function copyText(text) {
+    try { if (window.isSecureContext && navigator.clipboard) { await navigator.clipboard.writeText(text); return true; } } catch (_) {}
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+    (document.querySelector(".set-overlay") || document.body).appendChild(ta);
+    ta.select(); ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) {}
+    ta.remove();
+    return ok;
+  }
   const toast = (msg, kind) => { try { window.showToast ? window.showToast(msg, kind || "") : console.log(msg); } catch (_) {} };
 
   const CLOSE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
@@ -220,7 +234,7 @@
       main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
       wireClaude(main);
       main.querySelector(".set-gh-copy")?.addEventListener("click", () => {
-        navigator.clipboard?.writeText(ghFlow.code).then(() => toast("Code copied", "ok"), () => {});
+        copyText(ghFlow.code).then((ok) => toast(ok ? "Code copied" : "Couldn't copy. Select the code and copy it", ok ? "ok" : "bad"));
       });
       main.querySelector(".set-gh-open")?.addEventListener("click", () => { if (ghFlow) ghFlow.win = openPopup(ghFlow.url, "Opening GitHub…") || ghFlow.win; });
       main.querySelector(".set-gh-cancel")?.addEventListener("click", () => { stopGitHub(); paintSettings(); });
@@ -395,7 +409,7 @@
     if (!main.querySelector(".set-cl-retry, .set-cl-open, .set-cl-off")) return;
     main.querySelector(".set-cl-retry")?.addEventListener("click", () => { mcp = null; paintSettings(); });
     main.querySelector(".set-cl-copy")?.addEventListener("click", () => {
-      navigator.clipboard?.writeText(mcp.address).then(() => toast("Address copied", "ok"), () => toast("Couldn't copy. Select the address and copy it", "bad"));
+      copyText(mcp.address).then((ok) => toast(ok ? "Address copied" : "Couldn't copy. Select the address and copy it", ok ? "ok" : "bad"));
     });
     main.querySelector(".set-cl-open")?.addEventListener("click", () => { mcpSteps = true; window.open(CLAUDE_CONNECTORS, "_blank", "noopener"); pollClaude(); });
     main.querySelector(".set-cl-more")?.addEventListener("click", () => { mcpSteps = true; paintSettings(); pollClaude(); });
