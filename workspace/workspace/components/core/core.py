@@ -335,6 +335,9 @@ class Core:
         # path.json: validated at creation, replayed on hit.
         self._chain_cache = None
         self._chain_cache_path = None
+        # tmove trajectories (core/tmove.json) — see tmove_plan.
+        self._tmove_cache = None
+        self._tmove_cache_path = None
         self._ik_cache_path = None
 
         # --------- motion book (core/motion_book.json)
@@ -3069,72 +3072,260 @@ class Core:
         except Exception:
             return None
 
-    def traj_points(self, points, vel, accel, dt=0.01):
-        """Time-parameterize a waypoint path with TOPP-RA under
-        per-joint velocity / acceleration caps. Returns tmove samples
-        ``[[t, j0..j7], ...]`` every ``dt`` seconds, t starting at 0.
+    # ── tmove: a planned path as ONE pre-timed trajectory ────────────
+    # components/core/tmove holds the path rule (shape), the timing
+    # (tmj_lazy) and the controller's follower; tmove_plan is the
+    # platform's one way in. The samples it returns are what the robot
+    # executes — rt.tmove(samples, dt=..., stop_t=...) sends them as is.
+    TMOVE_DT = 0.01              # s between samples
+    TMOVE_STOP_T = 0.3           # s the controller takes to stop ON the path at a halt
+    TMOVE_MAX_SAMPLES = 10000    # the controller's limit (firmware 311)
+    TMOVE_CACHE_MAX_ROWS = 2000  # one row = one trajectory's samples; least-recently-used
+    TMOVE_VERSION = 1            # in every cache key — bump when the rule or the timing changes
 
-        Curvature-aware where smove's single global S-curve is flat:
-        the profile slows exactly where the path bends (the fillets)
-        and cruises on straights, so corners are taken within the
-        per-joint accel bound instead of whipped through at cruise
-        speed. Deterministic: same path + caps -> same trajectory.
-        toppra is required when this runs — no silent fallback."""
+    def _tmove_fk(self):
+        """``fk(J (n, 8)) -> (n, 4, 4)``: the flange frame in the world
+        (mm) for many joint rows at once, built from the scene tree's
+        own anchors. The joint drives are the ones ``set_tree_joints``
+        applies; ``tmove_plan`` holds this function to the tree at the
+        live joints before using it, so the two cannot drift apart
+        silently."""
+        drive = {id(self.robot_A1): ("z", 0, 1.0), id(self.robot_A2): ("z", 1, 1.0),
+                 id(self.robot_A3): ("z", 2, 1.0), id(self.robot_A4): ("z", 3, 1.0),
+                 id(self.robot_A5): ("z", 4, -1.0), id(self.robot_flange): ("z", 5, 1.0)}
+        if self.has_rail:
+            drive[id(self.rail_carriage)] = ("x", int(self.rail_cfg["axis"]), 1.0)
+        chain, node = [], self.robot_flange
+        while node is not None:
+            chain.append(node)
+            node = node.parent["parent_solid"]
+        chain.reverse()
+        fix0, k0 = np.eye(4), 0
+        while id(chain[k0]) not in drive:
+            fix0 = fix0 @ np.array(chain[k0].local["T"], dtype=float)
+            k0 += 1
+        links = []
+        for nd in chain[k0:]:
+            if id(nd) in drive:
+                kind, ax, sg = drive[id(nd)]
+                par = nd.parent["parent_solid"]
+                pa = np.array(dorna2.pose.xyzabc_to_T(par.get_local(nd.parent["parent_anchor"])), dtype=float)
+                ca = np.array(dorna2.pose.inv_T(np.array(dorna2.pose.xyzabc_to_T(nd.get_local(nd.parent["child_anchor"])))), dtype=float)
+                links.append((kind, ax, sg, pa, ca))
+            else:
+                links.append(("f", np.array(nd.local["T"], dtype=float)))
+
+        def fk(J):
+            J = np.atleast_2d(np.asarray(J, dtype=float))
+            T = np.tile(fix0, (len(J), 1, 1))
+            for L in links:
+                if L[0] == "f":
+                    T = T @ L[1]
+                    continue
+                kind, ax, sg, pa, ca = L
+                M = np.tile(np.eye(4), (len(J), 1, 1))
+                if kind == "x":
+                    M[:, 0, 3] = J[:, ax]
+                else:
+                    th = np.deg2rad(sg * J[:, ax])
+                    c, s = np.cos(th), np.sin(th)
+                    M[:, 0, 0], M[:, 0, 1], M[:, 1, 0], M[:, 1, 1] = c, -s, s, c
+                T = T @ (pa @ M @ ca)
+            return T
+        return fk
+
+    def _tmove_cache_init(self):
+        """Load core/tmove.json: a scene stamp line, then one line per
+        trajectory — ``<key> <json>``. The json stays text until a hit
+        needs it (a row is a whole trajectory). Never raises."""
+        self._tmove_cache = {}
+        self._tmove_cache_path = None
         try:
-            import toppra as ta
-            import toppra.constraint as tc
-        except ImportError as ex:
-            raise RuntimeError(
-                "pvt motion requires toppra (sudo pip3 install toppra)") from ex
-        pts = [[float(v) for v in p] for p in points]
-        # Physical knot merge: knots closer than MIN_LEG are the SAME
-        # waypoint (encoder noise makes a robot that is already at the
-        # chain's first knot produce a ~0.3-unit ghost leg, whose
-        # 0.4*leg corner then certifies the whole hop to a crawl —
-        # seen on the bench as a 12 s scale pick-off). The final
-        # target always survives exactly: it replaces its
-        # too-close predecessor instead of being dropped.
-        MIN_LEG = 1.0
-        merged = [pts[0]]
-        for i, q in enumerate(pts[1:], 1):
-            if max(abs(a - b) for a, b in zip(q, merged[-1])) < MIN_LEG:
-                if i == len(pts) - 1 and len(merged) > 1:
-                    merged[-1] = q
-                elif i == len(pts) - 1:
-                    merged.append(q)
-                continue
-            merged.append(q)
-        pts = [p for i, p in enumerate(merged)
-               if i == 0 or any(abs(a - b) > 1e-9 for a, b in zip(p, merged[i - 1]))]
+            d = self._core_dir()
+            if d is not None:
+                self._tmove_cache_path = d / "tmove.json"
+        except Exception:
+            self._tmove_cache_path = None
+        path = self._tmove_cache_path
+        if path is None or not path.is_file():
+            return
+        if not self._cache_scene_ok(path):
+            self._cache_discard_stale(path, "tmove.json")
+            return
+        try:
+            lines = 0
+            for line in path.read_text().splitlines():
+                key, _, text = line.partition(" ")
+                if len(key) != 40 or not text.startswith("{") or not text.endswith("}"):
+                    continue   # the stamp line, or a torn tail line
+                lines += 1
+                self._tmove_cache.pop(key, None)
+                self._tmove_cache[key] = text
+            self._cache_trim(self._tmove_cache, self.TMOVE_CACHE_MAX_ROWS)
+            if lines > 100 and lines > 2 * len(self._tmove_cache):
+                tmp = path.with_suffix(".json.tmp")
+                with open(tmp, "w") as f:
+                    self._cache_stamp(f)
+                    for key, text in self._tmove_cache.items():
+                        f.write(key + " " + text + "\n")
+                os.replace(tmp, path)
+        except Exception:
+            self._tmove_cache = {}
+
+    def _tmove_cache_put(self, key, row):
+        try:
+            text = json.dumps(row, separators=(",", ":"))
+            self._tmove_cache.pop(key, None)
+            self._tmove_cache[key] = text
+            self._cache_trim(self._tmove_cache, self.TMOVE_CACHE_MAX_ROWS)
+            path = self._tmove_cache_path
+            if path is None:
+                return
+            fresh = not path.is_file()
+            with open(path, "a") as f:
+                if fresh:
+                    self._cache_stamp(f)
+                f.write(key + " " + text + "\n")
+        except Exception:
+            pass
+
+    def tmove_check(self, samples, dt, start, caps, tool):
+        """The checks every tmove passes before it may be sent — a fresh
+        solve and a cache hit alike. Raises RuntimeError naming the
+        first one that fails; returns the motion time in seconds.
+
+        1. shape: (n, 8) finite numbers, 1 <= n <= TMOVE_MAX_SAMPLES,
+           dt inside the controller's range
+        2. start: samples[0] is ``start`` (the path's first point)
+        3. limits, measured on the motion the controller makes from
+           exactly these samples: every joint's speed / acceleration /
+           jerk inside ``caps``, every carried point's inside the tool
+           limits"""
+        from .tmove import follower, tmj_tool, validate
+        q = np.asarray(samples, dtype=float)
+        if q.ndim != 2 or q.shape[1] != 8 or not 1 <= len(q) <= self.TMOVE_MAX_SAMPLES:
+            raise RuntimeError(f"tmove: samples must be (1..{self.TMOVE_MAX_SAMPLES}, 8), got {q.shape}")
+        if not np.all(np.isfinite(q)):
+            raise RuntimeError("tmove: a sample is not a finite number")
+        if not tmj_tool.DT_RANGE[0] <= float(dt) <= tmj_tool.DT_RANGE[1]:
+            raise RuntimeError(f"tmove: dt {dt} outside {tmj_tool.DT_RANGE}")
+        off = float(np.abs(q[0] - np.asarray(start, dtype=float)).max())
+        if off > 1e-6:
+            raise RuntimeError(f"tmove: the first sample is {off:.6f} away from the path's start — refusing to send a jump")
+        jr = validate.executed_ratios(q, dt, caps)
+        if jr.max() > 1.0 + 1e-9:
+            j, k = np.unravel_index(int(np.argmax(jr)), jr.shape)
+            raise RuntimeError(f"tmove: joint {j} {('speed', 'acceleration', 'jerk')[k]} is {jr.max():.4f} x its limit")
+        tr, _pt, qty = tmj_tool.tool_executed(q, dt, tool)
+        if tr.max() > 1.0 + 1e-9:
+            name = {"v": "speed", "a": "acceleration", "j": "jerk", "w": "angular speed"}[qty]
+            raise RuntimeError(f"tmove: tool {name} is {tr.max():.4f} x its limit")
+        return follower.duration(len(q), dt)
+
+    def tmove_plan(self, points, caps, tcp_limits, radius, tool_pose=None, padding=None, rail_weight=0.004):
+        """Turn a waypoint path into the samples of one tmove.
+
+        ``points``     the path's corner points [[j0..j5, rail, aux], ...],
+                       first = where the robot is — BARE corners, no
+                       rounding done by the caller
+        ``caps``       8 rows of per-joint [speed, acceleration, jerk]
+        ``tcp_limits`` [speed mm/s, acceleration mm/s^2, jerk mm/s^3] held
+                       on every point the flange carries (tmove/tool.py)
+        ``radius``     corner blend radius, mm (tmove/shape.py)
+        ``tool_pose``  the tool point in the flange frame — corners and
+                       radii are measured where the tool point goes
+        ``padding``    collision envelope the corner curves are checked
+                       against, as blend_points takes it. None = no
+                       envelope to check a curve against, so NO corner
+                       is rounded: the path keeps its bare knots
+
+        Both limit sets are ALWAYS applied together: the joint caps
+        alone do not keep the motors inside their torque, the tool
+        acceleration limit does (dynamics study, 2026-12).
+
+        Returns ``(samples, dt)``; ``samples`` is empty when the robot
+        is already at the path's end. Deterministic — same inputs, same
+        samples — and cached in core/tmove.json: a hit skips the solve,
+        never the checks (tmove_check). Raises RuntimeError when no
+        trajectory inside the limits exists; nothing is sent then."""
+        from .tmove import shape, tmj_lazy, tool as tmove_tool
+        dt = self.TMOVE_DT
+        tp = [float(v) for v in (tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0])]
+        pts = [([float(v) for v in p] + [0.0] * 8)[:8] for p in points]
+        pts = [p for i, p in enumerate(pts) if i == 0 or max(abs(a - b) for a, b in zip(p, pts[i - 1])) > 1e-9]
         if len(pts) < 2:
-            return [[0.0] + pts[0]] if pts else []
-        arr = np.array(pts)
-        s = np.zeros(len(arr))
-        for i in range(1, len(arr)):
-            s[i] = s[i - 1] + float(np.linalg.norm(arr[i] - arr[i - 1]))
-        if s[-1] <= 0.0:
-            return [[0.0] + pts[0]]
-        s /= s[-1]
-        ndof = arr.shape[1]
+            return [], dt
+        caps = np.array([[float(v) for v in row] for row in caps], dtype=float)
+        tcp_limits = [float(v) for v in tcp_limits]
+        # Planned with the wrist's turn count taken out (the same motion
+        # whatever the wrist has wound up); the turns go back on at the end.
+        turns = self._chain_j5_turns(pts)
+        K = np.array(pts)
+        K[:, 5] -= 360.0 * turns
+
+        # The scene as it is now: tree at the live joints, boxes at padding 0.
+        cw, ct, cl = self.workspace.compute_collision_boxes(0.0)
+        fk = self._tmove_fk()
+        live = ([float(v) for v in self._last_joints] + [0.0] * 8)[:8]
+        gap = float(np.abs(fk([live])[0] - np.array(self.robot_flange._world_T, dtype=float)).max())
+        if gap > 1e-6:
+            raise RuntimeError(f"tmove: the planner's kinematics are {gap:.6f} off the scene tree — refusing to plan")
+        tool = tmove_tool.carried(
+            fk, [(f"{b.get('componentName')}:{b.get('solidName')}",
+                  np.array(dorna2.pose.xyzabc_to_T(list(b["pose"])), dtype=float), b["scale"]) for b in ct],
+            tp[:3], tcp_limits)
+
+        if self._tmove_cache is None:
+            self._tmove_cache_init()
+        key = hashlib.sha1(json.dumps([
+            self.TMOVE_VERSION, K.tolist(), caps.tolist(), tcp_limits, float(radius), dt,
+            -1 if padding is None else float(padding), float(rail_weight),
+            [round(float(v), 3) for v in tp], np.round(tool["points"], 3).tolist(),
+            None if padding is None else [self._path_tool_sig(ct), self._path_tool_sig(cw), self._path_tool_sig(cl),
+                                          [round(float(v), 2) for v in self._planner_base()]],
+        ], separators=(",", ":")).encode()).hexdigest()
+
+        def _out(samples):
+            q = np.array(samples, dtype=float)
+            q[:, 5] += 360.0 * turns
+            return q.tolist()
+
+        text = self._tmove_cache.get(key)
+        if text is not None:
+            self._cache_touch(self._tmove_cache, key)
+            row = json.loads(text)
+            T = self.tmove_check(row["s"], dt, K[0], caps, tool)
+            print(f"[tmove] cache hit: {len(row['s'])} samples, {T:.2f} s")
+            return _out(row["s"]), dt
+
+        check = None
+        if padding is not None:
+            check_pad = max(0.0, float(padding) - self.PATH_CHECK_PADDING_MARGIN)
+            pw, pt_, pl = self.workspace.compute_collision_boxes(check_pad)
+            base_in_world = self._planner_base()
+            self.planner.update(scene=self._boxes_to_cubes(pw), gripper=self._boxes_to_cubes(pt_), base_in_world=base_in_world,
+                                link_boxes=self._link_boxes_to_cubes(pl, base_in_world))
+            clear = lambda seg: self.planner.check(seg, rail_weight=rail_weight, joint_weights=self.JOINT_WEIGHTS)
+            # Rounding may not ADD a collision: a curve is refused only
+            # when it hits and the sharp corner it replaces does not.
+            check = lambda curve, sharp: clear(curve) or not clear(sharp)
+
         t0 = time.perf_counter()
-        inst = ta.algorithm.TOPPRA(
-            [tc.JointVelocityConstraint(np.array([[-vel, vel]] * ndof)),
-             tc.JointAccelerationConstraint(np.array([[-accel, accel]] * ndof))],
-            ta.SplineInterpolator(s, arr),
-            parametrizer="ParametrizeConstAccel",
-        )
-        traj = inst.compute_trajectory()
-        if traj is None:
-            raise RuntimeError("TOPP-RA could not parameterize the path")
-        # Uniform time grid (the tmove wire contract: t_i = i*dt, no
-        # off-grid tail) — the final grid point clamps to the exact
-        # trajectory end, so the last sample IS the goal pose.
-        n = int(math.ceil(traj.duration / dt)) + 1
-        samples = [[round(i * dt, 6)] + [float(v) for v in traj(min(i * dt, float(traj.duration)))]
-                   for i in range(n)]
-        print(f"[traj] {len(pts)} pts -> {len(samples)} samples, "
-              f"{traj.duration:.2f}s motion, solved in {(time.perf_counter() - t0) * 1000:.0f} ms")
-        return samples
+        Kn, rep = shape.corner_rule(K, float(radius) if check is not None else 0.0, fk, np.array(tp[:3]), check=check)
+        t1 = time.perf_counter()
+        res = tmj_lazy.plan(Kn, caps, dt, tool)
+        t2 = time.perf_counter()
+        if res.status != "ok":
+            raise RuntimeError(f"tmove: no trajectory inside the limits ({res.status})")
+        samples = np.asarray(res.samples, dtype=float).tolist()
+        T = self.tmove_check(samples, dt, K[0], caps, tool)
+        self._tmove_cache_put(key, {"s": samples})
+        print(f"[tmove] {len(K)} points, {len(rep['corners'])} corners -> {rep['curves']} curves"
+              f"{', ' + str(len(rep['kept'])) + ' kept sharp' if rep['kept'] else ''}"
+              f"{' (no envelope given: corners not rounded)' if check is None else ''}; "
+              f"{len(samples)} samples, {T:.2f} s; limit reached: {res.binds}; "
+              f"shape {(t1 - t0) * 1000:.0f} ms, timing {(t2 - t1):.1f} s")
+        return _out(samples), dt
 
     def chain_sliver_dedup(self, points):
         """Merge sliver knots (< CHAIN_DEDUP_TOL per joint vs the LAST
@@ -5358,7 +5549,7 @@ class J5WindingGuard:
                 t5s = [float(p[5]) for p in pts if len(p) > 5 and p[5] is not None]
             elif name == "tmove":
                 pts = a[0] if a else k.get("samples", [])
-                t5s = [float(p[6]) for p in pts if len(p) > 6 and p[6] is not None]
+                t5s = [float(p[5]) for p in pts if len(p) > 5 and p[5] is not None]
             worst = max(t5s, key=lambda t: abs(t - live), default=None)
             if worst is not None and abs(worst - live) > 360.5:
                 import traceback
@@ -6027,38 +6218,31 @@ class SimulationAPI:
             return True
         return self._outputs[:]
 
-    def tmove(self, samples, **kwargs):
-        """Follow a time-parameterized joint trajectory (PVT): samples
-        = [[t, j0..j7], ...], t strictly increasing from 0. The sim
-        twin of the future firmware tmove — linear interpolation
-        between timed samples, executed wall-clock so the viewer (and
-        the motion trail) shows the true speed profile.
+    def tmove(self, samples, dt=0.01, stop_t=0.3, **kwargs):
+        """Play one tmove as the controller does (firmware >= 311):
+        ``samples`` = [[j0..j7], ...] spaced ``dt`` seconds, followed
+        along their uniform cubic B-spline (components/core/tmove/
+        follower.py) — the same curve the planner's limits were checked
+        on, in the same (n + 1) * dt seconds. ``stop_t`` is the
+        controller's halt ramp; the sim plays every motion to its end.
         Returns 2 on success."""
         if not samples:
             return 2
-        if len(samples) == 1:
-            self.joints = [float(v) for v in samples[0][1:]]
-            return 2
+        from .tmove import follower
+        step_s = 1.0 / float(self.INTERP_FREQ)
+        X = follower.curve(samples, float(dt), step_s)
+        t_total = follower.duration(len(samples), float(dt))
+        # Simulated-time stepping — see jmove: stalls slow the sim,
+        # they never skip the pose along the path.
         t0 = time.perf_counter()
-        dt = 1.0 / float(self.INTERP_FREQ)
-        T = float(samples[-1][0])
-        k, step = 0, 0
-        while True:
-            el = step * dt   # simulated time — stalls slow, never skip
-            if el >= T:
-                break
-            while k + 1 < len(samples) and samples[k + 1][0] <= el:
-                k += 1
-            a = samples[k]
-            b = samples[k + 1] if k + 1 < len(samples) else samples[k]
-            span = float(b[0]) - float(a[0])
-            f = 0.0 if span <= 0 else (el - float(a[0])) / span
-            self.joints = [pa + (pb - pa) * f for pa, pb in zip(a[1:], b[1:])]
-            step += 1
-            sleep_for = t0 + step * dt - time.perf_counter()
+        for step in range(1, len(X)):
+            self.joints = [float(v) for v in X[step]]
+            sleep_for = t0 + step * step_s - time.perf_counter()
+            self._tick_late("tmove", sleep_for, step)
             if sleep_for > 0:
                 time.sleep(sleep_for)
-        self.joints = [float(v) for v in samples[-1][1:]]
+        self.joints = [float(v) for v in samples[-1]]
+        self._tick_summary("tmove", t0, t_total)
         return 2
 
     def _fw_profile_cont(self, jerk, accel, vel, d, v0_tick, a0_tick, to_stop):

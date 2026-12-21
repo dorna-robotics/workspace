@@ -467,15 +467,45 @@ class RobotStation:
             except Exception:
                 log.exception("RobotStation[%s]: down-listener raised", self.label)
 
-    def tmove(self, samples=None, **kwargs):
-        """PVT trajectory execution — NOT available on the real robot
-        yet: it needs a firmware-side tmove (ring buffer + timed
-        sample interpolation). Until that lands, recipes must run with
-        ``pvt: false`` (smove). Loud failure by design — no silent
-        fallback to a different motion primitive."""
-        raise RuntimeError(
-            "tmove (PVT trajectory) requires controller firmware support "
-            "that is not available yet — set pvt: false in the recipe")
+    # tmove needs the controller's trajectory follower (firmware 311).
+    TMOVE_FIRMWARE = 311
+    # How far the reported joints may be from the trajectory's first
+    # sample when it is sent (degrees; millimetres on the rail). The
+    # controller starts a tmove from its own commanded position and
+    # does not compare: a larger gap would be covered in one
+    # millisecond — a jump.
+    TMOVE_START_TOL = 0.2
+
+    def tmove(self, samples, dt=0.01, stop_t=0.3, **kwargs):
+        """Send ONE pre-timed trajectory and wait for it to finish:
+        ``samples`` = [[j0..j7], ...] spaced ``dt`` seconds (core.
+        tmove_plan makes them), ``stop_t`` = seconds the controller
+        takes to stop on the path at a halt. The whole trajectory goes
+        in one message; the controller starts only once it has all of
+        it. Returns the controller's final stat — 2 done, negative
+        refused or halted — like every other move.
+
+        Refused here, before anything is sent, with a RuntimeError that
+        says why: a controller older than firmware TMOVE_FIRMWARE (it
+        has no tmove), and a robot that is not at the first sample."""
+        if not samples:
+            return 2
+        fw = self._client.version()
+        if not isinstance(fw, (int, float)) or fw < self.TMOVE_FIRMWARE:
+            raise RuntimeError(
+                f"tmove needs controller firmware {self.TMOVE_FIRMWARE} or newer — this controller reports {fw}")
+        now = [float(v) for v in self._client.joint()]
+        gap = max(abs(a - float(b)) for a, b in zip(now, samples[0]))
+        if gap > self.TMOVE_START_TOL:
+            raise RuntimeError(
+                f"tmove: the robot is {gap:.3f} away from the trajectory's first sample "
+                f"(limit {self.TMOVE_START_TOL}) — refusing to send a jump")
+
+        def send():
+            rtn = self._client.play(cmd="tmove", dt=float(dt), stop_t=float(stop_t),
+                                    samples=samples, **kwargs)
+            return rtn["union"].get("stat", False)
+        return self._wrap_call(send, "tmove")()
 
     def raw_output(self, index, val):
         """Track-free, QUEUE-BYPASSING single digital output.

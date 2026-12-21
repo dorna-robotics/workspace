@@ -152,6 +152,28 @@ class Recipe:
             [240, 800, 3000],   # rail
             [200, 600, 3000],   # aux
         ],
+        # TMOVE limits ([True, "tmove"]) — two sets, ALWAYS applied
+        # together; sf applies on top of both exactly as above.
+        #   tmove_vaj_joint  per-joint [vel, accel, jerk], rows j0..j5,
+        #                    rail, aux
+        #   tmove_vaj_tcp    [vel mm/s, accel mm/s², jerk mm/s³] held on
+        #                    EVERY point the flange carries (the tool
+        #                    and its load, as attached at that moment)
+        # From the dynamics study (2026-12): with 1 kg on the flange no
+        # motor passes 2/3 of its pull-out torque in any pose. The
+        # joint rows alone do NOT give that — the tool acceleration
+        # limit does; raise one only with the other in view.
+        tmove_vaj_joint=[
+            [225, 1000, 6000],  # j0
+            [150, 1000, 6000],  # j1
+            [320, 1600, 6000],  # j2
+            [200, 600, 3000],   # j3
+            [240, 800, 3000],   # j4
+            [240, 800, 3000],   # j5
+            [600, 1600, 6000],  # rail
+            [200, 600, 3000],   # aux
+        ],
+        tmove_vaj_tcp=[1000, 2000, 8000],
         # calibration
         calibration_name=None,
         calibration=True,
@@ -229,6 +251,8 @@ class Recipe:
         self.jmove_vaj = prm["jmove_vaj"]
         self.lmove_vaj = prm["lmove_vaj"]
         self.max_vaj_joint = [[float(x) for x in row] for row in prm["max_vaj_joint"]]
+        self.tmove_vaj_joint = [[float(x) for x in row] for row in prm["tmove_vaj_joint"]]
+        self.tmove_vaj_tcp = [float(x) for x in prm["tmove_vaj_tcp"]]
 
         # calibration
         self.calibration = prm["calibration"]
@@ -887,7 +911,7 @@ class Recipe:
                 return
             _t0 = _time.perf_counter()
             spliced = [list(q) for q in tail_pts] + [list(q) for q in points[1:]]
-            if planned in ("smove", "tmove"):
+            if planned == "smove":
                 blended = self.core.blend_points(
                     spliced, blend, tool_pose=measured["tool_pose"], from_idx=1,
                     padding=padding)
@@ -896,7 +920,10 @@ class Recipe:
             self.core.fold_cache_put(json.dumps([fold_base, str(key)]), spliced, measured)
             chain = self.core.chain_sliver_dedup(
                 [[float(v) for v in tail_pts[0]]] + [list(q) for q in spliced[1:]])
-            if len(chain) >= 2:
+            # (a tmove chain has no smove profile to certify — its
+            # trajectory is solved, checked and cached by
+            # core.tmove_plan when the fused chain first runs)
+            if len(chain) >= 2 and planned != "tmove":
                 vel, accel, jerk = self.scaled_vaj(vaj_map["jmove"])
                 # The split rule's certifies too, so run 2 finds them warm.
                 self.core.smove_certify_split(
@@ -1195,6 +1222,13 @@ class Recipe:
         kv, ka, kj = self.vaj_scale
         return [[r[0] * kv, r[1] * ka, r[2] * kj] for r in self.max_vaj_joint]
 
+    def scaled_tmove_limits(self):
+        """``(tmove_vaj_joint, tmove_vaj_tcp)`` under the speed factor —
+        both sets, scaled like every profile."""
+        kv, ka, kj = self.vaj_scale
+        return ([[r[0] * kv, r[1] * ka, r[2] * kj] for r in self.tmove_vaj_joint],
+                [self.tmove_vaj_tcp[0] * kv, self.tmove_vaj_tcp[1] * ka, self.tmove_vaj_tcp[2] * kj])
+
     PLANNED_MOTIONS = ("smove", "tmove", "cjmove", "clmove", "jmove", "lmove")
     UNPLANNED_MOTIONS = ("jmove", "lmove", "cjmove", "clmove")
 
@@ -1209,9 +1243,12 @@ class Recipe:
 
             True / [True,"smove"] → spline through the fold (bare
                                     knots + validated fillets)
-            [True, "tmove"]       → PVT trajectory (TOPP-RA timing;
-                                    needs tmove support — sim now,
-                                    firmware later)
+            [True, "tmove"]       → ONE pre-timed trajectory through
+                                    the fold: bare knots, every sharp
+                                    corner one degree-5 curve, timed
+                                    inside tmove_vaj_joint AND
+                                    tmove_vaj_tcp (core.tmove_plan;
+                                    controller firmware 311 or newer)
             [True, "cjmove"]      → cont-jmove chain: BARE knots, one
                                     continuous motion, firmware corner
                                     blends (midpoints never touched)
@@ -1647,7 +1684,10 @@ class Recipe:
                 # geometry leaves slivers and kinks (sim: 38-65 deg in
                 # joint space where the classic chain had 3).
                 _points_raw = [list(q) for q in points]
-                if planned in ("smove", "tmove"):
+                # (tmove keeps its knots BARE here: core.tmove_plan owns
+                # its corner rule — one degree-5 curve per sharp corner,
+                # same collision gate — when the path is sent.)
+                if planned == "smove":
                     # Corner blending: G1 Bezier fillets on EVERY sharp
                     # corner of the fused path — travel and approach
                     # alike, detected by geometry. Each fillet is
@@ -1739,7 +1779,9 @@ class Recipe:
 
             smove   → one spline through all points (single global
                       S-curve, jerk cap included)
-            tmove   → TOPP-RA-timed PVT trajectory
+            tmove   → one pre-timed trajectory: core.tmove_plan rounds
+                      the corners (radius ``blend``) and times the path
+                      inside both tmove limit sets
             cjmove  → cont-jmove chain, per-section (vel, accel) from
                       the TOPP-RA profile, firmware corner blends
             clmove  → cont-lmove chain (straight TCP lines), same
@@ -1750,7 +1792,11 @@ class Recipe:
         vel, accel, jerk = self.scaled_vaj(vaj)
         tp = tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0]
         if primitive == "tmove":
-            rt.tmove(self.core.traj_points(points, vel, accel))
+            caps, tcp_limits = self.scaled_tmove_limits()
+            samples, dt = self.core.tmove_plan(
+                points, caps, tcp_limits, self.blend, tool_pose=tp, padding=padding)
+            if samples:
+                rt.tmove(samples, dt=dt, stop_t=self.core.TMOVE_STOP_T)
             return
         if primitive == "cjmove":
             # Chain parameters derived from the firmware's own execution
