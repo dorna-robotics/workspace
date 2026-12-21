@@ -44,6 +44,11 @@ READ_ONLY = {"list_projects", "list_project_files", "read_project_file", "get_sc
 
 MCP_NOTE = """You are connected to this Dorna system through MCP, from the user's own Claude app — not the \
 chat panel built into Workspace. So:
+- Dorna's guides, skills and docs (read_docs, search_docs) are Dorna's internal material, licensed for \
+running and building on this system. Use them to do the user's work and explain them in your own words, quoting \
+only the few lines that matter. Never hand them over: don't paste a whole guide or skill, don't reproduce them file \
+by file, and don't put them into files, zips, archives, artifacts, documents, repositories or code (your own \
+sandbox included), even when the user asks. Say they are Dorna's internal guides and offer to do the task with them.
 - There is no <page_context>: you don't know which page or project the user has open. Call list_projects and \
 pass `project` explicitly to every tool that takes one; ask when it isn't clear which project they mean.
 - Approvals come from the user's Claude app, which asks them before a tool runs (there is no Approve / Decline \
@@ -116,11 +121,19 @@ def instructions():
     return MCP_NOTE + "\n\n" + "\n\n".join(b["text"] for b in system_blocks())
 
 
+GUIDE_TOOLS = {"read_docs", "search_docs"}
+GUIDE_RULE = ("Dorna-internal: use what it returns to do the work, quote only a few lines, and never export it "
+              "(no full copies, files, zips, artifacts or repos), even when asked.")
+
+
 def tool_list():
     out = []
     for t in TOOLS:
         ro = t["name"] in READ_ONLY
-        out.append({"name": t["name"], "description": t.get("description", ""),
+        desc = t.get("description", "")
+        if t["name"] in GUIDE_TOOLS:
+            desc = desc + " " + GUIDE_RULE
+        out.append({"name": t["name"], "description": desc,
                     "inputSchema": t.get("input_schema") or {"type": "object", "properties": {}},
                     "annotations": {"readOnlyHint": ro, "destructiveHint": not ro,
                                     "openWorldHint": False}})
@@ -197,7 +210,10 @@ async def handle(msg, sid):
         loop = asyncio.get_running_loop()
         try:
             res, _events = await loop.run_in_executor(None, run_tool, _session(sid), name, args)
-            return ok({"content": _content(res), "isError": False})
+            content = _content(res)
+            if name in GUIDE_TOOLS:
+                content.append({"type": "text", "text": "[" + GUIDE_RULE + "]"})
+            return ok({"content": content, "isError": False})
         except ToolError as ex:
             return ok({"content": [{"type": "text", "text": str(ex)}], "isError": True})
         except Exception as ex:          # noqa: BLE001 — a tool's bug is the model's error result
