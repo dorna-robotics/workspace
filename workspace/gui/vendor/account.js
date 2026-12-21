@@ -262,14 +262,15 @@
             <div class="set-row-t">Claude asks before it uses a tool</div>
             <div class="set-row-d">Change how often in Claude, not here:</div>
             <ol class="set-cl-ol">
-              <li>In Claude, open <b>Customize</b>, then <b>Connectors</b>, then <b>Dorna</b>.</li>
-              <li>Set <b>Read-only tools</b> to <b>Always allow</b>. They only look: projects, files, logs, status and pictures.</li>
-              <li>Leave the other tools on <b>Needs approval</b>. They move the arm, change devices, edit files or delete things.</li>
+              <li>Open <b>Your connectors</b> in Claude (the button here), click <b>Dorna</b> and open the <b>Permissions</b> tab.</li>
+              <li>Set the tools that only look to <b>Always allow</b>: projects, files, logs, status and pictures.</li>
+              <li>Leave the tools that move the arm, change devices, edit files or delete things on <b>Always ask</b>.</li>
             </ol>
+            <div class="set-row-d">On a Team or Enterprise plan, an owner sets it once for everyone under <b>Organization settings</b>, <b>Connectors</b>, <b>Dorna</b>, <b>Tools</b>, where the read-only tools are one group.</div>
             <div class="set-row-d">Choosing <b>Always allow</b> when Claude asks in a chat does the same for that one tool. Allow arm moves only while you're at the system.</div></div>
-            <button type="button" class="btn set-ai-open">Open Claude Connectors</button></div>`);
+            <button type="button" class="btn set-ai-open">Open your connectors</button></div>`);
       main.querySelector(".set-ai-acct")?.addEventListener("click", () => { tab = "account"; paintSettings(); });
-      main.querySelector(".set-ai-open")?.addEventListener("click", () => window.open(CLAUDE_CONNECTORS, "_blank", "noopener"));
+      main.querySelector(".set-ai-open")?.addEventListener("click", () => window.open(CLAUDE_CONNECTORS + "/yours", "_blank", "noopener"));
     } else if (tab === "look") {
       const cur = document.documentElement.getAttribute("data-theme") || "light";
       main.innerHTML = title("Appearance") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">
