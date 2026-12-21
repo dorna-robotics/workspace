@@ -40,6 +40,12 @@ class ToolRack(Recipe):
         # on the contact offset). Applies to the pick's contact point
         # only. Per project in recipes.j2, per call on pick().
         latch_press=0.0,
+        # The lift height above the seated tool, mm, on both sides of a
+        # tool change: the pick lifts the tool straight up this far
+        # before sliding it out, the place slides it in at this height
+        # before setting it down. Per project in recipes.j2, per call
+        # on pick() / place().
+        gap=4.0,
     )
 
     def __init__(self, workspace, core, component, **kwargs):
@@ -48,6 +54,7 @@ class ToolRack(Recipe):
         merge(prm, self.DEFAULTS) # self
         merge(prm, kwargs) # kwargs
         self.latch_press = float(prm.pop("latch_press"))
+        self.gap = float(prm.pop("gap"))
 
         super().__init__(
             workspace=workspace,
@@ -57,7 +64,7 @@ class ToolRack(Recipe):
         )
 
 
-    def pick(self, anchor="place", solid_name="body", padding=None, gap=4, latch_press=None, **kwargs):
+    def pick(self, anchor="place", solid_name="body", padding=None, gap=None, latch_press=None, **kwargs):
         """Pick a tool from the rack via the tool-changer interface.
 
         ``latch_press`` (mm, positive = deeper) presses the changer
@@ -76,6 +83,7 @@ class ToolRack(Recipe):
         # per-call > recipe (recipes.j2 kwargs) > 60 — the shared
         # Recipe.padding resolution, same as the rack/doser verbs.
         padding = self._padding(padding, default=60)
+        gap = self.gap if gap is None else float(gap)     # per-call > recipe (gap in recipes.j2)
         # per-call > recipe (latch_press in DEFAULTS / recipes.j2)
         latch_press = self.latch_press if latch_press is None else float(latch_press)
         # ref joints
@@ -142,7 +150,7 @@ class ToolRack(Recipe):
         return self.touch(**motion_prm)
 
 
-    def place(self, anchor="place", solid_name="body", padding=None, gap=4, motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 45}, **kwargs):
+    def place(self, anchor="place", solid_name="body", padding=None, gap=None, motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 45}, **kwargs):
         """Put the currently-held tool back into the rack slot at ``anchor``.
 
         Inverse of ``pick``. Verifies that the rack slot is free and that the
@@ -163,6 +171,7 @@ class ToolRack(Recipe):
         # per-call > recipe (recipes.j2 kwargs) > 60 — the shared
         # Recipe.padding resolution, same as the rack/doser verbs.
         padding = self._padding(padding, default=60)
+        gap = self.gap if gap is None else float(gap)     # per-call > recipe (gap in recipes.j2)
         # ref joints
         if self.ref_joints is None:
             raise RecipeError("no reference joints defined")

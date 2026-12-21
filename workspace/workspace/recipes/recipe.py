@@ -3041,6 +3041,9 @@ class Recipe:
             >>> rcp["tube_rack"].place(anchor="A1", gravity_offset=-10)  # suction elbow
         """
         self._wire_verb("place", anchor)
+        # sleep (s): wait after the release at the touch, before the exit
+        # lift (e.g. a slow pneumatic gripper still opening). Default 0.
+        sleep = kwargs.pop("sleep", None)
         place_prm = self.place_setting(
             anchor=anchor, solid_name=solid_name,
             component=component, offset=offset, approach=approach,
@@ -3051,6 +3054,8 @@ class Recipe:
         )
         if not place_prm:
             raise RecipeError("place_setting failed — could not compute place parameters")
+        if sleep is not None:
+            place_prm["sleep"] = float(sleep)
         return self.touch(**place_prm, **kwargs)
 
     # ── High-level motions ──────────────────────────────────────────────────

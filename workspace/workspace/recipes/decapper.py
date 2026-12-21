@@ -510,6 +510,7 @@ class Decapper(Recipe):
         twist=None,
         release=False,
         soft_exit=None,
+        seat_lift=0.0,
         **kwargs,
     ):
         """Screw the currently-held cap onto the tube at ``anchor``.
@@ -520,6 +521,11 @@ class Decapper(Recipe):
 
         ``twist``: total rotation to screw on (degrees). None (default)
         uses the cap component's declared ``twist``.
+
+        ``seat_lift`` (mm, default 0): the descent before the twist stops
+        this far ABOVE the fully-screwed seat (the tube's ``cap_seat``),
+        so a loose cap is not pressed down onto the thread before it
+        turns; the twist's own descent then screws it the rest of the way.
 
         ``release=False`` (default): the tighten's end state IS the pick — the
         gripper never opens. The capped tube is re-rooted on the tool
@@ -589,7 +595,7 @@ class Decapper(Recipe):
             anchor="cap_seat",
             solid_name="body",
             component=component_tube,
-            offset=[0, 0, 0, 0, 0, 0],
+            offset=[0, 0, float(seat_lift), 0, 0, 0],
             approach=approach,
             exit=False,
             attachment=False,
