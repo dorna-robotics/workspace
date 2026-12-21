@@ -760,7 +760,6 @@ function buildSteps() {
       if (tool !== pt.probe) { out.push({ kind: tool ? "swap" : "mount", from: tool, to: pt.probe, group: "Tool" }); tool = pt.probe; }
       out.push({ kind: "point", h, pt, i, n: s.points.length, group: s.recipe === "ToolRack" ? "Tool racks" : "Stations" });
     });
-    if (s.lift_after) out.push({ kind: "lift", h, auto: true, group: "Stations" });
   }
   if (tool) out.push({ kind: "unmount", from: tool, group: "Finish" });
   return out;
@@ -773,7 +772,6 @@ function stepLabel(s) {
     case "mount": return `Mount the ${PROBE[s.to]}`;
     case "swap": return `Swap to the ${PROBE[s.to]}`;
     case "unmount": return `Take the ${PROBE[s.from]} off`;
-    case "lift": return `Lift clear of the ${ST[s.h].title.toLowerCase()}`;
     case "point": return ST[s.h].title;
   }
 }
@@ -921,10 +919,6 @@ function renderCard() {
     kicker = "Finish"; title = `Take the ${PROBE[s.from]} off`;
     todo = [`Hold the <span class="where">${PROBE[s.from]}</span> and take it off the tool changer${runSim ? " by hand" : " (<b>Release tool</b> unlocks it)"}.`, "Put the tools, poles and racks back for production.", "Press <b>I've taken it off</b>."];
     primary = r ? "Finish" : "I've taken it off";
-  } else if (s.kind === "lift") {
-    kicker = "Automatic"; title = stepLabel(s);
-    todo = ["The probe ends inside the station, so the arm moves straight up before its next planned move."];
-    primary = r ? "Next" : "Lift clear";
   } else {
     const st = ST[s.h], pt = s.pt;
     kicker = `Point ${s.i + 1} of ${s.n}`;
@@ -964,7 +958,7 @@ function renderCard() {
     <div class="actions">
       <button class="btn btn-primary btn-lg" id="btnPrimary">${busy ? `<span class="spin on-fill"></span>Working…` : esc(r?.state === "failed" ? "Retry" : primary)}</button>
       ${isPoint ? `<button class="btn btn-lg" id="btnSkip">Skip point</button><button class="btn btn-lg" id="btnSkipSt" title="Skip every point left on ${esc(ST[s.h].title)}">Skip station</button>`
-                : s.kind === "prepare" || s.kind === "home" || s.kind === "lift" ? `<button class="btn btn-lg" id="btnSkip">Skip</button>` : ""}
+                : s.kind === "prepare" || s.kind === "home" ? `<button class="btn btn-lg" id="btnSkip">Skip</button>` : ""}
       ${cur > 0 ? `<div class="spacer"></div><button class="btn btn-lg" id="btnBackStep">Back</button>` : ""}
     </div>
     ${details ? `<details class="details"><summary class="btn">Engineer details</summary><pre>${esc(details)}</pre></details>` : ""}`;
@@ -1121,13 +1115,6 @@ async function onPrimary() {
     res = await runStep({ op: "unmount" }, `The ${PROBE[s.from]} comes off`);
     if (halted) return;
     if (res.ok) return finish({ state: "done", msg: "No tool on the arm." });
-    return finish({ state: "failed", why: res.error });
-  }
-  if (s.kind === "lift") {
-    const pts = ST[s.h].points;
-    res = await runStep({ op: "lift", h: s.h, clb: pts[pts.length - 1].clb }, "Lifting clear of the station");
-    if (halted) return;
-    if (res.ok) return finish({ state: "done", msg: "Clear. The next move can plan." });
     return finish({ state: "failed", why: res.error });
   }
   res = await runStep({ op: "point", h: s.h, clb: s.pt.clb, mode: s.pt.mode },
