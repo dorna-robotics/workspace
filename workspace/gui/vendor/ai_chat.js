@@ -3,10 +3,9 @@
 // server (gui/ai/mcp.py here, builder/mcp_relay.py on the account server).
 // The link is made under Settings → Account → Claude.
 //
-// This file puts the assistant's button in every top bar while this system
-// is logged in. Pressed before Claude is linked, it opens Settings → Account
-// with the steps; once linked, it opens a new Claude chat that says which page
-// and project the person is on.
+// There is no assistant button in the top bar: people open Claude themselves.
+// window.aiChat.open() starts a new Claude chat that says which page and
+// project the person is on (Settings → Account first if Claude isn't linked).
 // Any page brings a message to the assistant with
 //   window.dispatchEvent(new CustomEvent("ask-ai", {detail: {level, label, title, text}}))
 // (vendor/messages.js's "Ask Dorna AI" on an error / warning card): Claude
@@ -26,7 +25,6 @@
     l.rel = "stylesheet"; l.href = "/vendor/ai_chat.css";
     document.head.appendChild(l);
   }
-  const TILE_ICON = `<span class="ai-tile" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path fill="#fff" d="M5 5h14a2 2 0 012 2v8a2 2 0 01-2 2h-7l-4 3.5V17H5a2 2 0 01-2-2V7a2 2 0 012-2z"/><circle cx="8.5" cy="11" r="1.3" fill="#5856d6"/><circle cx="12" cy="11" r="1.3" fill="#007aff"/><circle cx="15.5" cy="11" r="1.3" fill="#34c759"/></svg></span>`;
   const toast = (msg, kind) => { try { window.showToast ? window.showToast(msg, kind || "") : console.log(msg); } catch (_) {} };
 
   let enabled = false;
@@ -63,35 +61,12 @@
     openClaude(where() + "\n\n");
   }
 
-  const toggles = [];
-  function addToggles() {
-    for (const bar of document.querySelectorAll(".topbar-actions")) {
-      if (bar.querySelector(".ai-toggle")) continue;
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "btn btn-ghost btn-sm btn-icon ai-toggle"; b.hidden = true;
-      b.innerHTML = TILE_ICON;
-      b.onclick = press;
-      bar.append(b);
-      toggles.push(b);
-    }
-    sync();
-  }
-  function sync() {
-    const on = linked();
-    for (const b of toggles) {
-      b.hidden = !enabled;
-      b.title = on ? "Ask Claude about this page (opens Claude)" : "Link your Claude to use the assistant";
-      b.setAttribute("aria-label", b.title);
-    }
-  }
   function setEnabled(st) {
     const on = !!(st && st.logged_in);
     if (on && !enabled && window.dornaAccount && window.dornaAccount.claude() == null) window.dornaAccount.loadClaude();
     enabled = on;
     document.documentElement.classList.toggle("ai-ready", on);
-    sync();
   }
-  window.addEventListener("dorna-claude", sync);
 
   // "Ask Dorna AI" on a message card: a new Claude chat with the message in it
   const LEVEL_WORD = { bad: "Error", warn: "Warning", info: "Notice", ok: "Done" };
@@ -106,7 +81,6 @@
   window.addEventListener("ask-ai", (e) => ask(e.detail));
 
   function mount() {
-    addToggles();
     const hook = () => {
       if (window.dornaAccount) { window.dornaAccount.onChange(setEnabled); return; }
       setTimeout(hook, 100);
