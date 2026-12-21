@@ -116,17 +116,7 @@
     if (settingsEl) paintSettings();
   }
 
-  function usageHtml(u) {
-    if (!u) return `<p class="set-row-d">Usage isn't available while the Dorna server can't be reached.</p>`;
-    if (u.unlimited) return `<div class="set-usage-big">Unlimited</div><p class="set-row-d">This account has no AI usage limit.</p>`;
-    const p = Math.max(0, Math.min(100, Math.round(u.percent || 0)));
-    const lvl = p >= 90 ? "bad" : p >= 70 ? "warn" : "ok";
-    let extra = "";
-    if (status.is_admin && u.credits_left != null) extra = `<p class="set-row-d">${esc(u.credits_left)} of ${esc(u.credits_granted)} credits left (visible to Dorna admins only).</p>`;
-    return `<div class="set-usage-row"><span class="set-usage-big">${p}%</span><span class="set-row-d">used</span></div>
-      <div class="acct-bar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${p}%"></span></div>
-      <p class="set-row-d">${p >= 100 ? "Usage limit reached. Contact Dorna (sales@dorna.ai) to add more. Projects are not affected." : "The assistant pauses at 100% until more usage is added. Projects are not affected."}</p>${extra}`;
-  }
+
 
   // ── Settings: a large modal, tabs down the side ──────────────────
   // One grammar for every tab (account.css): a title, then sections — a
@@ -136,13 +126,6 @@
   const title = (t) => `<header class="set-title"><h3>${t}</h3></header>`;
   const sec = (label, inner, right) => `<section class="set-sec"><div class="set-sec-l"><span>${label}</span>${right ? `<span class="r">${right}</span>` : ""}</div><div class="set-group">${inner}</div></section>`;
   const row = (t, d, end) => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
-  // the assistant's approvals (gui/ai/settings.py): which of its actions wait for an OK
-  const APPROVALS = [
-    ["all", "Ask every time", "Arm moves, device changes, deletions, commands and file edits all wait for your approval."],
-    ["careful", "Ask unless it's a file edit", "File edits go ahead. Arm moves, device changes and anything that can't be undone wait for your approval."],
-    ["motion", "Ask only when the arm moves", "Only launching, starting, resuming, parking or stopping a project waits for your approval."],
-    ["none", "Never ask", "Everything runs without approval, arm moves included. Stay at the system."],
-  ];
   const TAB_ICONS = {
     account: USER_ICON,
     updates: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>`,
@@ -150,7 +133,7 @@
     look: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/></svg>`,
   };
   const TABS = [["account", "Account"], ["ai", "AI"], ["updates", "Updates"], ["look", "Appearance"]];
-  let settingsEl = null, tab = "account", approvals = null, painted = null, sysMod = null;
+  let settingsEl = null, tab = "account", painted = null, sysMod = null;
 
   // Updates: the System page's views (/orchestrator/system.js), mounted in the tab
   function unmountUpdates() { if (sysMod) { try { sysMod.unmount(); } catch (_) {} } }
@@ -194,7 +177,6 @@
     paintSettings();
     ov.querySelector(`.set-tab[data-tab="${tab}"]`)?.focus({ preventScroll: true });
     refresh(true);                                   // the latest usage
-    loadApprovals();
   }
 
   function paintSettings() {
@@ -271,14 +253,23 @@
       main.innerHTML = title("Updates") + `<div class="set-sys"></div>`;
       mountUpdates(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
-      main.innerHTML = title("AI") + (on
-        ? sec("Usage", `<div class="set-row"><div class="set-usage">${usageHtml(status.usage)}</div></div>`)
-          + sec("Approvals", APPROVALS.map(([v, t, d]) => `
-              <label class="set-row set-choice${v === "none" ? " risky" : ""}"><input type="radio" name="setApprovals" value="${v}"${approvals === v ? " checked" : ""}/>
-                <span class="set-row-main"><span class="set-row-t">${esc(t)}${v === "all" ? " <em>Default</em>" : ""}</span><span class="set-row-d">${esc(d)}</span></span></label>`).join(""),
-              "Saved for you on this system")
-        : sec("Assistant", row("Log in to use the assistant", "Usage and approvals belong to your Dorna account. Projects run without logging in.", loginBtn)));
-      main.querySelectorAll('input[name="setApprovals"]').forEach((r) => { r.onchange = () => saveApprovals(r.value); });
+      // the assistant is the person's own Claude: Claude asks before each tool,
+      // and only Claude's settings change that. This tab says where.
+      main.innerHTML = title("AI") + sec("Assistant", row("Your own Claude",
+          "You chat with Claude in the Claude app or claude.ai, and it works this system through the Dorna connector. Link it under Settings, Account, Claude.",
+          `<button type="button" class="btn set-ai-acct">Open Account</button>`))
+        + sec("Approvals", `<div class="set-row"><div class="set-row-main">
+            <div class="set-row-t">Claude asks before it uses a tool</div>
+            <div class="set-row-d">Change how often in Claude, not here:</div>
+            <ol class="set-cl-ol">
+              <li>In Claude, open <b>Customize</b>, then <b>Connectors</b>, then <b>Dorna</b>.</li>
+              <li>Set <b>Read-only tools</b> to <b>Always allow</b>. They only look: projects, files, logs, status and pictures.</li>
+              <li>Leave the other tools on <b>Needs approval</b>. They move the arm, change devices, edit files or delete things.</li>
+            </ol>
+            <div class="set-row-d">Choosing <b>Always allow</b> when Claude asks in a chat does the same for that one tool. Allow arm moves only while you're at the system.</div></div>
+            <button type="button" class="btn set-ai-open">Open Claude Connectors</button></div>`);
+      main.querySelector(".set-ai-acct")?.addEventListener("click", () => { tab = "account"; paintSettings(); });
+      main.querySelector(".set-ai-open")?.addEventListener("click", () => window.open(CLAUDE_CONNECTORS, "_blank", "noopener"));
     } else if (tab === "look") {
       const cur = document.documentElement.getAttribute("data-theme") || "light";
       main.innerHTML = title("Appearance") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">
@@ -523,26 +514,6 @@
     };
   }
 
-  async function loadApprovals() {
-    if (!(status && status.logged_in)) return;
-    try {
-      const r = await fetch("/ai/api/settings", { headers: hdrs(), cache: "no-store" });
-      if (r.ok) approvals = (await r.json()).approvals;
-    } catch (_) {}
-    if (tab === "ai") paintSettings();
-  }
-  async function saveApprovals(v) {
-    const was = approvals;
-    approvals = v;
-    try {
-      const r = await fetch("/ai/api/settings", { method: "POST", headers: hdrs(), body: JSON.stringify({ approvals: v }) });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || r.statusText);
-      approvals = j.approvals;
-      toast(`AI approvals: ${APPROVALS.find((x) => x[0] === approvals)[1]}`, "ok");
-    } catch (e) { approvals = was; toast("Couldn't save: " + e.message, "bad"); }
-    if (tab === "ai") paintSettings();
-  }
   // arrow keys move between the tabs
   document.addEventListener("keydown", (e) => {
     if (!settingsEl || !e.target.closest?.(".set-tab") || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
