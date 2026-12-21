@@ -274,18 +274,13 @@
           `<button type="button" class="btn set-ai-acct">Open Account</button>`))
         + sec("Approvals", `<div class="set-row"><div class="set-row-main">
             <div class="set-row-t">Claude asks before it uses a tool</div>
-            <div class="set-row-d">Change how often in Claude, not here:</div>
+            <div class="set-row-d">This is Claude's setting, not the system's. To ask less:</div>
             <ol class="set-cl-ol">
-              <li>Open <b>Your connectors</b> in Claude (the button here), click <b>Dorna</b> and open the <b>Permissions</b> tab.</li>
-              <li>Set the tools that only look to <b>Always allow</b>: projects, files, logs, status and pictures.</li>
-              <li>Leave the tools that move the arm, change devices, edit files or delete things on <b>Always ask</b>.</li>
+              <li>The first time Claude asks for a tool that only looks (projects, files, logs, status, pictures), choose <b>Always allow</b>. It won't ask for that tool again.</li>
+              <li>For tools that move the arm, change devices, edit files or delete things, choose <b>Allow once</b>, and only while you're at the system.</li>
             </ol>
-            <div class="set-row-d"><b>Personal plans</b> (Free, Pro, Max): the Permissions tab is still rolling out and may not be there yet. Until it is, choose <b>Always allow</b> the first time Claude asks for a tool in a chat; it stops asking for that tool.</div>
-            <div class="set-row-d"><b>Team and Enterprise plans</b>: an owner sets it once for everyone under <b>Organization settings</b>, <b>Connectors</b>, <b>Dorna</b>, <b>Tools</b>, where all the read-only tools are one group. The organization's setting comes first, so people on the plan may not see their own Permissions tab.</div>
-            <div class="set-row-d">Choosing <b>Always allow</b> when Claude asks in a chat does the same for that one tool. Allow arm moves only while you're at the system.</div></div>
-            <button type="button" class="btn set-ai-open">Open your connectors</button></div>`);
+            <div class="set-row-d"><b>Team and Enterprise plans</b>: an owner can set it once for everyone under <b>Organization settings</b>, <b>Connectors</b>, <b>Dorna</b>, <b>Tools</b>, where all the read-only tools are one group.</div></div></div>`);
       main.querySelector(".set-ai-acct")?.addEventListener("click", () => { tab = "account"; paintSettings(); });
-      main.querySelector(".set-ai-open")?.addEventListener("click", () => window.open(CLAUDE_CONNECTORS + "/yours", "_blank", "noopener"));
     } else if (tab === "look") {
       const cur = document.documentElement.getAttribute("data-theme") || "light";
       main.innerHTML = title("Appearance") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">
