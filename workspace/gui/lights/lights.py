@@ -11,7 +11,7 @@ RGB strip — the most urgent situation wins:
     paused       yellow          paused, parking, parked, or stopped by a person
     project      (the project's) a project's own look (rt.light) during its run
     calibration  purple          a calibration is running (Developer mode)
-    running      blue bar        a run: the sections fill with its progress
+    running      blue bar        a run: from off, the sections fill with its progress
     done         solid blue      the run finished; until the next run or the project closes
     launched     blinking blue   a project is launched, no run started yet
     ready        green           no project launched
@@ -345,11 +345,10 @@ class Lights:
         if effect == "progress":
             n = dev.length()
             fill = max(0.0, min(1.0, (self.progress if self.progress >= 0 else 0) / 100.0)) * n
-            dim = [round(c * 0.1) for c in color]
-            px = []
+            px = []                                   # the rest of the strip is off: the bar grows from dark
             for i in range(n):
                 k = max(0.0, min(1.0, fill - i))      # this section's share of the bar
-                px.append([round(d + (b - d) * k) for d, b in zip(dim, color)])
+                px.append([round(b * k) for b in color])
             seg.update(fx=0, i=px)
         else:
             fx = dev.effect(EFFECTS.get(effect, effect))
