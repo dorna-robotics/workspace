@@ -6049,7 +6049,7 @@ function moveSelected() {
 // Thumbnails: single shared WebGL renderer, JPEG for localStorage (small), PNG in memory (crisp).
 // Fixes Chrome's ~16 WebGL context limit and ~5MB localStorage quota.
 const THUMB_SIZE = 256;
-const THUMB_VERSION = "edge_v8";
+const THUMB_VERSION = "edge_v9";   // v9: framed on the on-screen outline
 const _thumbCache = new Map();
 
 // Shared offscreen renderer (1 WebGL context for all thumbnails)
@@ -6123,6 +6123,35 @@ function _getCleanBounds(root) {
   return box;
 }
 
+// The part's extent in the camera's view plane (x right, y up), from its
+// mesh vertices (strided on big meshes) — what the picture actually shows.
+function _thumbScreenBounds(root, cam) {
+  root.updateMatrixWorld(true);
+  const meshes = [];
+  root.traverse((n) => {
+    if (!n.isMesh || !n.geometry || !n.geometry.attributes || !n.geometry.attributes.position) return;
+    const nm = (n.name || "").toLowerCase();
+    if (nm === "__edge" || nm.includes("collider") || nm.includes("collision") || nm.includes("helper")) return;
+    meshes.push(n);
+  });
+  let total = 0;
+  for (const m of meshes) total += m.geometry.attributes.position.count;
+  if (!total) return null;
+  const stride = Math.max(1, Math.floor(total / 300000));
+  const v = new THREE.Vector3(), M = new THREE.Matrix4();
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const m of meshes) {
+    M.multiplyMatrices(cam.matrixWorldInverse, m.matrixWorld);
+    const pos = m.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += stride) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(M);
+      if (v.x < minX) minX = v.x; if (v.x > maxX) maxX = v.x;
+      if (v.y < minY) minY = v.y; if (v.y > maxY) maxY = v.y;
+    }
+  }
+  return isFinite(minX) ? { minX, maxX, minY, maxY } : null;
+}
+
 // Core render: load model, apply edges, render from a given camera direction
 // Returns a data URL. Serializes via a queue so only 1 render runs at a time.
 let _thumbQueue = Promise.resolve();
@@ -6172,15 +6201,28 @@ function _renderThumbFromDir(modelKey, glbUrl, dirArr) {
       const sz = new THREE.Vector3();
       box.getSize(sz);
       const maxDim = Math.max(sz.x, sz.y, sz.z) || 1;
-      const pad = maxDim * 0.15;
-      const halfW = (maxDim / 2) + pad;
 
-      const cam = new THREE.OrthographicCamera(-halfW, halfW, halfW, -halfW, 0.01, maxDim * 20);
+      const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, maxDim * 20);
       cam.up.set(0, 0, 1);
       const cd = new THREE.Vector3(dirArr[0], dirArr[1], dirArr[2]).normalize();
       cam.position.copy(cd.clone().multiplyScalar(maxDim * 3));
       cam.lookAt(0, 0, 0);
       cam.updateMatrixWorld(true);
+      // Frame what the camera SEES: the part's outline on screen, not its
+      // 3D box. From the angled view a lopsided part (an L frame, a rack
+      // with a handle) has its 3D box centre well off its picture's
+      // centre, and a thin part came out small in a square sized by the
+      // largest 3D side.
+      const fit = _thumbScreenBounds(obj, cam);
+      if (fit) {
+        const cx = (fit.minX + fit.maxX) / 2, cy = (fit.minY + fit.maxY) / 2;
+        const half = Math.max(fit.maxX - fit.minX, fit.maxY - fit.minY, 1e-6) / 2 * 1.12;
+        cam.left = cx - half; cam.right = cx + half;
+        cam.bottom = cy - half; cam.top = cy + half;
+      } else {
+        const halfW = maxDim * 0.65;
+        cam.left = -halfW; cam.right = halfW; cam.bottom = -halfW; cam.top = halfW;
+      }
       cam.updateProjectionMatrix();
 
       r.setClearColor(0xffffff, 1);
