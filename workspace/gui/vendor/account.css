@@ -265,6 +265,10 @@ html:not([data-theme="light"]) .set-pic-cam { border-color: var(--surface2); }
 .set-gh-wait { flex-wrap: wrap; }
 .set-gh-code { font-family: var(--mono); font-size: 28px; font-weight: 700; letter-spacing: 3px; margin: 6px 0; user-select: all; }
 .set-gh-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.set-cl-steps { align-items: flex-start; }
+.set-cl-ol { margin: var(--space-2) 0; padding-left: 20px; display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+.set-cl-addr { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
+.set-cl-addr code { font-family: var(--mono); font-size: var(--text-sm); padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); user-select: all; word-break: break-all; }
 .set-gh-perm { min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface2); color: var(--text); font: inherit; font-size: var(--text-md); font-weight: 500; cursor: pointer; }
 [data-theme="light"] .set-gh-perm { background: rgba(0,0,0,0.07); }   /* a .btn's fill: it sits beside one */
 .set-gh-perm:focus-visible { outline: none; box-shadow: var(--glow); }

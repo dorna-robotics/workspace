@@ -225,5 +225,115 @@ class McpHandler(tornado.web.RequestHandler):
         self.finish(json.dumps(out if isinstance(body, list) else out[0]))
 
 
+
+
+# ── the link to the Dorna account server (claude.ai reaches this system) ──
+# claude.ai connects from Anthropic's cloud to the account server
+# (<server>/s/mcp); this system keeps one websocket open to it and answers
+# the calls relayed down it with handle() — the same tools as /mcp above.
+LINK_PING_S = 25           # under the load balancer's 60 s idle timeout
+
+
+async def _link_forever():
+    import tornado.websocket
+    from tornado.httpclient import HTTPRequest
+    from gui.account import account
+    from gui.account.client import server_url
+    delay = 5
+    while True:
+        tok = account.token() if account.logged_in() else None
+        if not tok:
+            await asyncio.sleep(15)
+            continue
+        url = server_url().replace("https://", "wss://").replace("http://", "ws://") + "/s/device/api/mcp/link"
+        ws = None
+        try:
+            ws = await tornado.websocket.websocket_connect(
+                HTTPRequest(url, headers={"Authorization": f"Bearer {tok}"}, request_timeout=20),
+                ping_interval=LINK_PING_S, ping_timeout=LINK_PING_S * 2)
+            delay = 5
+
+            async def answer(d):
+                try:
+                    out = await handle(d.get("msg") or {}, d.get("sid") or "relay")
+                except Exception as ex:      # noqa: BLE001 — never leave the server waiting
+                    m = d.get("msg") or {}
+                    out = {"jsonrpc": "2.0", "id": m.get("id"), "error": {"code": -32603, "message": str(ex)}}
+                try:
+                    await ws.write_message(json.dumps({"n": d.get("n"), "out": out}))
+                except tornado.websocket.WebSocketClosedError:
+                    pass
+
+            while True:
+                raw = await ws.read_message()
+                if raw is None:
+                    break
+                try:
+                    d = json.loads(raw)
+                except ValueError:
+                    continue
+                if d.get("n"):
+                    asyncio.ensure_future(answer(d))
+                if not account.logged_in() or account.token() != tok:
+                    break                    # logged out / another account: drop the line
+        except Exception as ex:              # noqa: BLE001 — offline, refused, … : try again later
+            print(f"[mcp link] {type(ex).__name__}: {ex}", flush=True)
+            delay = min(delay * 2, 60)
+        finally:
+            if ws is not None:
+                ws.close()
+        await asyncio.sleep(delay)
+
+
+_LINK_STARTED = []
+
+
+def start_link():
+    """Once per process (routes() is called for each of the server's route tables)."""
+    if _LINK_STARTED:
+        return
+    _LINK_STARTED.append(1)
+    import tornado.ioloop
+    tornado.ioloop.IOLoop.current().add_callback(_link_forever)
+
+
+class McpStatusHandler(tornado.web.RequestHandler):
+    """The account page's Claude row: GET -> the server's view (address, linked,
+    clients, online); POST {disconnect: true} -> every Claude connection to this
+    system is revoked. Same guards as the other /ai/api routes."""
+
+    def set_default_headers(self):
+        self.set_header("Cache-Control", "no-store")
+
+    def prepare(self):
+        from gui.account.handlers import guard_post, same_origin, token_ok
+        if self.request.method == "POST":
+            guard_post(self)
+        elif not same_origin(self) or not token_ok(self):
+            raise tornado.web.HTTPError(403)
+
+    async def _call(self, method, body=None):
+        from gui.account import account
+        from gui.account.client import _http
+        tok = account.token() if account.logged_in() else None
+        if not tok:
+            return self.finish({"logged_in": False})
+        loop = asyncio.get_running_loop()
+        try:
+            code, d = await loop.run_in_executor(None, lambda: _http(method, "/s/device/api/mcp", body, tok))
+        except OSError:
+            return self.finish({"logged_in": True, "error": "The Dorna account server can't be reached."})
+        if code != 200 or not isinstance(d, dict):
+            return self.finish({"logged_in": True, "error": (d or {}).get("error") if isinstance(d, dict) else f"HTTP {code}"})
+        self.finish({"logged_in": True, **d})
+
+    async def get(self):
+        await self._call("GET")
+
+    async def post(self):
+        await self._call("POST", {"disconnect": True})
+
+
 def routes():
-    return [(r"/mcp", McpHandler)]
+    start_link()
+    return [(r"/mcp", McpHandler), (r"/ai/api/mcp", McpStatusHandler)]

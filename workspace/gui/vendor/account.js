@@ -170,10 +170,12 @@
   }
 
   function closeSettings() {
-    editing = false; if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
+    editing = false; clearTimeout(mcpTimer); mcpSteps = false;
+    if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
   function openSettings(which) {
     closeSettings();
     if (which) tab = which;
+    mcp = null;                                      // the Claude row asks the server again
     const ov = document.createElement("div");
     ov.className = "set-overlay";
     ov.innerHTML = `<div class="set-modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
@@ -225,6 +227,7 @@
               <button type="button" class="btn${known ? "" : " btn-primary"} set-prof-edit"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>Edit</button></div>`
             + (reach ? "" : row("Dorna server unreachable", "The assistant is unavailable until the connection returns. Projects are not affected.")))
           + sec("GitHub", ghSection(reach))
+          + sec("Claude", claudeSection(reach))
           + sec("Session", row("Log out", "Disconnects this system from your account. Projects keep running; the assistant is off until you log in again.",
               `<button type="button" class="btn btn-danger set-logout">Log out</button>`))
         : sec("Profile", `<div class="set-row">${avatar("lg")}<div class="set-row-main">
@@ -233,6 +236,7 @@
       main.querySelector(".set-prof-edit")?.addEventListener("click", () => editProfile(main.querySelector(".set-prof-row")));
       wirePic(main.querySelector(".set-prof-row"));
       main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
+      wireClaude(main);
       main.querySelector(".set-gh-copy")?.addEventListener("click", () => {
         navigator.clipboard?.writeText(ghFlow.code).then(() => toast("Code copied", "ok"), () => {});
       });
@@ -339,6 +343,83 @@
   const GH_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`;
   // Settings → Account → GitHub: the account's linked GitHub accounts (each gets every one of
   // the account's project repositories, can edit or can view), and linking another one.
+
+  // ── Claude: people chat in their own Claude (claude.ai, Desktop, Code) and it
+  // works this system through Dorna's MCP server. The link is made on Claude's
+  // side: paste the address in Connectors, sign in with Dorna, pick this system.
+  // This row shows the address and the steps, then who is connected.
+  const CLAUDE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="#d97757" aria-hidden="true"><path d="M12 2l1.6 6.2L19 4.6l-3.6 5.4 6.6.2-6.2 2.2 4.6 4.8-6-2.6.6 6.4-3-5.8-3 5.8.6-6.4-6 2.6 4.6-4.8L2 10.2l6.6-.2L5 4.6l5.4 3.6z"/></svg>`;
+  const CLAUDE_CONNECTORS = "https://claude.ai/customize/connectors";
+  let mcp = null, mcpBusy = false, mcpSteps = false, mcpTimer = null;
+  async function loadClaude() {
+    if (mcpBusy) return;
+    mcpBusy = true;
+    try {
+      const r = await fetch("/ai/api/mcp", { headers: hdrs() });
+      mcp = r.ok ? await r.json() : { error: `HTTP ${r.status}` };
+    } catch (_) { mcp = { error: "Couldn't reach this system's server." }; }
+    mcpBusy = false;
+    window.dispatchEvent(new CustomEvent("dorna-claude", { detail: mcp }));
+    if (settingsEl && tab === "account" && !editing) paintSettings();
+  }
+  // while the steps are open, look every few seconds: the row turns to Linked
+  // as soon as Claude finishes signing in
+  function pollClaude() {
+    clearTimeout(mcpTimer);
+    if (!settingsEl || !mcpSteps || (mcp && mcp.linked)) return;
+    mcpTimer = setTimeout(async () => { await loadClaude(); pollClaude(); }, 5000);
+  }
+  const since = (t) => { try { return window.DornaTime ? DornaTime.ago(t) : new Date(t * 1000).toLocaleDateString(); } catch (_) { return ""; } };
+  function claudeSection(reach) {
+    if (!mcp) { if (reach) loadClaude(); return row(`${CLAUDE_ICON}<span>Claude</span>`, "Checking…"); }
+    if (mcp.error) return row(`${CLAUDE_ICON}<span>Claude</span>`, esc(mcp.error),
+      `<button type="button" class="btn set-cl-retry">Try again</button>`);
+    const off = reach ? "" : " disabled";
+    const addr = esc(mcp.address || "");
+    const clients = mcp.clients || [];
+    const rows = clients.map((c) => row(`${CLAUDE_ICON}<span>${esc(c.name || "Claude")}</span>`,
+      [c.email ? "Linked by " + esc(c.email) : "", c.created ? esc(since(c.created)) : ""].filter(Boolean).join(" · ")
+        + (mcp.online ? "" : " · this system isn't connected to the Dorna server right now"),
+      `<span class="pill ${mcp.online ? "ok" : "warn"}">${mcp.online ? "Ready" : "Offline"}</span>`)).join("");
+    const steps = mcpSteps || !clients.length ? `<div class="set-row set-cl-steps"><div class="set-row-main">
+        <div class="set-row-t">${clients.length ? "Link another Claude" : "Link your Claude"}</div>
+        <div class="set-row-d">You chat with Claude in your own Claude app or claude.ai, and it works this system for you. Any Claude plan works.</div>
+        <ol class="set-cl-ol">
+          <li>Open Claude's <b>Connectors</b> settings and click <b>+</b>, then <b>Add custom connector</b>.</li>
+          <li>Name it <b>Dorna</b> and paste this address:
+            <div class="set-cl-addr"><code>${addr}</code><button type="button" class="btn btn-sm set-cl-copy">Copy</button></div></li>
+          <li>Click <b>Add</b>, then <b>Connect</b>. Sign in with your Dorna account, choose this system and click <b>Allow</b>.</li>
+        </ol>
+        <div class="set-row-d">This page shows it here once it's linked. On a Team or Enterprise plan, an owner adds the connector once for everyone.</div></div>
+        <div class="set-gh-btns"><button type="button" class="btn btn-primary set-cl-open"${off}>Open Claude Connectors</button>
+        ${clients.length ? `<button type="button" class="btn set-cl-hide">Done</button>` : ""}</div></div>` : "";
+    const end = clients.length ? row("Disconnect Claude", "Every Claude linked to this system loses access. You can link again any time.",
+      `<div class="set-gh-btns">${mcpSteps ? "" : `<button type="button" class="btn set-cl-more"${off}>Link another</button>`}
+       <button type="button" class="btn btn-danger set-cl-off"${off}>Disconnect</button></div>`) : "";
+    return rows + steps + end;
+  }
+  function wireClaude(main) {
+    if (!main.querySelector(".set-cl-retry, .set-cl-open, .set-cl-off")) return;
+    main.querySelector(".set-cl-retry")?.addEventListener("click", () => { mcp = null; paintSettings(); });
+    main.querySelector(".set-cl-copy")?.addEventListener("click", () => {
+      navigator.clipboard?.writeText(mcp.address).then(() => toast("Address copied", "ok"), () => toast("Couldn't copy. Select the address and copy it", "bad"));
+    });
+    main.querySelector(".set-cl-open")?.addEventListener("click", () => { mcpSteps = true; window.open(CLAUDE_CONNECTORS, "_blank", "noopener"); pollClaude(); });
+    main.querySelector(".set-cl-more")?.addEventListener("click", () => { mcpSteps = true; paintSettings(); pollClaude(); });
+    main.querySelector(".set-cl-hide")?.addEventListener("click", () => { mcpSteps = false; paintSettings(); });
+    main.querySelector(".set-cl-off")?.addEventListener("click", async (e) => {
+      if (window.confirmDialog && !await window.confirmDialog({ title: "Disconnect Claude?",
+        message: "Every Claude linked to this system loses access to it.", confirm: "Disconnect", variant: "danger" })) return;
+      e.target.disabled = true;
+      const r = await fetch("/ai/api/mcp", { method: "POST", headers: hdrs(), body: "{}" }).then((x) => x.json()).catch(() => null);
+      if (!r || r.error) { toast((r && r.error) || "Couldn't disconnect", "bad"); e.target.disabled = false; return; }
+      mcp = null; mcpSteps = false;
+      toast("Claude disconnected", "ok");
+      paintSettings();
+    });
+    if (!(mcp && mcp.linked)) pollClaude();
+  }
+
   function ghSection(reach) {
     const links = (status && status.github_links) || [];
     const off = reach ? "" : " disabled";
@@ -890,7 +971,7 @@
   }
   window.__navSystemRefresh = () => checkUpdates(false);
 
-  window.dornaAccount = {
+  window.dornaAccount = { claude: () => mcp, loadClaude,
     get status() { return status; },
     get loggedIn() { return !!(status && status.logged_in); },
     refresh, login: openLogin, settings: openSettings,
