@@ -21,6 +21,10 @@ calibration notebook runs, for any project, from its calibration plan
                                                 ProbeCalibration on that point,
                                                 then lifted clear of the station
     {"op": "lift", "h": handle, "clb": anchor}  lifted clear again
+    {"op": "jog", "axis": x|y|z|j6, "dir": 1|-1} one JOG_MM step: the tool in a
+                                                straight line along the robot's
+                                                x / y / z (orientation kept), or
+                                                the rail (j6) — to reach screws
 
 Each request gets one JSON line on stdout: {"ok": true, ...} or
 {"ok": false, "error"}. Everything the platform prints goes to stderr —
@@ -46,6 +50,7 @@ import traceback
 VIEW_PORT = 5996        # the bench's Display has nowhere to stream here; any free port
 STATUS_S = 0.25
 LIFT_MM = 150.0
+JOG_MM = 10.0                # one jog step from the page (x / y / z / rail)
 # A tool rack's jig is in its tool seat: up off the jig, then out of the rack's open front.
 RACK_LIFT = [[0, 0, 20], [0.0, 130.0, 40]]
 # A tool rack is probed at this many probe angles (veracyte's calibration notebook).
@@ -265,6 +270,38 @@ class Runner:
         print(f"clear of {h} {clb}")
         return {}
 
+    def jog(self, axis, direction):
+        """One JOG_MM step, by hand from the page (to get at a screw): along
+        the robot's x / y / z in a straight line, the tool's orientation and
+        the rail kept, or the rail (j6) alone, the arm kept."""
+        if axis not in ("x", "y", "z", "j6") or direction not in (1, -1):
+            raise ValueError("jog: axis x, y, z or j6 and dir 1 or -1")
+        core = self.core
+        core.update_pose()
+        live = [float(v) for v in core._live_joints()]
+        step = JOG_MM * direction
+        if axis == "j6":
+            if len(live) < 7:
+                raise RuntimeError("this robot has no rail (j6)")
+            J = list(live)
+            J[6] += step
+            self.rt.jmove(joint=J, vel=50, accel=300, jerk=1000)
+        else:
+            kin = core.dorna.kinematic
+            kin.set_tcp_xyzabc([0, 0, 0, 0, 0, 0])
+            xyz = [float(v) for v in kin.fw(live[:6])]
+            xyz["xyz".index(axis)] += step
+            sols = kin.inv(xyz, live[:6], False)
+            if sols is None or len(sols) == 0:
+                raise RuntimeError(f"the arm can't reach {JOG_MM:g} mm further in {axis}")
+            J = [float(v) for v in sols[0]] + live[6:]
+            if max(abs(a - b) for a, b in zip(J[:6], live[:6])) > 30:
+                raise RuntimeError(f"{JOG_MM:g} mm in {axis} needs the arm to turn over; move it another way")
+            self.rt.lmove(joint=J, vel=50, accel=300, jerk=1000)
+        core.update_pose()
+        print(f"jog {axis} {'+' if direction > 0 else '-'}{JOG_MM:g} mm")
+        return {}
+
     def point(self, h, clb, mode):
         from workspace.components.probe_calibration import ProbeCalibration
         r = self.rcp[h]
@@ -331,6 +368,7 @@ def main(main_py):
         "unmount": lambda q: run.unmount(),
         "point": lambda q: run.point(q["h"], q["clb"], q.get("mode") or "simple"),
         "lift": lambda q: run.lift(q["h"], q["clb"]),
+        "jog": lambda q: run.jog(q.get("axis"), int(q.get("dir") or 0)),
     }
     for line in sys.stdin:
         line = line.strip()

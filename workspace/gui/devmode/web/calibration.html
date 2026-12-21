@@ -43,6 +43,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .view[hidden] { display: none !important; }
 .row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .tool-row { margin-top: var(--space-4); }
+.jog-btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2); }
 .chip { display: inline-flex; align-items: center; gap: var(--space-2); padding: 3px 10px;
         border-radius: var(--radius-xs); background: var(--surface2); font-size: var(--text-sm);
         color: var(--text); white-space: nowrap; }
@@ -956,6 +957,9 @@ function renderCard() {
       <div class="btn-pair"><button class="btn" id="btnStepRelease" title="Unlock the tool changer: whatever is on it comes free, hold it">Release tool</button>
       <button class="btn" id="btnStepAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button></div></div>
       <div class="row" id="stepToolNote" hidden></div></div>` : ""}
+    ${runOpen && !halted ? `<div class="tool-row jog-row"><div class="card-foot"><div class="muted card-foot-lbl">Move the arm · ${JOG_MM} mm steps</div>
+      <div class="jog-btns">${JOG_AXES.map(([a, t]) => `<div class="btn-pair"><button class="btn" data-jog="${a}" data-dir="-1" title="${t} −${JOG_MM} mm">${t} −</button><button class="btn" data-jog="${a}" data-dir="1" title="${t} +${JOG_MM} mm">${t} +</button></div>`).join("")}</div></div>
+      <div class="row muted" id="jogNote">X, Y and Z move the tool in a straight line. Rail moves the whole arm. The next step starts from wherever the arm is.</div></div>` : ""}
     <div class="statusline ${r?.state === "failed" ? "failed" : ""}">${stline}</div>
     <div class="actions">
       <button class="btn btn-primary btn-lg" id="btnPrimary">${busy ? `<span class="spin on-fill"></span>Working…` : esc(r?.state === "failed" ? "Retry" : primary)}</button>
@@ -971,10 +975,11 @@ function renderCard() {
   checks.forEach(c => c.onclick = () => { c.classList.toggle("ticked"); gate(); });
   if (checks.length) gate();
   const pb = $("#btnPrimary");
-  if (busy || halted) { $$(".actions .btn, .tool-row .btn", card).forEach(b => { b.disabled = true; b.title = halted ? "Stopped. Restart from this step first." : "Working…"; }); }
+  if (busy || halted || jogging) { $$(".actions .btn, .tool-row .btn", card).forEach(b => { b.disabled = true; b.title = halted ? "Stopped. Restart from this step first." : "Working…"; }); }
   pb.onclick = onPrimary;
   $("#btnSkip") && ($("#btnSkip").onclick = () => finish({ state: "skipped" }, true));
   $("#btnSkipSt") && ($("#btnSkipSt").onclick = skipStation);
+  $$("[data-jog]", card).forEach(b => b.onclick = () => jog(b.dataset.jog, Number(b.dataset.dir)));
   if (toolStep) {
     const ta = $("#btnStepAttach"), tr = $("#btnStepRelease"), tn = $("#stepToolNote");
     ta.onclick = () => toolIO("attach", ta, tr, tn);
@@ -986,6 +991,26 @@ function renderCard() {
   $("#toolNow").textContent = toolOn ? PROBE[toolOn] : "no tool";
 }
 function render() { renderSteps(); renderCard(); }
+
+/* ── jog: one 10 mm step by hand, to reach a screw (run.py jog) ── */
+const JOG_MM = 10;
+const JOG_AXES = [["x", "X"], ["y", "Y"], ["z", "Z"], ["j6", "Rail"]];
+let jogging = false;
+async function jog(axis, dir) {
+  if (busy || jogging) return;
+  jogging = true;
+  const btns = $$("[data-jog]"); btns.forEach(b => b.disabled = true);
+  const name = JOG_AXES.find(x => x[0] === axis)[1];
+  const what = `${name} ${dir > 0 ? "+" : "−"}${JOG_MM} mm`;
+  log(`Jog ${what}`);
+  const res = await runPost({ op: "jog", axis, dir });
+  jogging = false;
+  btns.forEach(b => b.disabled = busy || halted);
+  const n = $("#jogNote");
+  const why = String(res.error || "Couldn't move").replace(/^[A-Za-z]+Error: /, "");
+  if (!res.ok) { log("Jog: " + why); if (n) { n.textContent = why; n.classList.remove("muted"); } }
+  else if (n) { n.textContent = `Moved ${what}.`; n.classList.add("muted"); }
+}
 
 let busyMsg = "";
 function log(m) { const t = new Date().toTimeString().slice(0, 8); $("#log").insertAdjacentHTML("afterbegin", `<div>${t}  ${esc(m)}</div>`); }

@@ -20,7 +20,7 @@ offline mode runs existing projects and nothing else).
     GET  /dev/api/projects/<n>/calibration/rail        is the rail homed — the robot's homed output (gui/calibration/rail.py)
     POST /dev/api/projects/<n>/calibration/rail        home the rail now (Core.home_rail); refused while the project is launched; a home that fails or times out halts the robot
     GET  /dev/api/projects/<n>/calibration/run?after=  the calibration runner: alive, its step, live status, its log after <seq>
-    POST /dev/api/projects/<n>/calibration/run         {op: open | home | mount | unmount | point | lift | kill | close} (gui/calibration/run.py)
+    POST /dev/api/projects/<n>/calibration/run         {op: open | home | mount | unmount | point | lift | jog | kill | close} (gui/calibration/run.py)
     POST /dev/api/projects/<n>/calibration/tool        {op: attach | release} → the tool changer locked / unlocked (rail.py)
     GET  /dev/api/projects/<n>/workflow                the workflow: steps (actions), stations (recipes), charts (flow/)
     GET  /dev/api/projects/<n>/flowchart?name=         one chart (flow/<name>.json) and its checks
@@ -891,7 +891,7 @@ def _run_ask(q):
 class CalibrationRunHandler(_Base):
     """GET  ?after=<seq> → {alive, op, sim, status, lines}: the log after <seq>.
     POST {op: open, clear} → a new runner, its bench up; {op: home | mount |
-    unmount | point | lift, …} → one step; {op: kill} → the runner ended and
+    unmount | point | lift | jog, …} → one step; {op: kill} → the runner ended and
     a real robot halted; {op: close} → the runner ended."""
 
     async def get(self, name):
@@ -937,7 +937,7 @@ class CalibrationRunHandler(_Base):
             _threading.Thread(target=_run_read, args=(proc,), daemon=True).start()
         elif _run["project"] != name or not _run_alive():
             return self.fail(409, "The calibration isn't open. Start it again.")
-        if op not in ("open", "home", "mount", "unmount", "point", "lift"):
+        if op not in ("open", "home", "mount", "unmount", "point", "lift", "jog"):
             return self.fail(400, f"unknown op {op!r}")
         if _run_step.locked():
             return self.fail(409, "A calibration step is still running.")
