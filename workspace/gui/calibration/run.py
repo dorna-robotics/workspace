@@ -229,12 +229,27 @@ class Runner:
 
     def lift(self, h, clb, tool_anchor=None):
         """Unplanned retreat from ``clb`` so the next planned move can start:
-        LIFT_MM out along its axis, or a tool rack's way out of its seat."""
+        straight up (along the anchor's axis) from where the probe IS — never
+        back over the anchor first — LIFT_MM, or for a tool rack 20 mm up
+        and then out of its open front."""
+        from dorna2 import pose as dorna_pose
         r, sol, tool, tb = self._station(h, clb)
         tool_anchor = tool_anchor or self.wrist(h, clb)
-        path = RACK_LIFT if self.is_rack(h) else [[0, 0, LIFT_MM]]
-        for off in path:
-            J, C = self._ik(r, sol, clb, tb, tool_anchor, list(off) + [0, 0, 0])
+        self.core.update_pose()
+        here = dorna_pose.transform_pose(list(tb.pose(anchor=tool_anchor)), from_frame=[0, 0, 0, 0, 0, 0],
+                                         to_frame=list(sol.pose(anchor=clb)))[:3]
+        if self.is_rack(h):
+            path = [[here[0], here[1], here[2] + RACK_LIFT[0][2]], *RACK_LIFT[1:]]
+        else:
+            path = [[here[0], here[1], here[2] + LIFT_MM]]
+        for k, off in enumerate(path):
+            # the rail stays where it is (base_distance None) and the joints
+            # nearest the arm's own (ref None): a short local move, never a
+            # sweep to the station's working branch (near the rail's end
+            # that branch can be a whole other arm configuration)
+            J, C = self.core.IK(target_solid=sol, target_anchor=clb, target_offset=list(off) + [0, 0, 0],
+                                tool_solid=tb, tool_anchor=tool_anchor, tool_offset=[0, 0, 0, 0, 0, 0],
+                                base_distance=None, ref_joints=None, left_approach=r.left_approach)
             if C != 2:
                 raise RuntimeError(f"no way clear of {h} {clb} (IK {C})")
             core = self.core
@@ -242,7 +257,10 @@ class Runner:
                 live = float(core._live_joints()[5])
                 J = [float(v) for v in J]
                 J[5] = live + ((J[5] - live + 180.0) % 360.0 - 180.0)
-            self.rt.jmove(joint=J, vel=100, accel=500, jerk=2000)
+            if k == 0:      # the first leg leaves the part: a straight line up
+                self.rt.lmove(joint=J, vel=100, accel=500, jerk=2000)
+            else:
+                self.rt.jmove(joint=J, vel=100, accel=500, jerk=2000)
             self.core.update_pose()
         print(f"clear of {h} {clb}")
         return {}
@@ -260,7 +278,10 @@ class Runner:
             kw = dict(yaws=RACK_YAWS, retreat=RACK_LIFT)
         res = ProbeCalibration(r, tool_anchor=a, mode=mode, **kw).calibrate_clb_anchor(clb)
         d = [round(float(c) - float(w), 3) for c, w in zip(res["corrected"][:3], res["raw"][:3])]
-        self.lift(h, clb, a)
+        if not kw.get("retreat"):
+            # a multi-angle rack probe already left through the rack's front
+            # after its last angle: lifting again went back into the seat
+            self.lift(h, clb, a)
         return {"d": d, "j5": res.get("j5"), "yaws": res.get("yaws"),
                 "saved": not self.sim, "stored_as": r.calibration_name}
 
