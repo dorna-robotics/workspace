@@ -284,9 +284,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
           </div>
         </div>
         <div class="panel st-panel">
-          <div class="row"><h2>Stations</h2><div class="spacer"></div>
+          <div class="row"><h2>Modules</h2><div class="spacer"></div>
             <div class="seg" id="filterSeg"><button data-f="need" class="on">Needs calibration</button><button data-f="all">All</button><button data-f="none">None</button></div></div>
-          <div class="st-scroll"><table class="st-table" id="stTable"><thead><tr><th></th><th>Station</th><th>Where</th><th>Points</th><th>Probe</th></tr></thead><tbody></tbody></table></div>
+          <div class="st-scroll"><table class="st-table" id="stTable"><thead><tr><th></th><th>Module</th><th>Where</th><th>Points</th><th>Probe</th></tr></thead><tbody></tbody></table></div>
           <div class="st-foot">
           <div class="cal-warn" id="recipeErrs" hidden></div>
           <div class="start-bar">
@@ -346,7 +346,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
   <section class="view" id="vDone" hidden>
     <div class="page-head"><h1>Calibration finished</h1><span class="sub" id="doneSub"></span></div>
     <div class="panel">
-      <table class="st-table sum-table" id="sumTable"><thead><tr><th></th><th>Station</th><th>Measured</th><th>Skipped</th><th>Largest correction</th></tr></thead><tbody></tbody></table>
+      <table class="st-table sum-table" id="sumTable"><thead><tr><th></th><th>Module</th><th>Measured</th><th>Skipped</th><th>Largest correction</th></tr></thead><tbody></tbody></table>
       <div class="actions"><button class="btn" id="btnRunSkipped">Run the skipped points</button><button class="btn btn-primary" id="btnBack">Back to the bench</button></div>
     </div>
   </section>
@@ -490,7 +490,7 @@ function openProject(p) {
   $("#recipeErrs").textContent = errs.length ? `Left out, these recipes did not build: ${errs.map(([k, v]) => `${k} (${v})`).join("; ")}` : "";
   if (!p.order.length) {
     $("#recipeErrs").hidden = false;
-    $("#recipeErrs").textContent = "No station in this project has calibration points (clb_0, clb_1 … anchors).";
+    $("#recipeErrs").textContent = "No module in this project has calibration points (clb_0, clb_1 … anchors).";
   }
   if (picked) {                        // opened again: the operator's picks stay
     selected = new Set([...selected].filter(h => h in ST));
@@ -602,13 +602,13 @@ function renderSetup() {
   }
   const n = selected.size, pts = [...selected].reduce((a, h) => a + ST[h].points.length, 0);
   const probes = new Set([...selected].map(h => ST[h].probe));
-  $("#startWhat").textContent = n ? `${n} station${n > 1 ? "s" : ""}, ${pts} points` : "Nothing selected";
+  $("#startWhat").textContent = n ? `${n} module${n > 1 ? "s" : ""}, ${pts} points` : "Nothing selected";
   const ready = setupReady();
   $("#stTable").classList.toggle("loading", !ready);
   $$("#filterSeg button").forEach(b => b.disabled = !ready);
-  $("#startSub").textContent = !ready ? "Loading the bench and the system… the stations can be picked in a moment."
-    : n ? "" : "Pick stations in the table.";
-  $("#btnStart").disabled = !n || !ready; $("#btnStart").title = !ready ? "Loading…" : n ? "" : "Select at least one station";
+  $("#startSub").textContent = !ready ? "Loading the bench and the system… the modules can be picked in a moment."
+    : n ? "" : "Pick modules in the table.";
+  $("#btnStart").disabled = !n || !ready; $("#btnStart").title = !ready ? "Loading…" : n ? "" : "Select at least one module";
   startLabel();
 }
 // Start runs where the robot switch says: the real system, or the simulated one.
@@ -769,7 +769,7 @@ function buildSteps() {
     const s = ST[h];
     s.points.forEach((pt, i) => {
       if (tool !== pt.probe) { out.push({ kind: tool ? "swap" : "mount", from: tool, to: pt.probe, group: "Tool" }); tool = pt.probe; }
-      out.push({ kind: "point", h, pt, i, n: s.points.length, group: s.recipe === "ToolRack" ? "Tool racks" : "Stations" });
+      out.push({ kind: "point", h, pt, i, n: s.points.length, group: s.recipe === "ToolRack" ? "Tool racks" : "Modules" });
     });
   }
   if (tool) out.push({ kind: "unmount", from: tool, group: "Finish" });
@@ -865,7 +865,7 @@ function stationNote(s) {
   const n = [];
   if (s.recipe === "ToolRack") n.push("The calibration block takes the tool's place, so the rack must be empty.");
   if (s.shares?.length) n.push(`Also calibrates ${s.shares.map(x => x.replace(/_/g, " ")).join(", ")}: same component and settings.`);
-  if (s.more?.length) n.push(`Its corners and middle are probed; ${s.more.length} more points are there if this station needs them.`);
+  if (s.more?.length) n.push(`Its corners and middle are probed; ${s.more.length} more points are there if this module needs them.`);
   return n.join(" ");
 }
 function pointTodo(s, pt, i) {
@@ -911,7 +911,7 @@ function renderCard() {
     todo = [...rm.map(x => ({ check: true, html: `Take off the ${esc(x)}` })),
             ...(racks ? [{ check: true, html: `Lift off the <span class="where">cable-routing poles</span> on the ${racks} tool rack${racks > 1 ? "s" : ""}.` }] : []),
             { check: true, html: `Keep the ${probes.join(" and the ")} within reach. You mount ${probes.length > 1 ? "them" : "it"} by hand when asked.` }];
-    fig = benchSVG(); note = "Racks and tubes sit over the calibration holes, so everything on the selected stations comes off. Tick each line as you go.";
+    fig = benchSVG(); note = "Racks and tubes sit over the calibration holes, so everything on the selected modules comes off. Tick each line as you go.";
     primary = "Next";
   } else if (s.kind === "home") {
     kicker = "System"; title = "Home the rail";
@@ -968,7 +968,7 @@ function renderCard() {
     <div class="statusline ${r?.state === "failed" ? "failed" : ""}">${stline}</div>
     <div class="actions">
       <button class="btn btn-primary btn-lg" id="btnPrimary">${busy ? `<span class="spin on-fill"></span>Working…` : esc(r?.state === "failed" ? "Retry" : primary)}</button>
-      ${isPoint ? `<button class="btn btn-lg" id="btnSkip">Skip point</button><button class="btn btn-lg" id="btnSkipSt" title="Skip every point left on ${esc(ST[s.h].title)}">Skip station</button>`
+      ${isPoint ? `<button class="btn btn-lg" id="btnSkip">Skip point</button><button class="btn btn-lg" id="btnSkipSt" title="Skip every point left on ${esc(ST[s.h].title)}">Skip module</button>`
                 : s.kind === "prepare" || s.kind === "home" ? `<button class="btn btn-lg" id="btnSkip">Skip</button>` : ""}
       ${cur > 0 ? `<div class="spacer"></div><button class="btn btn-lg" id="btnBackStep">Back</button>` : ""}
     </div>
@@ -1173,7 +1173,7 @@ $("#btnResume").onclick = async () => {
 $("#btnStart").onclick = async () => {
   steps = buildSteps(); cur = 0; results = {}; toolOn = null; halted = false; busy = false; runSeq = 0;
   runSim = railInfo?.sim !== false;
-  $("#log").innerHTML = ""; log(`Calibration started ${runSim ? "in simulation" : "on the real system"}: ${selected.size} stations`);
+  $("#log").innerHTML = ""; log(`Calibration started ${runSim ? "in simulation" : "on the real system"}: ${selected.size} module${selected.size === 1 ? "" : "s"}`);
   show("vRun"); render();
   const res = await openRunner();
   if (!res.ok) results[cur] = { state: "failed", why: `The calibration couldn't start: ${res.error}` };

@@ -49,10 +49,11 @@ class Wled:
         r.raise_for_status()
 
     def length(self) -> int:
-        """The RGB strip's sections (segment 0's length), read once."""
+        """The RGB strip's sections (the controller's LED count), read once."""
         if self._len is None:
-            seg = (self.state().get("seg") or [{}])[0]
-            self._len = max(1, int(seg.get("len") or (seg.get("stop", 1) - seg.get("start", 0))))
+            r = requests.get(f"{self.base}/json/info", timeout=TIMEOUT)
+            r.raise_for_status()
+            self._len = max(1, int((r.json().get("leds") or {}).get("count") or 1))
         return self._len
 
     def effect(self, name: str) -> int:

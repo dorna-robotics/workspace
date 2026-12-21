@@ -11,7 +11,8 @@ RGB strip — the most urgent situation wins:
     paused       yellow          paused, parking, parked, or stopped by a person
     project      (the project's) a project's own look (rt.light) during its run
     calibration  purple          a calibration is running (Developer mode)
-    running      blue bar        a run: from off, the sections fill with its progress
+    running      blue bar        a run: from off, the finished sections fill solid and
+                                 the section being worked on pulses slowly
     done         solid blue      the run finished; until the next run or the project closes
     launched     blinking blue   a project is launched, no run started yet
     ready        green           no project launched
@@ -66,6 +67,7 @@ LOOKS = {
 TEXT = {"alert": "Needs a person", "operator": "Operator asked for something", "paused": "Paused or parked",
         "project": "The project's own light", "calibration": "Calibration running", "running": "Running",
         "done": "Run finished", "launched": "Launched, not started", "ready": "Ready"}
+BAR_PULSE_SX = 60            # the progress bar's current section: a slow breathe (WLED speed 0-255)
 EFFECTS = {"solid": "Solid", "blink": "Blink", "breathe": "Breathe"}     # ours → WLED's names; "progress" is ours
 DEFAULTS = {"host": "", "frame": "core_500", "white_default": True, "status_default": True,
             "brightness": 255, "looks": {}}
@@ -341,20 +343,34 @@ class Lights:
         look = self._current()
         color = look.get("color") or [255, 255, 255]
         effect = look.get("effect") or "solid"
-        seg = {"id": 0, "on": True, "frz": False}
+        n = dev.length()
         if effect == "progress":
-            n = dev.length()
-            fill = max(0.0, min(1.0, (self.progress if self.progress >= 0 else 0) / 100.0)) * n
-            px = []                                   # the rest of the strip is off: the bar grows from dark
-            for i in range(n):
-                k = max(0.0, min(1.0, fill - i))      # this section's share of the bar
-                px.append([round(b * k) for b in color])
-            seg.update(fx=0, i=px)
-        else:
-            fx = dev.effect(EFFECTS.get(effect, effect))
-            seg.update(fx=fx, col=[color, OFF, OFF], sx=look.get("speed", 128))
-        out["seg"] = [seg]
+            out["seg"] = self._bar(dev, n, color)
+            return out
+        fx = dev.effect(EFFECTS.get(effect, effect))
+        # one segment over the whole strip; the bar's extra segments go (stop 0)
+        out["seg"] = [{"id": 0, "on": True, "frz": False, "start": 0, "stop": n,
+                       "fx": fx, "col": [color, OFF, OFF], "sx": look.get("speed", 128)},
+                      {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]
         return out
+
+    def _bar(self, dev: Wled, n: int, color) -> list:
+        """The progress bar as WLED segments: the finished sections solid,
+        the one being worked on breathing slowly (the controller animates
+        it, so nothing is sent until the bar moves on), the rest off."""
+        p = max(0.0, min(100.0, self.progress if self.progress >= 0 else 0.0))
+        done = min(n, int(p / 100.0 * n))              # sections finished
+        if done >= n:                                   # all done: one solid bar
+            return [{"id": 0, "on": True, "frz": False, "start": 0, "stop": n, "fx": 0, "col": [color, OFF, OFF]},
+                    {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]
+        cur = done                                      # the section being worked on
+        segs = [{"id": 0, "on": True, "frz": False, "start": cur, "stop": cur + 1,
+                 "fx": dev.effect(EFFECTS["breathe"]), "col": [color, OFF, OFF], "sx": BAR_PULSE_SX}]
+        segs.append({"id": 1, "on": True, "frz": False, "start": 0, "stop": cur, "fx": 0, "col": [color, OFF, OFF]}
+                    if cur > 0 else {"id": 1, "stop": 0})
+        segs.append({"id": 2, "on": False, "start": cur + 1, "stop": n}
+                    if cur + 1 < n else {"id": 2, "stop": 0})
+        return segs
 
     def _loop(self):
         while True:
