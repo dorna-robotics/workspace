@@ -601,6 +601,7 @@ function updateStatusUI(st) {
   renderStep(st?.step, running);
   updateProgress(st?.step?.progress, launched);
   _replanAvail = { ok: !!st?.replan_ok, why: st?.replan_why || "" };
+  _simSpeed = { ok: !!st?.speed_ok, v: Number(st?.speed) || 1 };
   setReplan(st?.replan || null);
   renderControls(state, launched, running);
   updateIframe(state, launched);
@@ -2645,6 +2646,7 @@ function escHtml(s) {
 // "choose" with {error} when it was refused (nothing changed). The
 // dialog opens on "choose"; the button (always "Replan") reopens it.
 let _replan = null;
+let _simSpeed = { ok: false, v: 1 };          // status.speed_ok / speed: the sim speed menu
 let _replanAvail = { ok: false, why: "" };   // status.replan_ok / replan_why
 let _replanShownFor = null;     // the offer the dialog already opened for
 const _rpSel = new Set();       // JSON keys of the selected items
@@ -3379,13 +3381,14 @@ function paramsMissing(schema, values) {
   return out;
 }
 
+const SIM_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 function renderControls(state, launched, running) {
   // Sidebar controls only depend on ``state`` (launched / running /
   // parking / start-label all derive from it). When state hasn't
   // changed, neither has the button set — short-circuit before
   // tearing down the DOM and reattaching listeners.
   const s = (state || "").toUpperCase();
-  const key = `${s}|${_replan?.phase || ""}|${_replanAvail.ok}`;
+  const key = `${s}|${_replan?.phase || ""}|${_replanAvail.ok}|${_simSpeed.ok ? _simSpeed.v : ""}`;
   if (key === _lastControlsState) return;
   _lastControlsState = key;
   controls.innerHTML = "";
@@ -3478,6 +3481,23 @@ function renderControls(state, launched, running) {
     addBtn("Park",     "park",  { warn: true, disabled: !active || parking });
     const rb = replanControl();
     addBtn(rb.label, "replan", { disabled: rb.disabled, title: rb.title });
+    // Sim speed: how fast a simulation run's time passes (motion, device
+    // timing, waits). Only while everything is in sim; hardware is always 1x.
+    if (_simSpeed.ok) {
+      const sel = document.createElement("select");
+      sel.className = "btn btn-sm sim-speed";
+      sel.title = "Simulation speed: how fast the run's time passes (not the arm's speed)";
+      sel.setAttribute("aria-label", "Simulation speed");
+      sel.innerHTML = SIM_SPEEDS.map((v) => `<option value="${v}"${v === _simSpeed.v ? " selected" : ""}>${v}x</option>`).join("");
+      sel.addEventListener("change", async () => {
+        sel.disabled = true;
+        try { await sendCmd("speed", undefined, { speed: Number(sel.value) }); }
+        catch (e) { toast(`Speed: ${e.message || e}`, "bad"); }
+        _lastControlsState = "";
+        await refreshStatus();
+      });
+      controls.appendChild(sel);
+    }
   }
 
   // Gear button for parameters — only before launch
