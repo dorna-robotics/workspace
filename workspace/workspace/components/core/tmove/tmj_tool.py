@@ -392,6 +392,14 @@ class Problem:
 
 # ── start, iteration, time law ────────────────────────────────────────
 START_SCALE = 0.5     # the start is this share of the v/a-only sdot^2
+# The v/a start maximises the SUM of sdot^2, and that objective is blind
+# to one node at exactly zero: at a nearly sharp corner (two joints that
+# need opposite path accelerations) it may buy its neighbours a little
+# speed by stopping the path there, though a slow pass is feasible. A
+# stop inside the path is not a plan (the timing divides by sdot), so
+# every interior node keeps at least this sdot^2 (path units^2/s^2; 1 =
+# one deg or mm of path per second), or its speed bound if lower.
+START_FLOOR = 1.0
 
 
 def va_start(prob):
@@ -427,7 +435,7 @@ def va_start(prob):
     k = np.arange(N)
     A_eq = sparse.csr_matrix((np.concatenate([np.ones(N), -np.ones(N), -2.0 * ds]),
                               (np.concatenate([k, k, k]), np.concatenate([k + 1, k, nb + k]))), shape=(N, nb + N))
-    bounds = ([(0.0, 0.0)] + [(0.0, float(u) if np.isfinite(u) else None) for u in ub[1:N]] + [(0.0, 0.0)]
+    bounds = ([(0.0, 0.0)] + [(min(START_FLOOR, float(u)), float(u) if np.isfinite(u) else None) for u in ub[1:N]] + [(0.0, 0.0)]
               + [(None, None)] * N)
     res = linprog(np.concatenate([-np.ones(nb), np.zeros(N)]), A_ub=A_ub, b_ub=np.concatenate(rhs),
                   A_eq=A_eq, b_eq=np.zeros(N), bounds=bounds, method="highs")

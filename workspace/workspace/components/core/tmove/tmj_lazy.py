@@ -370,7 +370,7 @@ def va_start(prob):
     k = np.arange(N)
     A_eq = sparse.csr_matrix((np.concatenate([np.ones(N), -np.ones(N), -2.0 * ds]),
                               (np.concatenate([k, k, k]), np.concatenate([k + 1, k, nb + k]))), shape=(N, nb + N))
-    bounds = ([(0.0, 0.0)] + [(0.0, float(u) if np.isfinite(u) else None) for u in ub[1:N]] + [(0.0, 0.0)]
+    bounds = ([(0.0, 0.0)] + [(min(T.START_FLOOR, float(u)), float(u) if np.isfinite(u) else None) for u in ub[1:N]] + [(0.0, 0.0)]
               + [(None, None)] * N)
     res = linprog(np.concatenate([-np.ones(nb), np.zeros(N)]), A_ub=A_ub, b_ub=np.concatenate(rhs),
                   A_eq=A_eq, b_eq=np.zeros(N), bounds=bounds, method="highs")

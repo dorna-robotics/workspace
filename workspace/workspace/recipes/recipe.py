@@ -111,7 +111,10 @@ class Recipe:
         # straight-line tool distance (mm, start pose to target) the
         # hop runs exactly as fuse_in=False: the held lift executes as
         # its own move, the travel stops at the approach's first point,
-        # the approach runs as one chain. 0 disables it.
+        # the approach runs as one chain. 0 disables it. smove ONLY:
+        # the reason is smove's one profile per chain. A tmove is timed
+        # point by point along its path, so a tight bend slows the
+        # motion at that bend and nowhere else — a short hop joins.
         fuse_min_travel=75,
         # THE SPLIT RULE (core.smove_certify_split): an smove runs one
         # profile for its whole chain, set by its single worst bend.
@@ -1438,7 +1441,7 @@ class Recipe:
         if first_approach:
             if not self.fuse_in:
                 refuse = f"{type(self).__name__} fuse_in=False"
-            elif self.fuse_min_travel > 0:
+            elif self.fuse_min_travel > 0 and planned == "smove":
                 hop = self._hop_mm(target_solid, target_anchor, path, tool_dict)
                 if hop is not None and hop < self.fuse_min_travel:
                     refuse = (f"{type(self).__name__} hop {hop:.0f} mm < "

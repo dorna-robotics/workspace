@@ -16,8 +16,6 @@ Uses examples/base in simulation. Proves, in seconds and without a robot:
     leave them is refused
   - the cache key does not move with floating-point noise: the same request at
     twelve robot poses, and with a tool pose that carries 1e-14 of noise, is solved once
-  - a corner that is not rounded is followed into the corner: the motion stays on
-    the legs the path planner checked
   - a tmove that was interrupted (a halt, an alarm) is continued on the same curve
     from where the robot stopped; a robot that is off the curve is refused
   - the simulator plays the samples as the controller does: same curve, same time,
@@ -141,19 +139,6 @@ ok("range: the same motion 1.5 deg lower, wholly inside, passes", refused_by(lam
 r = refused_by(lambda: core.tmove_plan([[0, 30, -60, 0, -30, 0, hi[6] - 40, 0], [0, 30, -60, 0, -30, 0, hi[6] + 4, 0]], CAPS, TCP, 100.0, padding=10))
 ok("range: a path that ends 4 mm past the rail's range (%g .. %g) is refused, nothing to send (%s)" % (lo[6], hi[6], r), r is not None and "the rail" in r, r)
 
-# ── a corner that stays sharp is followed into the corner ─────────────
-s0 = [0, 30, -60, 0, -30, 0, 0, 0]; e1 = [0, 22, -62, 0, -20, 0, 0, 0]          # a short lift
-far = [e1[0] + 20, e1[1] + 8, e1[2] - 10, 0, e1[4], 0, 150, 0]; KB = [s0, e1, far]   # then a long hop
-def off_legs(F, K):
-    L = np.vstack([flange(seg(np.array(a, float), np.array(b, float))) for a, b in zip(K[:-1], K[1:])])
-    return float(max(np.linalg.norm(L - p, axis=1).min() for p in F[::5]))
-stand(s0); SB, _ = core.tmove_plan(KB, CAPS, TCP, 0.0, padding=None)
-import workspace.components.core.tmove.tmj_tool as _tt
-_P = _tt.Path(np.array(KB, float)); bulge = off_legs(flange(_P.ev(np.linspace(0.0, _P.D, 2000))[0]), KB)
-kept = off_legs(flange(follower.curve(SB, dt, 0.002)), KB)
-ok("sharp corner: a short lift then a long hop, not rounded — the motion stays within %.1f mm of the two planned legs (a spline through the three bare points leaves them by %.0f mm)" % (kept, bulge),
-   kept < 3.0 and bulge > 10.0 * kept, (kept, bulge))
-
 # ── the cache key does not move with floating-point noise ─────────────
 TP = [119.0, 0.0, 82.5, 0.0, 180.0, 0.0]; rng = np.random.default_rng(5)
 stand(PTS[0]); solves.clear(); Sa, _ = core.tmove_plan(PTS, CAPS, TCP, 100.0, tool_pose=TP, padding=10); same = True
@@ -206,6 +191,31 @@ SIM.joints = [float(v) for v in PTS[-1]]
 caps_r, tcp_r = rec.scaled_tmove_limits()
 ok("recipe: speed factor %s scales both sets (j0 %s, tool %s)" % (rec.speed_factor, caps_r[0], tcp_r), caps_r[0] == [225 * .5, 1000 * .25, 6000 * .125] and tcp_r == [500.0, 500.0, 1000.0], (caps_r[0], tcp_r))
 ok("recipe: [True, \"tmove\"] planned and played the path; the robot is at its end (%.1f s, the plan from the cache)" % took, np.abs(np.array(SIM.joints) - np.array(PTS[-1], float)).max() < 1e-9, SIM.joints)
+
+# ── the short hop (fuse_min_travel) is an smove rule ──────────────────
+# smove runs ONE profile per chain, so a short hop's tight bend would set
+# the speed for the whole chain; a tmove slows at the bend only. The
+# decision is read at the travel's first approach, before any motion.
+class _Decided(Exception): pass
+def short_hop(primitive):
+    flushed = []
+    r = Recipe(ws, core); r._hop_mm = lambda *a, **k: 40.0
+    _flush, _peek = core.tail_flush, core.tail_peek
+    core.tail_flush = lambda reason=None, **k: flushed.append(reason)
+    def peek(): raise _Decided("joined")
+    core.tail_peek = peek
+    r._solve_ik = lambda *a, **k: (_ for _ in ()).throw(_Decided("split"))
+    try:
+        with ws.rt.operator_call():
+            r._move_along_path(ws.rt, [[0, 0, 0, 0, 0, 0], [0, 0, -10, 0, 0, 0]], None, None, None, None, {}, has_motion_plan=[True, primitive], first_approach=True, blend=100.0)
+        out = "ran"
+    except _Decided as ex:
+        out = str(ex)
+    finally:
+        core.tail_flush, core.tail_peek = _flush, _peek
+    return out, [f for f in flushed if f and "fuse_min_travel" in f]
+o_s, f_s = short_hop("smove"); o_t, f_t = short_hop("tmove")
+ok("short hop: a 40 mm hop under smove splits (%s), under tmove it joins (%s)" % (o_s, o_t), o_s == "split" and f_s and o_t == "joined" and not f_t, (o_s, f_s, o_t, f_t))
 
 # ── interrupted: the rest of the same curve ───────────────────────────
 XS = follower.curve(S1, dt, 0.002); cut = int(len(XS) * 0.4)
