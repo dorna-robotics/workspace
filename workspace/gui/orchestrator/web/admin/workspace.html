@@ -110,6 +110,8 @@
     /* Equal-width buttons already fill the row — the flex spacer that
        used to push Kill right would force a wrap; collapse it here. */
     #controls .spacer { display: none; }
+    /* the sim speed menu: its own width ("16x" and the arrow), not a share of the row */
+    #controls .sim-speed { flex: none; width: auto; padding: 10px 6px; }
     .ctrl-starting {
       font-size: var(--text-sm); font-weight: 600; color: var(--muted);
       display: flex; align-items: center; gap: var(--space-2);
