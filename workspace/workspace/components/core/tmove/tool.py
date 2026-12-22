@@ -44,7 +44,13 @@ def carried(fk, boxes, tcp, limits):
     if np.abs(tcp).max() > 1e-9:
         names.append("tool point")
         P.append(tcp)
-    P = np.array(P)
+    # To the micron, BEFORE the hull: the boxes arrive through the scene
+    # tree, so the same gripper comes with 1e-13 of noise that depends
+    # on where the robot stands — enough to move a corner on or off the
+    # hull when faces line up (same gripper, 14 or 16 points over 40
+    # poses, measured), and these points are part of the timing cache's
+    # key.
+    P = np.round(np.array(P), 3) + 0.0
     try:
         keep = np.sort(ConvexHull(P).vertices)
     except (QhullError, ValueError):

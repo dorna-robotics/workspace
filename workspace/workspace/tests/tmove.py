@@ -12,7 +12,16 @@ Uses examples/base in simulation. Proves, in seconds and without a robot:
   - the checks run on a cache hit too: a tampered row is refused
   - the timing is cached apart from the scene: the same hop under a different
     collision envelope, and a fresh path vs its 0.001-rounded replay, solve nothing
-  - the simulator plays the samples as the controller does: same curve, same time
+  - every sample is inside the planner's joint and rail ranges: a motion that would
+    leave them is refused
+  - the cache key does not move with floating-point noise: the same request at
+    twelve robot poses, and with a tool pose that carries 1e-14 of noise, is solved once
+  - a corner that is not rounded is followed into the corner: the motion stays on
+    the legs the path planner checked
+  - a tmove that was interrupted (a halt, an alarm) is continued on the same curve
+    from where the robot stopped; a robot that is off the curve is refused
+  - the simulator plays the samples as the controller does: same curve, same time,
+    and refuses a first sample that is not where it stands
   - the recipe's tmove primitive runs end to end (Recipe._run_path_motion) and
     starts from the controller's COMMANDED position, not from the joint reading
   - RobotStation.tmove: refuses an older firmware, refuses a first sample that is
@@ -117,6 +126,51 @@ ok("speed factor 0.5 on both limit sets: %.2f s -> %.2f s (twice the time)" % (f
    abs(follower.duration(len(S4), dt) / follower.duration(len(S1), dt) - 2.0) < 0.05)
 ok("already at the end: nothing to send", core.tmove_plan([PTS[0], PTS[0]], CAPS, TCP, 100.0, padding=10) == ([], dt))
 
+# ── joint and rail ranges ─────────────────────────────────────────────
+lo, hi = [float(v) for v in core.planner.limit_n], [float(v) for v in core.planner.limit_p]
+ramp = [[hi[0] - 5.0 + 6.0 * (0.5 - 0.5 * np.cos(np.pi * i / 400)), 30, -60, 0, -30, 0, 0, 0] for i in range(401)]     # slow and smooth, 1 deg past j0's range
+def refused_by(fn):
+    try:
+        fn(); return None
+    except RuntimeError as ex:
+        return str(ex)
+r = refused_by(lambda: core.tmove_check(ramp, dt, ramp[0], np.array(CAPS, float), tool))
+ok("range: samples that go 1 deg past joint 0's range (%g .. %g) are refused (%s)" % (lo[0], hi[0], r), r is not None and "joint 0" in r and "range" in r, r)
+inside = [[p[0] - 1.5] + p[1:] for p in ramp]
+ok("range: the same motion 1.5 deg lower, wholly inside, passes", refused_by(lambda: core.tmove_check(inside, dt, inside[0], np.array(CAPS, float), tool)) is None)
+r = refused_by(lambda: core.tmove_plan([[0, 30, -60, 0, -30, 0, hi[6] - 40, 0], [0, 30, -60, 0, -30, 0, hi[6] + 4, 0]], CAPS, TCP, 100.0, padding=10))
+ok("range: a path that ends 4 mm past the rail's range (%g .. %g) is refused, nothing to send (%s)" % (lo[6], hi[6], r), r is not None and "the rail" in r, r)
+
+# ── a corner that stays sharp is followed into the corner ─────────────
+s0 = [0, 30, -60, 0, -30, 0, 0, 0]; e1 = [0, 22, -62, 0, -20, 0, 0, 0]          # a short lift
+far = [e1[0] + 20, e1[1] + 8, e1[2] - 10, 0, e1[4], 0, 150, 0]; KB = [s0, e1, far]   # then a long hop
+def off_legs(F, K):
+    L = np.vstack([flange(seg(np.array(a, float), np.array(b, float))) for a, b in zip(K[:-1], K[1:])])
+    return float(max(np.linalg.norm(L - p, axis=1).min() for p in F[::5]))
+stand(s0); SB, _ = core.tmove_plan(KB, CAPS, TCP, 0.0, padding=None)
+import workspace.components.core.tmove.tmj_tool as _tt
+_P = _tt.Path(np.array(KB, float)); bulge = off_legs(flange(_P.ev(np.linspace(0.0, _P.D, 2000))[0]), KB)
+kept = off_legs(flange(follower.curve(SB, dt, 0.002)), KB)
+ok("sharp corner: a short lift then a long hop, not rounded — the motion stays within %.1f mm of the two planned legs (a spline through the three bare points leaves them by %.0f mm)" % (kept, bulge),
+   kept < 3.0 and bulge > 10.0 * kept, (kept, bulge))
+
+# ── the cache key does not move with floating-point noise ─────────────
+TP = [119.0, 0.0, 82.5, 0.0, 180.0, 0.0]; rng = np.random.default_rng(5)
+stand(PTS[0]); solves.clear(); Sa, _ = core.tmove_plan(PTS, CAPS, TCP, 100.0, tool_pose=TP, padding=10); same = True
+for k in range(12):
+    noisy = [v + float(rng.uniform(-1, 1)) * 1e-14 for v in TP]
+    stand(PTS[0]); ws.compute_collision_boxes(0.0)
+    Sk, _ = core.tmove_plan(PTS, CAPS, TCP, 100.0, tool_pose=noisy, padding=10); same = same and Sk == Sa
+ok("cache: a tool pose that arrives off the scene tree with 1e-14 of noise is the same request, twelve times (one solve, same samples)", same and len(solves) == 1, len(solves))
+from workspace.components.core.tmove import shape
+keys = set()
+for k in range(12):                                     # the scene tree at twelve robot poses: the planner's kinematics and the shaped path are the same
+    stand([float(rng.uniform(-40, 40)), float(rng.uniform(10, 60)), float(rng.uniform(-90, -30)), 0.0, float(rng.uniform(-60, 0)), float(rng.uniform(-60, 60)), float(rng.uniform(0, 300)), 0.0])
+    ws.compute_collision_boxes(0.0)
+    keys.add(json.dumps(shape.corner_rule(np.array(PTS, float), 100.0, core._tmove_fk(), np.array(TP[:3]))[0].tolist()))
+_, ct12, _ = ws.compute_collision_boxes(0.0)
+ok("cache: the shaped path is bit for bit the same with the robot standing at twelve different poses", len(keys) == 1, len(keys))
+
 # ── the simulator plays it as the controller does ─────────────────────
 stand(PTS[0]); seen = []
 import threading
@@ -152,6 +206,52 @@ SIM.joints = [float(v) for v in PTS[-1]]
 caps_r, tcp_r = rec.scaled_tmove_limits()
 ok("recipe: speed factor %s scales both sets (j0 %s, tool %s)" % (rec.speed_factor, caps_r[0], tcp_r), caps_r[0] == [225 * .5, 1000 * .25, 6000 * .125] and tcp_r == [500.0, 500.0, 1000.0], (caps_r[0], tcp_r))
 ok("recipe: [True, \"tmove\"] planned and played the path; the robot is at its end (%.1f s, the plan from the cache)" % took, np.abs(np.array(SIM.joints) - np.array(PTS[-1], float)).max() < 1e-9, SIM.joints)
+
+# ── interrupted: the rest of the same curve ───────────────────────────
+XS = follower.curve(S1, dt, 0.002); cut = int(len(XS) * 0.4)
+def near_curve(Sm):
+    """Farthest any point of Sm's curve is from the first curve (to its polyline, joint units)."""
+    Y = follower.curve(Sm, dt, 0.004); A, U = XS[:-1], XS[1:] - XS[:-1]; UU = np.maximum((U * U).sum(1), 1e-18)
+    def one(y):
+        f = np.clip(((y - A) * U).sum(1) / UU, 0.0, 1.0)
+        return float(np.linalg.norm(A + f[:, None] * U - y, axis=1).min())
+    return max(one(y) for y in Y[::3])
+SIM.joints = [float(v) for v in XS[cut]]                       # a halt at 40 %: stopped ON the curve
+t0 = time.time(); R1, _ = core.tmove_rest(S1, dt, CAPS, TCP); t_rest = time.time() - t0
+ok("interrupted at 40 %%: the rest starts where the robot stands, ends on the same end, and stays on the same curve (worst %.4f deg/mm off it); %.2f s of motion, planned in %.1f s" % (
+    near_curve(R1), follower.duration(len(R1), dt), t_rest),
+   np.abs(np.array(R1[0]) - XS[cut]).max() <= 0.0005 + 1e-9 and np.abs(np.array(R1[-1]) - q[-1]).max() < 1e-9 and near_curve(R1) < 0.05, (R1[0], near_curve(R1)))
+SIM.joints = [float(v) for v in XS[cut]]; SIM.joints[1] += 0.3   # an alarm let the arm sag 0.3 deg
+R2, _ = core.tmove_rest(S1, dt, CAPS, TCP)
+ok("interrupted, 0.3 deg off the curve: continued from there onto the same curve and end", np.abs(np.array(R2[-1]) - q[-1]).max() < 1e-9 and abs(R2[0][1] - SIM.joints[1]) <= 0.0005 + 1e-9)
+SIM.joints[1] += 2.0
+r = refused_by(lambda: core.tmove_rest(S1, dt, CAPS, TCP))
+ok("interrupted, 2.3 deg off the curve: not continued (%s)" % r, r is not None and "cannot be continued" in r, r)
+SIM.joints = [float(v) for v in q[-1]]
+ok("interrupted on the last sample: nothing left to send", core.tmove_rest(S1, dt, CAPS, TCP) == ([], dt))
+# the runtime sends a motion again after an alarm the operator cleared: the recipe's second send is the rest
+stand(PTS[0]); wire = []
+def halting(samples, **k):
+    wire.append([list(SIM.joints), samples])
+    if len(wire) == 1:
+        _sim_tmove(samples[:len(samples) * 2 // 5], **k); return -600      # stops 40 % in, as a halt does
+    return _sim_tmove(samples, **k)
+SIM.tmove = halting; _call = ws.rt.call
+def call_again(fn, *a, **k):                                                # rt.call's loop, minus the wait for Resume
+    rc = fn(*a, **k)
+    while isinstance(rc, (int, float)) and rc < 0: rc = fn(*a, **k)
+    return rc
+ws.rt.call = call_again
+try:
+    with ws.rt.operator_call(): rec._run_path_motion(ws.rt, PTS, rec.jmove_vaj, "tmove", padding=10, blend=100.0)
+finally:
+    ws.rt.call = _call; SIM.tmove = _sim_tmove
+ok("recipe: a tmove halted 40 %% in is sent again as the rest of it — it starts where the robot stopped (%.4f from it) and the robot ends on the path's end" % (
+    np.abs(np.array(wire[1][1][0]) - np.array(wire[1][0])).max() if len(wire) == 2 else -1),
+   len(wire) == 2 and np.abs(np.array(wire[1][1][0]) - np.array(wire[1][0])).max() <= 0.0005 + 1e-9 and np.abs(np.array(SIM.joints) - np.array(PTS[-1], float)).max() < 1e-9, len(wire))
+stand(PTS[1])
+r = refused_by(lambda: SIM.tmove(S1, dt=dt, stop_t=0.3))
+ok("simulator: a first sample that is not where the robot stands is refused, as the real sender refuses it (%s)" % r, r is not None and "jump" in r, r)
 
 # ── the real sender, against a stand-in controller ────────────────────
 class Ctl:

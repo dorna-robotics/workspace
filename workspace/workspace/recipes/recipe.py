@@ -1787,7 +1787,9 @@ class Recipe:
                       commanded position: core.tmove_plan rounds the
                       corners (radius ``blend`` — the fold passes its
                       own, as it blends smove; 0 = bare knots) and
-                      times the path inside both tmove limit sets
+                      times the path inside both tmove limit sets. Sent again by rt.call
+                      after an alarm or a halt, it is what is left
+                      of the same curve (core.tmove_rest)
             cjmove  → cont-jmove chain, per-section (vel, accel) from
                       the TOPP-RA profile, firmware corner blends
             clmove  → cont-lmove chain (straight TCP lines), same
@@ -1802,8 +1804,26 @@ class Recipe:
             pts = [self.core.tmove_start(points[0])] + [list(p) for p in points[1:]]
             samples, dt = self.core.tmove_plan(
                 pts, caps, tcp_limits, blend, tool_pose=tp, padding=padding)
-            if samples:
-                rt.tmove(samples, dt=dt, stop_t=self.core.TMOVE_STOP_T)
+            if not samples:
+                return
+            sent = []
+
+            def send():
+                # rt.call sends a motion AGAIN when it came back with an
+                # alarm or a halt and the operator pressed Resume. A
+                # trajectory cannot be sent twice — it starts where the
+                # robot was, not where it stopped — so from the second
+                # time on this sends what is LEFT of the one before,
+                # re-timed from the stop (core.tmove_rest).
+                if sent:
+                    rest, _ = self.core.tmove_rest(sent[-1], dt, caps, tcp_limits, tool_pose=tp)
+                    if not rest:
+                        return 2
+                    sent.append(rest)
+                else:
+                    sent.append(samples)
+                return self.core.robot_api.tmove(sent[-1], dt=dt, stop_t=self.core.TMOVE_STOP_T)
+            rt.call(send)
             return
         if primitive == "cjmove":
             # Chain parameters derived from the firmware's own execution

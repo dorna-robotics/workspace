@@ -3084,7 +3084,7 @@ class Core:
     TMOVE_STOP_T = 0.3           # s the controller takes to stop ON the path at a halt
     TMOVE_MAX_SAMPLES = 10000    # the controller's limit (firmware 311)
     TMOVE_CACHE_MAX_ROWS = 4000  # trajectories + the request rows that point at them; least-recently-used
-    TMOVE_VERSION = 2            # in every cache key — bump when the rule or the timing changes
+    TMOVE_VERSION = 5            # in every cache key — bump when the rule or the timing changes
     # How far a path's first point (a joint reading) may be from the
     # controller's commanded position, degrees / millimetres. The
     # encoders trail the command while the arm settles — up to 0.5 deg
@@ -3222,7 +3222,14 @@ class Core:
         1. shape: (n, 8) finite numbers, 1 <= n <= TMOVE_MAX_SAMPLES,
            dt inside the controller's range
         2. start: samples[0] is ``start`` (the path's first point)
-        3. limits, measured on the motion the controller makes from
+        3. range: every sample inside the joint and rail ranges the
+           path planner works in (its own table — one owner). The
+           motion swings past its waypoints (up to 8 deg measured on
+           recorded chains), so waypoints inside the range do not
+           make the motion inside it; the controller's follower stays
+           inside the samples, so the samples do. A wound infinite
+           wrist (j5) is not a range question and is not checked here
+        4. limits, measured on the motion the controller makes from
            exactly these samples: every joint's speed / acceleration /
            jerk inside ``caps``, every carried point's inside the tool
            limits"""
@@ -3237,6 +3244,16 @@ class Core:
         off = float(np.abs(q[0] - np.asarray(start, dtype=float)).max())
         if off > 1e-6:
             raise RuntimeError(f"tmove: the first sample is {off:.6f} away from the path's start — refusing to send a jump")
+        lo, hi = np.asarray(self.planner.limit_n, dtype=float), np.asarray(self.planner.limit_p, dtype=float)
+        for j in range(min(8, len(lo))):
+            if j == 5 and self.j5_infinite:
+                continue
+            a, b = float(q[:, j].min()), float(q[:, j].max())
+            if a < lo[j] - 1e-9 or b > hi[j] + 1e-9:
+                name = "the rail" if j == 6 else f"joint {j}"
+                raise RuntimeError(
+                    f"tmove: {name} would go from {a:.3f} to {b:.3f}, outside its range {lo[j]:g} .. {hi[j]:g} "
+                    f"— the motion swings past its waypoints; move the waypoint in from the range's edge")
         jr = validate.executed_ratios(q, dt, caps)
         if jr.max() > 1.0 + 1e-9:
             j, k = np.unravel_index(int(np.argmax(jr)), jr.shape)
@@ -3246,6 +3263,101 @@ class Core:
             name = {"v": "speed", "a": "acceleration", "j": "jerk", "w": "angular speed"}[qty]
             raise RuntimeError(f"tmove: tool {name} is {tr.max():.4f} x its limit")
         return follower.duration(len(q), dt)
+
+    def _tmove_scene(self, tp, tcp_limits):
+        """The scene as it is now, for a tmove: tree at the live joints,
+        boxes at padding 0 -> (world boxes, carried boxes, link boxes,
+        fk, the planner's description of everything on the flange).
+        The planner's kinematics are held to the scene tree here."""
+        from .tmove import tool as tmove_tool
+        cw, ct, cl = self.workspace.compute_collision_boxes(0.0)
+        fk = self._tmove_fk()
+        live = ([float(v) for v in self._last_joints] + [0.0] * 8)[:8]
+        gap = float(np.abs(fk([live])[0] - np.array(self.robot_flange._world_T, dtype=float)).max())
+        if gap > 1e-6:
+            raise RuntimeError(f"tmove: the planner's kinematics are {gap:.6f} off the scene tree — refusing to plan")
+        tool = tmove_tool.carried(
+            fk, [(f"{b.get('componentName')}:{b.get('solidName')}",
+                  np.array(dorna2.pose.xyzabc_to_T(list(b["pose"])), dtype=float), b["scale"]) for b in ct],
+            tp[:3], tcp_limits)
+        return cw, ct, cl, fk, tool
+
+    # How far the robot may stand from an interrupted trajectory for it
+    # to be continued, degrees / millimetres per joint. A halt stops ON
+    # the path; an alarm can leave the arm a little off it (following
+    # error, a sag while the motors were off). Further than this the
+    # way back is not the trajectory's, and is not taken.
+    TMOVE_REST_TOL = 0.5
+    TMOVE_REST_CHORD = 0.01      # the rest is re-timed through points of the curve chosen so that no chord
+                                 # between two of them leaves the curve by more (degrees / millimetres): few
+                                 # on a straight leg, close together in a corner — as the first plan had them
+
+    @simclock.computing
+    def tmove_rest(self, samples, dt, caps, tcp_limits, tool_pose=None):
+        """What is LEFT of a tmove that did not finish (a halt, an
+        alarm), as a new trajectory from where the robot stands now
+        -> (samples, dt); ([], dt) when it stands on the end already.
+
+        A trajectory cannot be sent twice: it starts where the robot
+        WAS. So the rest is the same curve the controller was
+        following (the follower's curve of ``samples``), from the point
+        on it nearest the commanded position to its end, timed again
+        from rest inside the same limits and put through the same
+        checks. No new geometry: nothing the path planner did not
+        already answer for. Where the curve passes the same place
+        twice, the earlier pass is taken — a stretch may be done again,
+        never skipped. Raises RuntimeError when the robot is more than
+        TMOVE_REST_TOL from the curve."""
+        from .tmove import follower, tmj_lazy
+        tp = [round(float(v), 3) + 0.0 for v in (tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0])]
+        caps = np.array([[float(v) for v in row] for row in caps], dtype=float)
+        tcp_limits = [float(v) for v in tcp_limits]
+        dt = float(dt)
+        cmd = np.array([float(v) for v in self.robot_api.commanded_joint()], dtype=float)
+        X = follower.curve(samples, dt, 0.002)
+        d = np.abs(X - cmd).max(axis=1)
+        if float(d.min()) > self.TMOVE_REST_TOL:
+            raise RuntimeError(
+                f"tmove: the robot stands {float(d.min()):.3f} off the trajectory that was interrupted "
+                f"(limit {self.TMOVE_REST_TOL}) — it cannot be continued from here")
+        i0 = int(np.argmax(d <= float(d.min()) + 0.01))
+        end = np.array([float(v) for v in samples[-1]], dtype=float)
+        start = np.round(cmd, 3) + 0.0
+        if np.abs(end - start).max() <= 0.0005:
+            return [], dt
+        C = np.vstack([start, X[i0 + 1:], end])          # the curve still to do, from the robot to the end
+        keep, a = [0], 0
+        while a < len(C) - 1:
+            b, step = a + 1, 1
+            while True:                                  # reach as far as the chord a -> b stays on the curve
+                nb = min(b + step, len(C) - 1)
+                u = C[nb] - C[a]
+                w = C[a + 1:nb] - C[a]
+                off = w - np.outer(w @ u / max(float(u @ u), 1e-18), u)
+                if len(w) and float(np.abs(off).max()) > self.TMOVE_REST_CHORD:
+                    if step == 1:
+                        break
+                    step = 1
+                    continue
+                b = nb
+                if b == len(C) - 1:
+                    break
+                step *= 2
+            keep.append(b)
+            a = b
+        K = np.array([C[k] for n, k in enumerate(keep) if n == 0 or np.abs(C[k] - C[keep[n - 1]]).max() > 1e-3 or k == len(C) - 1])
+        if len(K) >= 2 and np.abs(K[-1] - K[-2]).max() <= 1e-3 and len(K) > 2:
+            K = np.vstack([K[:-2], K[-1:]])
+        cw, ct, cl, fk, tool = self._tmove_scene(tp, tcp_limits)
+        t0 = time.perf_counter()
+        res = tmj_lazy.plan(K, caps, dt, tool)
+        if res.status != "ok":
+            raise RuntimeError(f"tmove: no trajectory inside the limits for the rest of the path ({res.status})")
+        rest = np.asarray(res.samples, dtype=float).tolist()
+        T = self.tmove_check(rest, dt, K[0], caps, tool)
+        print(f"[tmove] continued after an interruption at {100.0 * i0 / max(len(X) - 1, 1):.0f} % of the path "
+              f"({float(d.min()):.3f} off it): {len(rest)} samples, {T:.2f} s; timing {time.perf_counter() - t0:.1f} s")
+        return rest, dt
 
     @simclock.computing
     def tmove_plan(self, points, caps, tcp_limits, radius, tool_pose=None, padding=None, rail_weight=0.004):
@@ -3298,12 +3410,15 @@ class Core:
         skips the solve, never the checks (tmove_check)."""
         from .tmove import shape, tmj_lazy, tool as tmove_tool
         dt = self.TMOVE_DT
-        tp = [float(v) for v in (tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0])]
-        pts = [([float(v) for v in p] + [0.0] * 8)[:8] for p in points]
-        pts = [[round(v, 3) + 0.0 for v in p] for p in pts]
+        # To 0.001, like the path's points: a tool pose read off the scene
+        # tree arrives with 1e-14 of noise (-8.9e-15 for 0), and the shaped
+        # path — part of the cache key — is built with it.
+        tp = [round(float(v), 3) + 0.0 for v in (tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0])]
+        pts = [[round(v, 3) + 0.0 for v in ([float(v) for v in p] + [0.0] * 8)[:8]] for p in points]
         pts = [p for i, p in enumerate(pts) if i == 0 or max(abs(a - b) for a, b in zip(p, pts[i - 1])) > 1e-9]
         if len(pts) < 2:
             return [], dt
+
         caps = np.array([[float(v) for v in row] for row in caps], dtype=float)
         tcp_limits = [float(v) for v in tcp_limits]
         # Planned with the wrist's turn count taken out (the same motion
@@ -3312,17 +3427,7 @@ class Core:
         K = np.array(pts)
         K[:, 5] -= 360.0 * turns
 
-        # The scene as it is now: tree at the live joints, boxes at padding 0.
-        cw, ct, cl = self.workspace.compute_collision_boxes(0.0)
-        fk = self._tmove_fk()
-        live = ([float(v) for v in self._last_joints] + [0.0] * 8)[:8]
-        gap = float(np.abs(fk([live])[0] - np.array(self.robot_flange._world_T, dtype=float)).max())
-        if gap > 1e-6:
-            raise RuntimeError(f"tmove: the planner's kinematics are {gap:.6f} off the scene tree — refusing to plan")
-        tool = tmove_tool.carried(
-            fk, [(f"{b.get('componentName')}:{b.get('solidName')}",
-                  np.array(dorna2.pose.xyzabc_to_T(list(b["pose"])), dtype=float), b["scale"]) for b in ct],
-            tp[:3], tcp_limits)
+        cw, ct, cl, fk, tool = self._tmove_scene(tp, tcp_limits)
 
         if self._tmove_cache is None:
             self._tmove_cache_init()
@@ -3330,10 +3435,12 @@ class Core:
         tool_key = [caps.tolist(), tcp_limits, dt, np.round(tool["points"], 3).tolist()]
         rounding = float(radius) > 0.0 and padding is not None
         request_key = _sha([
-            self.TMOVE_VERSION, "request", K.tolist(), tool_key, float(radius), [round(float(v), 3) for v in tp],
-            None if not rounding else [float(padding), float(rail_weight),
-                                       self._path_tool_sig(ct), self._path_tool_sig(cw), self._path_tool_sig(cl),
-                                       [round(float(v), 2) for v in self._planner_base()]],
+            self.TMOVE_VERSION, "request", K.tolist(), tool_key, float(radius), tp,
+            # the boxes on a 0.001 grid: they come off the scene tree with
+            # 1e-13 of noise, and a hash has no tolerance
+            None if not rounding else [float(padding), float(rail_weight)] + [
+                [[round(float(v), 3) + 0.0 for v in row] for row in (self._path_tool_sig(b) or [])] for b in (ct, cw, cl)] + [
+                [round(float(v), 2) + 0.0 for v in self._planner_base()]],
         ])
 
         def _row(key):
@@ -3372,7 +3479,8 @@ class Core:
         Kn, rep = shape.corner_rule(K, float(radius) if rounding else 0.0, fk, np.array(tp[:3]), check=check)
         shape_txt = (f"{len(K)} points, {len(rep['corners'])} corners -> {rep['curves']} curves"
                      f"{', ' + str(len(rep['kept'])) + ' kept sharp' if rep['kept'] else ''}"
-                     f"{'' if rounding else ' (not rounded: no radius or no envelope given)'}")
+                     f"{'' if rounding else ' (not rounded: no radius or no envelope given)'}"
+                     f"{', sharp corners followed into the corner (' + str(rep['guarded']) + ' guard points)' if rep['guarded'] else ''}")
         t1 = time.perf_counter()
 
         # 3. the rounded path's timing: from the cache, or solved now
@@ -6304,9 +6412,17 @@ class SimulationAPI:
         follower.py) — the same curve the planner's limits were checked
         on, in the same (n + 1) * dt seconds. ``stop_t`` is the
         controller's halt ramp; the sim plays every motion to its end.
-        Returns 2 on success."""
+        Returns 2 on success. A first sample that is not the commanded
+        position is refused exactly as RobotStation.tmove refuses it —
+        the real controller would cover the difference in a
+        millisecond."""
         if not samples:
             return 2
+        gap = max(abs(float(a) - float(b)) for a, b in zip(self.joints, samples[0]))
+        if gap > 0.001:
+            raise RuntimeError(
+                f"tmove: the first sample is {gap:.6f} away from the controller's commanded position "
+                f"(limit 0.001) — refusing to send a jump")
         from .tmove import follower
         step_s = 1.0 / float(self.INTERP_FREQ)
         X = follower.curve(samples, float(dt), step_s)
