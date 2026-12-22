@@ -3436,7 +3436,10 @@ class Core:
         # whatever the wrist has wound up); the turns go back on at the end.
         turns = self._chain_j5_turns(pts)
         K = np.array(pts)
-        K[:, 5] -= 360.0 * turns
+        # Back onto the 0.001 grid: 1945.877 - 1800 is 145.87699999999995,
+        # not 145.877 — a key that changed with every turn the wrist had
+        # wound, so each run re-solved its whole trajectory.
+        K[:, 5] = np.round(K[:, 5] - 360.0 * turns, 3) + 0.0
 
         cw, ct, cl, fk, tool = self._tmove_scene(tp, tcp_limits)
 

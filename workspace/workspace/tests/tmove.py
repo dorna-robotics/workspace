@@ -110,6 +110,13 @@ ok("cache: the same hop under another collision envelope solves nothing (%.0f ms
 fresh = [[v + 0.00003 for v in PTS[0]]] + [[v + 0.0004 for v in p] for p in PTS[1:]]   # a fresh solve's digits, a start off in the 5th decimal
 S6, _ = core.tmove_plan(fresh, CAPS, TCP, 100.0, padding=10)
 ok("cache: a path, its 0.001-rounded replay and a start 0.00003 away are one path (no solve, same samples)", S6 == S1 and not solves, len(solves))
+j5i = core.j5_infinite; core.j5_infinite = True
+for k in (1, 3, 5):                                     # the wrist wound k turns (the barcode spin winds it every run)
+    wound = [p[:5] + [p[5] + 360.0 * k + 0.0001] + p[6:] for p in PTS]
+    Sw, _ = core.tmove_plan(wound, CAPS, TCP, 100.0, padding=10)
+    ok("cache: the same path with the wrist %d turn(s) wound is the same request (no solve, same samples + %d turns)" % (k, k),
+       not solves and np.abs(np.array(Sw) - np.array(S1) - np.array([0, 0, 0, 0, 0, 360.0 * k, 0, 0])).max() < 1e-9, len(solves))
+core.j5_infinite = j5i
 ok("a robot 0.00004 from the path's end has nothing to do (no solve)", core.tmove_plan([[v + 0.00004 for v in PTS[-1]], PTS[-1]], CAPS, TCP, 100.0, padding=10) == ([], dt) and not solves, len(solves))
 
 # ── no envelope, no rounding; tighter limits, longer motion ───────────
