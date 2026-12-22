@@ -192,6 +192,23 @@ caps_r, tcp_r = rec.scaled_tmove_limits()
 ok("recipe: speed factor %s scales both sets (j0 %s, tool %s)" % (rec.speed_factor, caps_r[0], tcp_r), caps_r[0] == [225 * .5, 1000 * .25, 6000 * .125] and tcp_r == [500.0, 500.0, 1000.0], (caps_r[0], tcp_r))
 ok("recipe: [True, \"tmove\"] planned and played the path; the robot is at its end (%.1f s, the plan from the cache)" % took, np.abs(np.array(SIM.joints) - np.array(PTS[-1], float)).max() < 1e-9, SIM.joints)
 
+# ── the scene is read in one pass while the viewer re-poses the tree ──
+# On a real robot the encoders differ between readings, and the viewer's
+# thread poses the tree at every reading; the planner's joints and the
+# flange they put there must come from the same pass.
+stand(PTS[0]); jitter_stop = threading.Event(); base = list(SIM.joints)
+def viewer():
+    k = 0
+    while not jitter_stop.is_set():
+        k += 1; SIM.joints = [v + (0.003 if k % 2 else -0.003) for v in base]; ws.compute_frame(None)
+th = threading.Thread(target=viewer); th.start(); raced = []
+t0 = time.time()
+while time.time() - t0 < 3.0:
+    try: core._tmove_scene([0, 0, 0, 0, 0, 0], TCP)
+    except RuntimeError as ex: raced.append(str(ex))
+jitter_stop.set(); th.join(); SIM.joints = base; ws.compute_collision_boxes(0.0)
+ok("scene: 3 s of planning reads while another thread re-poses the tree at jittering joints, none torn (%d)" % len(raced), not raced, raced[:1])
+
 # ── the short hop (fuse_min_travel) is an smove rule ──────────────────
 # smove runs ONE profile per chain, so a short hop's tight bend would set
 # the speed for the whole chain; a tmove slows at the bend only. The

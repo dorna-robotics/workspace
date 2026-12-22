@@ -618,7 +618,14 @@ class Core:
         forward kinematics on the scene itself. ``update_pose`` calls it
         with the live joints; the probe calibration calls it with the
         joints the controller latched at a probe trigger, then
-        ``update_pose`` puts the tree back on the live robot."""
+        ``update_pose`` puts the tree back on the live robot. Under the
+        workspace's scene lock, so a tree pass on another thread (the
+        viewer) never reads half of one pose and half of the next."""
+        with self.workspace._scene_lock:
+            self._pose_tree(joints)
+
+    def _pose_tree(self, joints):
+        """set_tree_joints' body; the caller holds the scene lock."""
         joints = list(joints)
 
         # Update cached joints
@@ -3270,10 +3277,16 @@ class Core:
         fk, the planner's description of everything on the flange).
         The planner's kinematics are held to the scene tree here."""
         from .tmove import tool as tmove_tool
-        cw, ct, cl = self.workspace.compute_collision_boxes(0.0)
+        # One pass under the scene lock: the boxes, the joints the tree
+        # was posed at and the flange it put there all belong together
+        # (the viewer re-poses the tree at the live joints ~60 times a
+        # second; on a real robot the encoders differ between readings).
+        with self.workspace._scene_lock:
+            cw, ct, cl = self.workspace.compute_collision_boxes(0.0)
+            live = ([float(v) for v in self._last_joints] + [0.0] * 8)[:8]
+            flange = np.array(self.robot_flange._world_T, dtype=float)
         fk = self._tmove_fk()
-        live = ([float(v) for v in self._last_joints] + [0.0] * 8)[:8]
-        gap = float(np.abs(fk([live])[0] - np.array(self.robot_flange._world_T, dtype=float)).max())
+        gap = float(np.abs(fk([live])[0] - flange).max())
         if gap > 1e-6:
             raise RuntimeError(f"tmove: the planner's kinematics are {gap:.6f} off the scene tree — refusing to plan")
         tool = tmove_tool.carried(

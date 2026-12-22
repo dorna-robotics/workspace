@@ -474,8 +474,11 @@ class Workspace:
            To the planner it is part of that link: it moves with it, collides with the world and
            with non-adjacent links as the link does, and is never a self-hit against its own link.
         """
-        self._update_world_T_full()
-        return self._collision_boxes_from_world_T(float(padding))
+        # The tree is shared: the viewer's thread poses it ~60 times a
+        # second while the workflow thread plans on it — one pass at a time.
+        with self._scene_lock:
+            self._update_world_T_full()
+            return self._collision_boxes_from_world_T(float(padding))
 
     def compute_frame(self, collision_padding=None):
         """ONE tree pass for the viewer: the world pose of every solid (as
@@ -484,11 +487,12 @@ class Workspace:
         A frame with the boxes hidden (the usual case) computes no boxes at
         all; a frame with them shown walks the tree once, not twice.
         Returns ``(poses, collision_world, collision_flange, collision_link)``."""
-        poses = self.compute_world_poses()
-        if collision_padding is None:
-            return poses, [], [], []
-        cw, cf, cl = self._collision_boxes_from_world_T(float(collision_padding))
-        return poses, cw, cf, cl
+        with self._scene_lock:                  # see compute_collision_boxes
+            poses = self.compute_world_poses()
+            if collision_padding is None:
+                return poses, [], [], []
+            cw, cf, cl = self._collision_boxes_from_world_T(float(collision_padding))
+            return poses, cw, cf, cl
 
     def _update_world_T_full(self):
         """Refresh the driving components (robot, rail, shaker …) and
