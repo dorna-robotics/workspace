@@ -1049,7 +1049,7 @@ let runKey = "";
 function setLaunch(s) {
   const st = String(s || "").toUpperCase(), booting = isBooting(st) || status._orch?.boot?.phase === "starting";
   const up = isLaunched(st), parking = st === "PARKING", active = isRunning(st) || parking;
-  const key = `${st}|${booting}|${!!status.replan}`;
+  const key = `${st}|${booting}|${!!status.replan}|${status.speed_ok ? Number(status.speed) || 1 : ""}`;
   if (key === runKey) return;
   runKey = key;
   const box = $("#dvRun");
@@ -1098,7 +1098,25 @@ function setLaunch(s) {
     return false;
   } });
   add("Kill", "kill", "btn-danger", { title: "Stop the run and close the project's program (hold)" });
+  // Sim speed: how fast a simulation run's time passes (motion, device timing,
+  // waits). Only while everything is in sim; real hardware always runs at 1x.
+  if (status.speed_ok) {
+    const cur = Number(status.speed) || 1, sel = document.createElement("select");
+    sel.className = "dv-select dv-speed";
+    sel.title = "Simulation speed: how fast the run's time passes (not the arm's speed)";
+    sel.setAttribute("aria-label", "Simulation speed");
+    sel.innerHTML = SIM_SPEEDS.map((v) => `<option value="${v}"${v === cur ? " selected" : ""}>${v}x</option>`).join("");
+    sel.onchange = async () => {
+      sel.disabled = true;
+      try { await apiFetch(cmdApi(), { method: "POST", body: JSON.stringify({ cmd: "speed", speed: Number(sel.value) }) }); }
+      catch (e) { toast(`Speed: ${e.message || e}`, "bad"); }
+      runKey = "";
+      await pollStatus();
+    };
+    box.appendChild(sel);
+  }
 }
+const SIM_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 
 // Launch: the scene saved first if it has edits, then the run's parameters (the
 // project's own setup screen or the form from launch.yaml) over the page, then
