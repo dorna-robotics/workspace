@@ -14,6 +14,9 @@ Uses examples/base in simulation. Proves, in seconds and without a robot:
     collision envelope, and a fresh path vs its 0.001-rounded replay, solve nothing
   - every sample is inside the planner's joint and rail ranges: a motion that would
     leave them is refused
+  - near match (smove's chain-cache rule and tolerance): a start a hair off is
+    timed with the cached time law, starts exactly there, writes nothing; past
+    the tolerance it is solved
   - the cache key does not move with floating-point noise: the same request at
     twelve robot poses, and with a tool pose that carries 1e-14 of noise, is solved once
   - a tmove that was interrupted (a halt, an alarm) is continued on the same curve
@@ -90,7 +93,8 @@ ok("corner: the path is rounded (passes %.1f mm from the corner point) and never
 stand(PTS[0]); t0 = time.time(); S2, _ = core.tmove_plan(PTS, CAPS, TCP, 100.0, padding=10); t_hit = time.time() - t0
 ok("cache: the second call returns the same samples in %.0f ms" % (t_hit * 1000), S2 == S1 and t_hit < 1.0, t_hit)
 lines = [json.loads(l.partition(" ")[2]) for l in open(core._tmove_cache_path) if l[:1] != "{"]
-ok("cache: two rows on disk — the trajectory, and the request that points at it", len(lines) == 2 and lines[0]["s"] == S1 and list(lines[1]) == ["t"], [list(r) for r in lines])
+ok("cache: three rows on disk — the trajectory (with its path, carried points and time law), the request that points at it, the near list",
+   len(lines) == 3 and lines[0]["s"] == S1 and sorted(lines[0]) == ["kn", "law", "pts", "s"] and list(lines[1]) == ["t"] and list(lines[2]) == ["n"], [list(r) for r in lines])
 key = next(k for k, v in core._tmove_cache.items() if v.startswith('{"s"')); row = json.loads(core._tmove_cache[key]); row["s"][len(S1) // 2][0] += 0.5
 core._tmove_cache[key] = json.dumps(row)
 try:
@@ -100,7 +104,7 @@ except RuntimeError as ex:
 ok("cache: a tampered row is refused by the checks (%s)" % refused, refused is not None and "limit" in refused)
 core._tmove_cache[key] = json.dumps({"s": S1})
 core._tmove_cache = None; core._tmove_cache_init()
-ok("cache: reloaded from disk after a restart", len(core._tmove_cache) == 2 and json.loads(core._tmove_cache[key])["s"] == S1, list(core._tmove_cache))
+ok("cache: reloaded from disk after a restart", len(core._tmove_cache) == 3 and json.loads(core._tmove_cache[key])["s"] == S1, list(core._tmove_cache))
 # the timing does not depend on the scene: another envelope re-checks the corner curve and finds the same timing
 import workspace.components.core.tmove.tmj_lazy as _lazy
 solves = []; _plan = _lazy.plan
@@ -117,6 +121,18 @@ for k in (1, 3, 5):                                     # the wrist wound k turn
     ok("cache: the same path with the wrist %d turn(s) wound is the same request (no solve, same samples + %d turns)" % (k, k),
        not solves and np.abs(np.array(Sw) - np.array(S1) - np.array([0, 0, 0, 0, 0, 360.0 * k, 0, 0])).max() < 1e-9, len(solves))
 core.j5_infinite = j5i
+# smove's near match: a start a hair off (past the 0.001 grid, inside CHAIN_CACHE_PT_TOL) is timed with the cached law
+rows0 = sum(1 for _ in open(core._tmove_cache_path)); tol = core.CHAIN_CACHE_PT_TOL
+nearby = [[v + 0.5 * tol for v in PTS[0][:7]] + [0]] + PTS[1:]
+t0 = time.time(); Sn, _ = core.tmove_plan(nearby, CAPS, TCP, 100.0, padding=10); t_near = time.time() - t0
+dn, d1 = follower.duration(len(Sn), dt), follower.duration(len(S1), dt)
+ok("cache: a start %.2f off (inside the %.1f near tolerance) is timed like the cached path — no solve, %.0f ms, starts exactly there, %.2f s vs %.2f s, inside the limits" % (0.5 * tol, tol, t_near * 1000, dn, d1),
+   not solves and Sn[0] == [round(v, 3) + 0.0 for v in nearby[0]] and Sn[-1] == S1[-1] and abs(dn - d1) < 0.05 and t_near < 1.0, (len(solves), Sn[0], dn, d1))
+ok("cache: a near hit writes nothing (smove's rule: no near-duplicate rows)", sum(1 for _ in open(core._tmove_cache_path)) == rows0)
+far = [[v + 3 * tol for v in PTS[0][:7]] + [0]] + PTS[1:]
+core.tmove_plan(far, CAPS, TCP, 100.0, padding=10)
+ok("cache: a start %.1f off (past the tolerance) is solved" % (3 * tol), len(solves) == 1, len(solves))
+solves.clear()
 ok("a robot 0.00004 from the path's end has nothing to do (no solve)", core.tmove_plan([[v + 0.00004 for v in PTS[-1]], PTS[-1]], CAPS, TCP, 100.0, padding=10) == ([], dt) and not solves, len(solves))
 
 # ── no envelope, no rounding; tighter limits, longer motion ───────────

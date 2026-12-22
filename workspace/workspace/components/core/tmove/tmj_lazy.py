@@ -476,6 +476,7 @@ def plan(knots, caps, dt=0.01, tool=None):
         x, lps = iterate(prob, start)
         t3 = time.perf_counter()
         q, w, k, tr, binds, rounds = T.finish(prob, x, dt)
+        law = T.law_row(prob, x, k)
         t4 = time.perf_counter()
         STATS.update(setup=round(t1 - t0, 3), start=round(t2 - t1, 3), iterate=round(t3 - t2, 3), finish=round(t4 - t3, 3),
                      lp_solves=prob.nlp, joint_rows=int(prob.keep_s[prob.nfix:].sum() + prob.keep_j.sum()),
@@ -485,4 +486,4 @@ def plan(knots, caps, dt=0.01, tool=None):
         return Result(status=str(f), iterations=lps, solve_ms=(time.perf_counter() - t0) * 1e3)
     return Result(status="ok", samples=q, duration=T.validate.executed_duration(len(q), dt), iterations=lps,
                   ratios=w, solve_ms=(time.perf_counter() - t0) * 1e3, time_scale=k,
-                  tool_ratios=tr if tool is not None else np.zeros(4), binds=binds, finish_rounds=rounds)
+                  tool_ratios=tr if tool is not None else np.zeros(4), binds=binds, finish_rounds=rounds, law=law)

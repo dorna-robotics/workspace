@@ -133,6 +133,7 @@ class Result:
     finish_rounds: int = 0
     solve_ms: float = 0.0
     time_scale: float = None          # finishing k: puts the plan's worst peak at the cap
+    law: dict = None                  # the time law (law_row): what the cache keeps to time a nearby path
 
 
 class PlanFailure(Exception):
@@ -632,13 +633,21 @@ def finish(prob, x, dt):
     plan's worst peak is the cap, sampled, validated."""
     r = plan_peaks(prob, time_law(prob, x, 1.0)) * (1.0 + PEAK_MARGIN)
     k = max(r[0], math.sqrt(r[1]), r[2] ** (1.0 / 3.0))
+    return fit(lambda kk: samples(prob, time_law(prob, x, kk), dt), k, prob.caps, prob.tool, dt)
+
+
+def fit(sample, k, caps, tool, dt):
+    """The finishing rounds: ``sample(k)`` -> the samples at time scale
+    k; the executed stream is validated and k stretched by the worst
+    ratio until every joint and the tool are inside their limits.
+    -> (samples, worst joint ratios, k, tool ratios, binds, rounds)."""
     tr = np.zeros(4)
     info = (None, None)
     for rnd in range(FINISH_ROUNDS):
-        q = samples(prob, time_law(prob, x, k), dt)
-        w = validate.executed_ratios(q, dt, prob.caps).max(axis=0)
-        if prob.tool is not None:
-            tr, pt, qty = tool_executed(q, dt, prob.tool)
+        q = sample(k)
+        w = validate.executed_ratios(q, dt, caps).max(axis=0)
+        if tool is not None:
+            tr, pt, qty = tool_executed(q, dt, tool)
             info = (pt, qty)
         if max(w.max(), tr.max()) <= 1.0:
             break
@@ -647,15 +656,67 @@ def finish(prob, x, dt):
     else:
         raise PlanFailure(f"validator: worst stream ratios joints {np.round(w, 6).tolist()} tool {np.round(tr, 6).tolist()} "
                           f"after {FINISH_ROUNDS} rounds (k {k:.6f})")
-    if prob.tool is not None and tr.max() >= w.max():
+    if tool is not None and tr.max() >= w.max():
         pt, qty = info
-        nm = "tool angular speed" if qty == "w" else ("every carried point (pure translation)" if pt == -1 else prob.tool["names"][pt])
+        nm = "tool angular speed" if qty == "w" else ("every carried point (pure translation)" if pt == -1 else tool["names"][pt])
         binds = f"tool {qty} {tr.max():.4f} @ {nm}"
     else:
-        rr = validate.executed_ratios(q, dt, prob.caps)
+        rr = validate.executed_ratios(q, dt, caps)
         jj, qq = np.unravel_index(int(np.argmax(rr)), rr.shape)
         binds = f"joint {jj} {'vaj'[qq]} {w.max():.4f}"
     return q, w, k, tr, binds, rnd + 1
+
+
+# ── a cached time law on a nearby path ────────────────────────────────
+def law_row(prob, x, k):
+    """The finished plan's time law s(t), as plain lists: what replay()
+    needs to time another path of the same shape. Full precision — on
+    the very path it was solved for, a replay is the solve's samples."""
+    law = time_law(prob, x, k)
+    return {"s": prob.s.tolist(), "D": float(prob.D), "b": law.b.tolist(), "al": law.al.tolist(), "m": law.m.tolist(),
+            "Tn": law.Tn.tolist(), "j0": float(law.j0), "je": float(law.je), "T": float(law.T)}
+
+
+class _Grid:
+    """What s_of_t reads off a Problem: the s grid and the path length."""
+    def __init__(self, s, D):
+        self.s = np.asarray(s, float)
+        self.N = len(self.s) - 1
+        self.ds = np.diff(self.s)
+        self.D = float(D)
+
+
+def replay(knots, caps, dt, tool, row):
+    """Time ``knots`` with a cached law (law_row) solved for a path
+    within the cache tolerance of this one: the law runs over the path's
+    length as a fraction, so the samples start and end exactly on these
+    knots; then the finishing rounds (fit) validate the executed stream
+    against both limit sets and stretch the time if a peak is over.
+    The path's geometry is the request's, only the timing is reused —
+    smove's chain cache does the same with its speed profile."""
+    t0 = time.perf_counter()
+    try:
+        knots, caps = check_input(knots, caps, dt)
+        P = Path(knots)
+        g = _Grid(row["s"], row["D"])
+        law = TimeLaw(np.asarray(row["b"], float), np.asarray(row["al"], float), np.asarray(row["m"], float),
+                      np.asarray(row["Tn"], float), float(row["j0"]), float(row["je"]), float(row["T"]))
+        scale = P.D / g.D
+
+        def sample(k):
+            n = math.ceil(k * law.T / dt)
+            if n + 1 > N_MAX:
+                raise PlanFailure(f"stream too long: {n + 1} samples > {N_MAX} at dt={dt}")
+            t = np.arange(n + 1) * dt
+            q = P.ev(s_of_t(g, law, np.minimum(t / k, law.T)) * scale)[0]
+            q[0], q[-1] = knots[0], knots[-1]       # wire contract: start pose and goal exactly
+            return q
+        q, w, k, tr, binds, rounds = fit(sample, 1.0, caps, tool, dt)
+    except PlanFailure as f:
+        return Result(status=str(f), solve_ms=(time.perf_counter() - t0) * 1e3)
+    return Result(status="ok", samples=q, duration=validate.executed_duration(len(q), dt), ratios=w,
+                  solve_ms=(time.perf_counter() - t0) * 1e3, time_scale=k, tool_ratios=tr, binds=binds,
+                  finish_rounds=rounds, law=row)
 
 
 # ── entry point ───────────────────────────────────────────────────────
@@ -688,8 +749,9 @@ def plan(knots, caps, dt=0.01, tool=None):
         prob = Problem(knots, caps, tool)
         xs, lps = iterate(prob, va_start(prob))
         q, w, k, tr, binds, rounds = finish(prob, xs[-1], dt)
+        law = law_row(prob, xs[-1], k)
     except PlanFailure as f:
         return Result(status=str(f), iterations=lps, solve_ms=(time.perf_counter() - t0) * 1e3)
     return Result(status="ok", samples=q, duration=validate.executed_duration(len(q), dt), iterations=lps,
                   ratios=w, solve_ms=(time.perf_counter() - t0) * 1e3, time_scale=k,
-                  tool_ratios=tr, binds=binds, finish_rounds=rounds)
+                  tool_ratios=tr, binds=binds, finish_rounds=rounds, law=law)

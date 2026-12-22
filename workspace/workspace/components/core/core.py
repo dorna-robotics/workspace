@@ -3218,6 +3218,42 @@ class Core:
         except Exception:
             pass
 
+    def _tmove_near(self, near_key, Kn, tool_pts, caps, dt, tool):
+        """The chain cache's near match (_chain_fuzzy_get), for a tmove.
+        ``near_key`` holds everything but the path's start — the same
+        corners after it, radius, tool pose, both limit sets — and lists
+        the trajectories solved under it, newest last. One serves when
+        its shaped path is within CHAIN_CACHE_PT_TOL of this one at every
+        knot and its carried points within IK_CACHE_TOOL_TOL (smove's
+        and the ik cache's tolerances): its time law times THIS path
+        (tmj_tool.replay — the samples start and end exactly on its
+        knots, the finishing rounds hold both limit sets). Nothing is
+        written: like smove, a near hit never mints a near-duplicate row.
+        -> the replay's Result, or None (no row near enough: solve)."""
+        from .tmove import tmj_tool
+        text = self._tmove_cache.get(near_key)
+        if text is None:
+            return None
+        for key in reversed(json.loads(text)["n"]):
+            text = self._tmove_cache.get(key)
+            if text is None:
+                continue                     # evicted since it was listed
+            row = json.loads(text)
+            if "law" not in row:
+                continue
+            kn, pts = np.asarray(row["kn"], dtype=float), np.asarray(row["pts"], dtype=float)
+            if kn.shape != Kn.shape or pts.shape != tool_pts.shape:
+                continue
+            if np.abs(kn - Kn).max() > self.CHAIN_CACHE_PT_TOL:
+                continue
+            if pts.size and np.abs(pts - tool_pts).max() > self.IK_CACHE_TOOL_TOL:
+                continue
+            res = tmj_tool.replay(Kn, caps, dt, tool, row["law"])
+            if res.status == "ok":
+                self._cache_touch(self._tmove_cache, key)
+                return res
+        return None
+
     @simclock.computing
     def tmove_check(self, samples, dt, start, caps, tool):
         """The checks every tmove passes before it may be sent — a fresh
@@ -3505,14 +3541,30 @@ class Core:
             print(f"[tmove] {shape_txt}; timing from the cache: {len(row['s'])} samples, {T:.2f} s; "
                   f"shape {(t1 - t0) * 1000:.0f} ms")
             return _out(row["s"]), dt
+
+        # 4. a nearby path's time law (smove's near match, _chain_fuzzy_get):
+        # the same request but for numbers that sit a hair apart
+        near_key = _sha([self.TMOVE_VERSION, "near", K[1:].tolist(), float(radius), tp, tool_key[:3]])
+        tool_pts = np.round(tool["points"], 3)
+        res = self._tmove_near(near_key, Kn, tool_pts, caps, dt, tool)
+        if res is not None:
+            samples = np.asarray(res.samples, dtype=float).tolist()
+            T = self.tmove_check(samples, dt, K[0], caps, tool)
+            print(f"[tmove] {shape_txt}; timed like a nearby path in the cache: {len(samples)} samples, {T:.2f} s; "
+                  f"shape {(t1 - t0) * 1000:.0f} ms, timing {res.solve_ms:.0f} ms")
+            return _out(samples), dt
+
         res = tmj_lazy.plan(Kn, caps, dt, tool)
         t2 = time.perf_counter()
         if res.status != "ok":
             raise RuntimeError(f"tmove: no trajectory inside the limits ({res.status})")
         samples = np.asarray(res.samples, dtype=float).tolist()
         T = self.tmove_check(samples, dt, K[0], caps, tool)
-        self._tmove_cache_put(timing_key, {"s": samples})
+        self._tmove_cache_put(timing_key, {"s": samples, "kn": np.round(Kn, 4).tolist(), "pts": tool_pts.tolist(), "law": res.law})
         self._tmove_cache_put(request_key, {"t": timing_key})
+        near = self._tmove_cache.get(near_key)
+        near = [k for k in (json.loads(near)["n"] if near is not None else []) if k != timing_key] + [timing_key]
+        self._tmove_cache_put(near_key, {"n": near[-self.IK_CACHE_MAX_PER_KEY:]})
         print(f"[tmove] {shape_txt}; {len(samples)} samples, {T:.2f} s; limit reached: {res.binds}; "
               f"shape {(t1 - t0) * 1000:.0f} ms, timing {(t2 - t1):.1f} s")
         return _out(samples), dt
