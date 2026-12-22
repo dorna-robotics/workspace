@@ -1513,8 +1513,8 @@ class Core:
             if [round(float(v), 3) for v in row.get("w", [])] != \
                     [round(float(v), 3) for v in self.JOINT_WEIGHTS]:
                 return False   # planned under a different metric — retire
-            return (self._path_near(row["s"], start, self.PATH_CACHE_START_TOL)
-                    and self._path_near(row["g"], goal, self.PATH_CACHE_GOAL_TOL))
+            return (self._path_near(self._unheld(row["s"]), self._unheld(start), self.PATH_CACHE_START_TOL)
+                    and self._path_near(self._unheld(row["g"]), self._unheld(goal), self.PATH_CACHE_GOAL_TOL))
         except Exception:
             return False
 
@@ -1578,7 +1578,7 @@ class Core:
             try:
                 if not self._path_row_match(row, start, goal, sig):
                     continue
-                p = [[float(v) for v in w] for w in row["p"]]
+                p = self._hold([[float(v) for v in w] for w in row["p"]], start)
                 p[0] = [float(v) for v in start]
                 p[-1] = [float(v) for v in goal]
                 # Least-recently-used: the hit becomes the newest row.
@@ -1723,7 +1723,7 @@ class Core:
         return (len(start) == len(s0)
                 and all(abs(float(a) - (float(b) + (shift if i == 5 else 0.0)))
                         <= self.PATH_CACHE_START_TOL
-                        for i, (a, b) in enumerate(zip(start, s0))))
+                        for i, (a, b) in enumerate(zip(self._unheld(start), self._unheld(s0)))))
 
     def _fold_measured_norm(self, measured):
         """The measured dict as stored: every declared name present and
@@ -1796,7 +1796,7 @@ class Core:
                 shift = self._fold_start_shift(start, p[0])
                 if not self._fold_start_match(start, p[0], shift):
                     continue
-                out = [[float(v) for v in q] for q in p]
+                out = self._hold([[float(v) for v in q] for q in p], start)
                 if shift:
                     for q in out:
                         q[5] += shift
@@ -1882,6 +1882,32 @@ class Core:
                 self._tree_pinned = False
                 if prev is not None:
                     self._pose_tree(prev)
+
+    # ── held axes ───────────────────────────────────────────────────
+    # A robot motion moves j0..j5 and the rail. Every other auxiliary
+    # axis (j7) is HELD: no planned motion moves it — every point of a
+    # path, chain or trajectory carries the start's value — and no cache
+    # keys or matches on it. Two helpers, one rule: _unheld is what a
+    # cache sees of a point, _hold is what a planned motion sends.
+
+    def _held_axes(self, n):
+        """Indices among a point's ``n`` that no robot motion moves."""
+        return [i for i in range(6, n) if i != self.rail_cfg["axis"]]
+
+    def _unheld(self, q):
+        """A point as every cache sees it: held axes at 0."""
+        q = list(q)
+        for i in self._held_axes(len(q)):
+            q[i] = 0.0
+        return q
+
+    def _hold(self, points, start):
+        """Copies of ``points`` carrying ``start``'s held axes."""
+        out = [list(q) for q in points]
+        for q in out:
+            for i in self._held_axes(min(len(q), len(start))):
+                q[i] = float(start[i])
+        return out
 
     def wire_context(self, tag):
         """Open a wire-attribution context: every robot_journal row
@@ -2268,7 +2294,7 @@ class Core:
         # strings; an unnormalised key (and its bucket) split on it.
         kp = []
         for q in pts:
-            q = [round(float(v), 3) + 0.0 for v in q]
+            q = [round(float(v), 3) + 0.0 for v in self._unheld(q)]
             if turns and len(q) > 5:
                 q[5] = round(q[5] - 360.0 * turns, 3) + 0.0
             kp.append(q)
@@ -2434,7 +2460,7 @@ class Core:
             self._book = {}
 
     def _book_canon_pt(self, q):
-        q = [round(float(v), 2) for v in q]
+        q = [round(float(v), 2) + 0.0 for v in self._unheld(q)]
         if self.j5_infinite and len(q) > 5:
             q[5] = round(self._wrap180(q[5]), 2)
         return q
@@ -3077,6 +3103,7 @@ class Core:
         envelopes keep the fixed-boxes contract. Returns the blended
         list (unchanged when no corners), or None on failure (keep the
         sharp path)."""
+        points = self._hold(points, points[0])   # j7 held — see _hold
         try:
             check = None
             _ck = None
@@ -3099,7 +3126,7 @@ class Core:
                 _hit = self._chain_get(_ck)
                 if _hit is not None:
                     try:
-                        out = [[float(v) for v in q] for q in _hit["p"]]
+                        out = self._hold([[float(v) for v in q] for q in _hit["p"]], points[0])
                         if _turns:
                             for q in out:
                                 if len(q) > 5:
@@ -3519,6 +3546,11 @@ class Core:
         # not 145.877 — a key that changed with every turn the wrist had
         # wound, so each run re-solved its whole trajectory.
         K[:, 5] = np.round(K[:, 5] - 360.0 * turns, 3) + 0.0
+        # j7 is held (see _hold): planned and keyed at 0, the start's
+        # value goes back on every sample at the end.
+        held = self._held_axes(K.shape[1])
+        held_at = K[0, held].copy()
+        K[:, held] = 0.0
 
         cw, ct, cl, fk, tool = self._tmove_scene(tp, tcp_limits)
 
@@ -3546,6 +3578,7 @@ class Core:
         def _out(samples):
             q = np.array(samples, dtype=float)
             q[:, 5] += 360.0 * turns
+            q[:, held] = held_at
             return q.tolist()
 
         # 1. the same request as before: no rounding work, no solve
@@ -3653,7 +3686,7 @@ class Core:
         higher cruise (bench: the park->toolrack rail). Results cache
         in traj.json (label "smove"); certification never blocks."""
         try:
-            pts = self.chain_sliver_dedup(points)
+            pts = self.chain_sliver_dedup(self._hold(points, points[0]))   # j7 held
             if len(pts) < 2:
                 return vel, accel, jerk
             caps = None
@@ -3888,7 +3921,7 @@ class Core:
         except ImportError as ex:
             raise RuntimeError(
                 "cjmove chain_prm requires toppra (sudo pip3 install toppra)") from ex
-        pts = [[float(v) for v in p] for p in points]
+        pts = self._hold([[float(v) for v in p] for p in points], points[0])   # j7 held
         # Physical knot merge — see section_vels: ghost legs from
         # encoder noise must not mint crawl-speed micro corners.
         MIN_LEG = 1.0
@@ -3935,7 +3968,7 @@ class Core:
         _hit = self._chain_get(_ck)
         if _hit is not None:
             try:
-                pts_h = [[float(v) for v in q] for q in _hit["p"]]
+                pts_h = self._hold([[float(v) for v in q] for q in _hit["p"]], pts[0])
                 if _turns:
                     for q in pts_h:
                         if len(q) > 5:
@@ -4503,7 +4536,7 @@ class Core:
         # Plan and execute
         # -------------------------
         start_full = self._live_joints()   # frontier-aware (held tail = its endpoint)
-        goal = list(joint)
+        goal = self._hold([joint], start_full)[0]   # j7 is held — see _hold
 
         # planner.plan(start, goal): start should match goal dimensionality
         start = start_full[:len(goal)]

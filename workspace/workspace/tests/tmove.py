@@ -22,6 +22,8 @@ Uses examples/base in simulation. Proves, in seconds and without a robot:
   - targets relative to "here" (rotate, the screw verbs' offsets off the tool
     pose) are built where the robot was sent (core._live_joints /
     tree_at_reference), not on the noisy joint reading
+  - j7 is held: no planned motion moves it and no cache (tmove, path, fold,
+    traj, motion book) keys or matches on it
   - the cache key does not move with floating-point noise: the same request at
     twelve robot poses, and with a tool pose that carries 1e-14 of noise, is solved once
   - a tmove that was interrupted (a halt, an alarm) is continued on the same curve
@@ -370,6 +372,37 @@ SIM.jmove = _jmove
 ok("reference: the motion builds' one base (Recipe._cur_joints, what IK copies the aux axes from and \"keep\" pins j5 to) is the commanded position",
    rec._cur_joints() == SIM.commanded_joint() and rec._cur_joints() != core.robot_api.joint(), (rec._cur_joints(), SIM.commanded_joint()))
 SIM.joint = _joint
+
+# ── j7 is held: no planned motion moves it, no cache keys on it ────────
+def j7(pts, v): return [list(p[:7]) + [v] for p in pts]
+stand(j7(PTS, 3.0)[0]); solves.clear()
+S7, _ = core.tmove_plan(j7(PTS, 3.0), CAPS, TCP, 100.0, padding=10)
+ok("held j7: the same hop with j7 at 3 is a cache hit (no solve); every sample carries j7 = 3, the rest is the same trajectory",
+   not solves and all(q[7] == 3.0 for q in S7) and np.abs(np.array(S7)[:, :7] - np.array(S1)[:, :7]).max() == 0, len(solves))
+S7b, _ = core.tmove_plan(j7(PTS[:1], 3.0) + j7(PTS[1:], 9.0), CAPS, TCP, 100.0, padding=10)
+ok("held j7: knots asking j7 = 9 do not move it — every sample stays at the start's 3 (no solve)",
+   not solves and all(q[7] == 3.0 for q in S7b), len(solves))
+ok("held j7: the motion book's seam key ignores j7",
+   core.book_key("o", [PTS[1], PTS[2]]) == core.book_key("o", j7([PTS[1], PTS[2]], 5.0)))
+_mid = [list(PTS[1])]; _sig = []
+if core._path_cache is None:
+    core._path_cache_init()
+core._path_cache_put(PTS[0], PTS[-1], _sig, [PTS[0]] + _mid + [PTS[-1]])
+_hp = core._path_cache_get(j7([PTS[0]], 4.0)[0], j7([PTS[-1]], 4.0)[0], _sig)
+ok("held j7: path.json serves a hop whose start and goal differ only in j7, every waypoint at the live start's j7",
+   _hp is not None and all(q[7] == 4.0 for q in _hp), _hp)
+_m = {"tool_pose": [0.0] * 6, "pin": None}
+core.fold_cache_put("j7-test", [PTS[0], PTS[1], PTS[-1]], _m)
+_hf = core.fold_cache_get("j7-test", j7([PTS[0]], 6.0)[0], _m)
+ok("held j7: fold.json serves a start that differs only in j7, every point at the live start's j7",
+   _hf is not None and all(q[7] == 6.0 for q in _hf), _hf)
+stand(PTS[0]); _n = len(core._chain_cache or {})
+_c1 = core.chain_prm([PTS[0], PTS[1], PTS[-1]], 100, 1000, 4000, 0.0)
+_n1 = len(core._chain_cache)
+_c2 = core.chain_prm(j7([PTS[0], PTS[1], PTS[-1]], 2.0), 100, 1000, 4000, 0.0)
+ok("held j7: traj.json (smove chains) replays a chain that differs only in j7 (no new row), every point at the start's j7",
+   len(core._chain_cache) == _n1 and all(q[7] == 2.0 for q in _c2[0]), (_n, _n1, len(core._chain_cache), _c2[0][:2]))
+stand(PTS[0])
 
 print("\n%d FAILED: %s" % (len(FAILS), FAILS) if FAILS else "\nALL PASS", flush=True)
 os._exit(1 if FAILS else 0)

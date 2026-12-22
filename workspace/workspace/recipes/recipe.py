@@ -1092,7 +1092,7 @@ class Recipe:
                     sort_keys=True, separators=(",", ":"),
                 ).encode()).hexdigest()[:16]
             tool_solid = tool_dict.get("solid")
-            ref = [float(v) for v in self.ref_joints]
+            ref = self.core._unheld([float(v) for v in self.ref_joints])   # j7 held: not keyed
             if self.core.j5_infinite and len(ref) > 5:
                 ref[5] = self.core._wrap180(ref[5])
             return json.dumps([
