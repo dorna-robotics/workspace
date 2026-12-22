@@ -1102,7 +1102,7 @@ function setLaunch(s) {
   // waits). Only while everything is in sim; real hardware always runs at 1x.
   if (status.speed_ok) {
     const cur = Number(status.speed) || 1, sel = document.createElement("select");
-    sel.className = "dv-select dv-speed";
+    sel.className = "dv-speed";
     sel.title = "Simulation speed: how fast the run's time passes (not the arm's speed)";
     sel.setAttribute("aria-label", "Simulation speed");
     sel.innerHTML = SIM_SPEEDS.map((v) => `<option value="${v}"${v === cur ? " selected" : ""}>${v}x</option>`).join("");
