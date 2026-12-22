@@ -379,6 +379,12 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
   color: var(--text); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
 .dv-select:focus-visible { outline: none; box-shadow: var(--glow); }
 [data-theme="light"] .dv-select { background: rgba(0,0,0,0.07); }
+/* the sim speed menu in the run bar: always shown (sim only), styled as the view picker */
+.dv-speed { min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface2);
+  color: var(--text); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+.dv-speed:focus-visible { outline: none; box-shadow: var(--glow); }
+.dv-speed:disabled { opacity: .5; cursor: default; }
+[data-theme="light"] .dv-speed { background: rgba(0,0,0,0.07); }
 /* What gives way is measured, not a fixed width (dev.js fitBar): data-fit
    lists the steps the bar needed to fit, in this order. */
 .dv-bar[data-fit~="1"] .dv-long { display: none; }
