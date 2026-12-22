@@ -2528,9 +2528,7 @@ class Core:
 
         The record goes to the file AND the in-memory book: a seam
         recorded early in a run fuses when it comes round again later
-        in the same run (user decision, 2026-09-17 — the earlier
-        snapshot rule guarded the tool rack, which is now fuse=False /
-        fuse_in=False by default and never fuses)."""
+        in the same run (user decision, 2026-09-17)."""
         if self._book_pending is None:
             return None
         key, self._book_pending = self._book_pending, None

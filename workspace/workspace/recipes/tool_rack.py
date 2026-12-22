@@ -18,22 +18,6 @@ class ToolRack(Recipe):
         # overlapped with motion (bench: the latch visibly opened as
         # the next motion started). Discrete IO for every verb here.
         io_overlap=False,
-        # Nothing leaves the tool rack fused. THE reason is place's
-        # exit: its exit IO is the changer's RE-ARM, and deferred onto
-        # a fused exit it fired while the flange was still lifting off
-        # the seated tool — the changer re-engaged and the tool never
-        # separated (real bench, pins verified; sim cannot catch the
-        # mechanics). The re-arm needs the corridor fully cleared, i.e.
-        # a classic exit. One explicit default here, no per-call
-        # override inside the verbs: what recipes.j2 says is what runs.
-        fuse=False,
-        # Nothing flows into the approach: the previous exit stops
-        # classically, and the rack's own travel stops at the first
-        # approach point; the approach group then runs as one chain.
-        # The rack approach ends in tight bends, and one certified
-        # profile for a fused chain would drive the whole travel at the
-        # speed of that last corner (bench). Override in recipes.j2.
-        fuse_in=False,
         # How much DEEPER than the mated anchors the pick presses the
         # changer plates together, mm, positive = deeper (the recipe
         # puts the sign on: in the rack anchor's frame "down" is a plus
@@ -139,7 +123,9 @@ class ToolRack(Recipe):
                         [0, 0, -gap-height_offset, 0, 0, 0]
                     ],
                     [
-                        [-padding,0,-gap-height_offset,0,0,0],
+                        [-padding,0,-gap-height_offset,0,0,0]
+                    ],
+                    [
                         [-padding,0,-padding-height_offset,0,0,0],
                         [-3*padding,0,-4*padding-height_offset,0,0,0]
                     ],
@@ -157,11 +143,6 @@ class ToolRack(Recipe):
         robot is actually holding a tool, then lowers onto the rack,
         deactivates the changer, transfers the tool solid to the rack, and
         retracts.
-
-        The exit IO is the changer's RE-ARM (output_attach), and it
-        needs a classic exit — see ``fuse=False`` in DEFAULTS for the
-        bench story. Nothing here forces it per call: the recipe's own
-        ``fuse`` is what runs.
 
         Raises:
             RecipeError: If the slot is already occupied, no tool on robot,
@@ -216,6 +197,8 @@ class ToolRack(Recipe):
                                 [-3*padding,0,-4*padding-height_offset,0,0,0],
                                 [-padding,0,-2*padding-height_offset,0,0,0],
                                 [-padding,0,-gap-height_offset,0,0,0],
+                            ],
+                            [
                                 [0, 0, -gap-height_offset, 0, 0, 0],
                             ],
                             [
