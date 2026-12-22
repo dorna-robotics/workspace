@@ -7,16 +7,16 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 36468
+      "count": 2220
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 12080,
+      "count": 822,
       "max": [
-        5.99977970123291,
-        15.600146293640137,
-        9.473800659179688
+        6,
+        0.6000000238418579,
+        8.25
       ],
       "min": [
         -6,
@@ -27,57 +27,322 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 12080
+      "count": 822
     },
     {
-      "type": "VEC2",
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 48282
+    },
+    {
+      "type": "VEC3",
       "componentType": 5126,
-      "count": 12080
+      "count": 14653,
+      "max": [
+        -2.700000047683716,
+        7.889283180236816,
+        9.294583320617676
+      ],
+      "min": [
+        -4.300000190734863,
+        6.152123928070068,
+        6.465861797332764
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 14653
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 744
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 256,
+      "max": [
+        3.412883996963501,
+        8.631546974182129,
+        9.47459888458252
+      ],
+      "min": [
+        0.7149999737739563,
+        6.156720161437988,
+        6.943234920501709
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 256
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1332
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 395,
+      "max": [
+        6,
+        14.300000190734863,
+        8.100000381469727
+      ],
+      "min": [
+        -6,
+        0.8999999761581421,
+        -8.199999809265137
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 395
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 4080
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1388,
+      "max": [
+        5.398937225341797,
+        15,
+        5.949734210968018
+      ],
+      "min": [
+        -5.400000095367432,
+        0.30000001192092896,
+        -5.949999809265137
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1388
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 576
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 208,
+      "max": [
+        5.099999904632568,
+        9.112072944641113,
+        7.983572006225586
+      ],
+      "min": [
+        -5.099999904632568,
+        5.269050121307373,
+        6.0965728759765625
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 208
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 17310
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 6774,
+      "max": [
+        4.43189001083374,
+        8.714266777038574,
+        7.889426231384277
+      ],
+      "min": [
+        -2.641486883163452,
+        5.48995304107666,
+        6.326109886169434
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 6774
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 42643
-    }
-  ],
-  "samplers": [
+      "byteLength": 2547
+    },
     {
-      "magFilter": 9728,
-      "minFilter": 9728,
-      "wrapS": 10497,
-      "wrapT": 10497
-    }
-  ],
-  "textures": [
+      "buffer": 0,
+      "byteOffset": 2547,
+      "byteLength": 52696
+    },
     {
-      "source": 0,
-      "sampler": 0
-    }
-  ],
-  "images": [
+      "buffer": 0,
+      "byteOffset": 55243,
+      "byteLength": 940
+    },
     {
-      "name": "PaletteBaseColor",
-      "mimeType": "image/png",
-      "uri": "PaletteBaseColor.png"
+      "buffer": 0,
+      "byteOffset": 56183,
+      "byteLength": 1758
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 57941,
+      "byteLength": 3310
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 61251,
+      "byteLength": 796
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 62047,
+      "byteLength": 18876
     }
   ],
   "buffers": [
     {
       "uri": "vortex_genie_2.glb.bin",
-      "byteLength": 42643
+      "byteLength": 80923
     }
   ],
   "materials": [
     {
-      "name": "PaletteMaterial001",
+      "name": "Powder_Coat_-_Rough_(Black)",
       "doubleSided": true,
       "pbrMetallicRoughness": {
-        "metallicFactor": 0,
-        "baseColorTexture": {
-          "index": 0
+        "baseColorFactor": [
+          0.09803921568627451,
+          0.09803921568627451,
+          0.09803921568627451,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
         }
+      }
+    },
+    {
+      "name": "Steel_-_Satin",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.6274509803921569,
+          0.6274509803921569,
+          0.6274509803921569,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Paint_-_Enamel_Glossy_(Black)",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.09803921568627451,
+          0.09803921568627451,
+          0.09803921568627451,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Mixer_Blue",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.13333333333333333,
+          0.3058823529411765,
+          0.6274509803921569,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Plastic_-_Matte_(Black)",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.09803921568627451,
+          0.09803921568627451,
+          0.09803921568627451,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Label_White",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.9254901960784314,
+          0.9333333333333333,
+          0.9411764705882353,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Label_Ink",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.08627450980392157,
+          0.17254901960784313,
+          0.3764705882352941,
+          1
+        ],
+        "metallicFactor": 0
       },
       "extensions": {
         "KHR_materials_specular": {
@@ -88,13 +353,12 @@
   ],
   "meshes": [
     {
-      "name": "Vortexer Genie",
+      "name": "SBS plate vortexer",
       "primitives": [
         {
           "attributes": {
             "POSITION": 1,
-            "NORMAL": 2,
-            "TEXCOORD_0": 3
+            "NORMAL": 2
           },
           "mode": 4,
           "material": 0,
@@ -104,8 +368,115 @@
               "bufferView": 0,
               "attributes": {
                 "POSITION": 0,
-                "NORMAL": 1,
-                "TEXCOORD_0": 2
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 4,
+            "NORMAL": 5
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 3,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 1,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 7,
+            "NORMAL": 8
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 6,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 2,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 10,
+            "NORMAL": 11
+          },
+          "mode": 4,
+          "material": 3,
+          "indices": 9,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 3,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 13,
+            "NORMAL": 14
+          },
+          "mode": 4,
+          "material": 4,
+          "indices": 12,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 4,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 16,
+            "NORMAL": 17
+          },
+          "mode": 4,
+          "material": 5,
+          "indices": 15,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 5,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 19,
+            "NORMAL": 20
+          },
+          "mode": 4,
+          "material": 6,
+          "indices": 18,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 6,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
               }
             }
           }
@@ -115,7 +486,7 @@
   ],
   "nodes": [
     {
-      "name": "Vortexer Genie",
+      "name": "SBS plate vortexer",
       "rotation": [
         0.7071068286895752,
         0,
