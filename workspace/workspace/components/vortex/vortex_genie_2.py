@@ -7,6 +7,19 @@ from workspace.components.factory import register
 
 @register("vortex_genie_2")
 class VortexGenie2:
+    """Vortex-Genie 2 on its holder plate: the FIXED part of the vortexer.
+
+    Mesh = Fusion "SBS plate vortexer": the holder plate plus the Vortex
+    Mixer body (toggle switch, knob and drive collar included). The
+    rotating plastic cap is NOT in this mesh: it belongs to the tops
+    (vortex_genie_top_sbs / _rot90), which attach at ``place``.
+
+    Measured off vortex_genie_2.glb (mm, origin at the holder plate's
+    bottom face, centred in XY): 120 x 177.25 x 150
+    (x +/-60, y -94.75..82.5; the switch and knob stick out at -y).
+      holder plate   z 0..6, 4 x d5 mount holes at (+/-25, +/-75)
+      drive collar   d45, z 143..150, on the cup axis (0, 37)
+    """
 
     DEFAULTS = dict(
         # IO — the Genie's mains switch through a robot output pin
@@ -18,18 +31,18 @@ class VortexGenie2:
         anchors={
             "body": {
                 "center": [0, 0, 0, 0, 0, 0],
-                "top":    [0, 0, 164.4, 0, 0, 0],   # cup platform, top face
-                "place":  [0, 37, 160.0, 0, 0, 0],  # item sits on the cup
-                "hole_0": [ 25,  75, 0, 0, 0, 0],  # placeholder
-                "hole_1": [-25,  75, 0, 0, 0, 0],  # placeholder
-                "hole_2": [-25, -75, 0, 0, 0, 0],  # placeholder
-                "hole_3": [ 25, -75, 0, 0, 0, 0],  # placeholder
+                "top":    [0, 0, 150.0, 0, 0, 0],   # drive collar, top face
+                "place":  [0, 37, 140.0, 0, 0, 0],  # top (cap bottom) mounts here, on the cup axis
+                "hole_0": [ 25,  75, 0, 0, 0, 0],  # holder plate d5 mount holes
+                "hole_1": [-25,  75, 0, 0, 0, 0],
+                "hole_2": [-25, -75, 0, 0, 0, 0],
+                "hole_3": [ 25, -75, 0, 0, 0, 0],
             },
         },
         collision_box={
             "body": [
                 # full-body AABB measured from CAD; [x,y,z,a,b,c], [lx,ly,lz]
-                {"pose": [0.0, -6.119, 78.0, 0.0, 0.0, 0.0], "scale": [120.0, 177.238, 156.0], "padding_enabled": True},
+                {"pose": [0.0, -6.125, 75.0, 0.0, 0.0, 0.0], "scale": [120.0, 177.25, 150.0], "padding_enabled": True},
             ],
         },
     )
