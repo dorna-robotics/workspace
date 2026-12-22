@@ -1097,7 +1097,6 @@ function setLaunch(s) {
     rb ? rb.click() : toast("Replan isn't available right now", "warn");
     return false;
   } });
-  add("Kill", "kill", "btn-danger", { title: "Stop the run and close the project's program (hold)" });
   // Sim speed: how fast a simulation run's time passes (motion, device timing,
   // waits). Only while everything is in sim; real hardware always runs at 1x.
   if (status.speed_ok) {
@@ -1115,6 +1114,7 @@ function setLaunch(s) {
     };
     box.appendChild(sel);
   }
+  add("Kill", "kill", "btn-danger", { title: "Stop the run and close the project's program (hold)" });
 }
 const SIM_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 
