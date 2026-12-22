@@ -15,6 +15,22 @@ from workspace.components.probe_calibration import ProbeCalibration
 from workspace.components.core.core import _xyzj_to_joints
 
 
+
+def _start_once(start):
+    """A held exit's IO chain as ONE chain: the first call starts it and
+    every later call (the blended travel, a flush, the output-order rule)
+    gets the same handle. Claimed before it runs, so the chain's own
+    _output_async — which applies the output-order rule — does not
+    re-enter it."""
+    box = {}
+
+    def once():
+        if "h" not in box:
+            box["h"] = None
+            box["h"] = start()
+        return box["h"]
+    return once
+
 class RecipeError(Exception):
     """Raised when a recipe step fails (bad IK, missing tool, etc.)."""
     pass
@@ -439,6 +455,7 @@ class Recipe:
         hold pins physically before any contact motion. If memory says
         disengaged, it fires (a re-grip attempt loses nothing).
         """
+        self._held_exit_io_first(join=True)
         seq = []
         skipped = 0
         for entry in output_list:
@@ -497,9 +514,30 @@ class Recipe:
     # overlapped: it goes through the normal queued output(config=…),
     # which is inherently synced with the motion.
 
+    def _held_exit_io_first(self, join):
+        """THE output-order rule: outputs go out in the order the verbs
+        asked for them. A held tail carries the previous verb's exit IO
+        (fired at the blended travel's start); any output this verb sends
+        while it is held would overtake it, so the held exit's chain goes
+        first. ``join`` waits for it (the queued, synchronous path —
+        the lane already orders a background chain behind it).
+
+        Bench, falcon tool rack 2026-12-22: place then pick, blended —
+        the pick opened the changer (out2=1, pin in), the place's held
+        exit closed it 0.27 s later (out2=0, pin out), and the pick came
+        down onto the tool with the pin out: stalled 5 mm high, alarm."""
+        held = self.core._motion_tail
+        start = held.get("io_start") if held is not None else None
+        if start is None:
+            return
+        h = start()
+        if join and h is not None:
+            self._output_join(h)
+
     def _output_async(self, output_list, phase=""):
         """Fire an IO chain in a side thread. Returns a handle for
         ``_output_join``. Memory-less like _apply_output_config."""
+        self._held_exit_io_first(join=False)
         api = self.core.robot_api
         seq = []        # flattened [(pin, val, delay), ...]
         expected = {}   # pin -> final commanded value
@@ -765,13 +803,15 @@ class Recipe:
         # already-in-flight approach chain on the lane (bench: the
         # {pin: expected 1, actual 0} verification failure returned).
         io_sync = None
+        exit_io = None
         if output_exit:
             io_sync = lambda: self._apply_output_config(rt, output_exit,
                                                         phase="exit-sync")
+            exit_io = _start_once(lambda: self._output_async(
+                output_exit, phase="exit-deferred"))
 
         def _flush():
-            io_h = (self._output_async(output_exit, phase="exit-flush")
-                    if output_exit else None)
+            io_h = exit_io() if exit_io else None
             self._move_along_path(rt, group, target_solid, target_anchor,
                                   tool_dict=tool_dict, j5_override=j5_override,
                                   vaj_map=vaj_map)
@@ -790,8 +830,7 @@ class Recipe:
             "target_xyz": [float(v) for v in target_solid.pose(anchor=target_anchor)[:3]],
         }
         if output_exit:
-            tail["io_start"] = lambda: self._output_async(
-                output_exit, phase="exit-deferred")
+            tail["io_start"] = exit_io
             tail["io_join"] = lambda h: self._output_join(h)
             tail["io_sync"] = io_sync
         self.core.tail_deposit(tail)
