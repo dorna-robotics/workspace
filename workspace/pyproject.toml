@@ -28,7 +28,9 @@ dependencies = [
   "dorna_devices>=0.1", # device protocol + MQTTDeviceAdapter + AutoRecover (extracted)
   "dorna2>=2.1.10",     # robot client — a dead link raises ConnectionError on every call; connected()/last_recv() feed the idle heartbeat
   "py_trees>=2.2",      # behaviour-tree primitives — bt/builder.py engine
-  "toppra>=0.6",        # PVT time-parameterization — core.traj_points (tmove)
+  "toppra>=0.6",        # time-parameterization of cjmove / clmove chains — core.chain_prm
+  "scipy",              # components/core/tmove — sparse LPs, B-splines, the hull of what the flange carries
+  "highspy",            # components/core/tmove/tmj_lazy.py — every tmove solve: HiGHS with the basis kept between a plan's LPs (half the solve time of scipy's cold solves)
   "ipykernel>=7.1,<7.2", # notebooks (Bench, dev/*.ipynb): 6.x can hang a print() from a BT action thread forever (thread-id reuse loops parent_header); <7.2 keeps tornado as is
 ]
 

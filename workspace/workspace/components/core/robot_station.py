@@ -467,14 +467,33 @@ class RobotStation:
             except Exception:
                 log.exception("RobotStation[%s]: down-listener raised", self.label)
 
-    # tmove needs the controller's trajectory follower (firmware 311).
-    TMOVE_FIRMWARE = 311
-    # How far the reported joints may be from the trajectory's first
-    # sample when it is sent (degrees; millimetres on the rail). The
-    # controller starts a tmove from its own commanded position and
-    # does not compare: a larger gap would be covered in one
-    # millisecond — a jump.
-    TMOVE_START_TOL = 0.2
+    # tmove needs firmware 312: the trajectory follower (311) and the
+    # ``cjoint`` query for the commanded position (312).
+    TMOVE_FIRMWARE = 312
+    # How far a trajectory's first sample may be from the controller's
+    # commanded position, degrees / millimetres. Trajectories live on a
+    # 0.001 grid (core.tmove_plan), so a correct one is at most 0.0005
+    # off — under a tenth of one motor pulse. Anything more is a jump.
+    TMOVE_START_TOL = 0.001
+
+    def commanded_joint(self):
+        """The position the controller starts its next move from —
+        [j0..j7], its own commanded position, not an encoder reading.
+        With no motion queued it is the last move's exact target (or,
+        after a halt, an alarm or a move by hand, where the motors
+        actually are). Raises RuntimeError on a controller older than
+        firmware TMOVE_FIRMWARE, which cannot report it."""
+        fw = self._client.version()
+        if not isinstance(fw, (int, float)) or fw < self.TMOVE_FIRMWARE:
+            raise RuntimeError(
+                f"tmove needs controller firmware {self.TMOVE_FIRMWARE} or newer — this controller reports {fw}")
+
+        def ask():
+            return self._client.play(cmd="cjoint")["union"]
+        reply = self._wrap_call(ask, "cjoint")()
+        if any(f"cj{i}" not in reply for i in range(8)):
+            raise RuntimeError(f"the controller did not report its commanded position: {reply}")
+        return [float(reply[f"cj{i}"]) for i in range(8)]
 
     def tmove(self, samples, dt=0.01, stop_t=0.3, **kwargs):
         """Send ONE pre-timed trajectory and wait for it to finish:
@@ -485,20 +504,19 @@ class RobotStation:
         it. Returns the controller's final stat — 2 done, negative
         refused or halted — like every other move.
 
-        Refused here, before anything is sent, with a RuntimeError that
-        says why: a controller older than firmware TMOVE_FIRMWARE (it
-        has no tmove), and a robot that is not at the first sample."""
+        The controller starts from its commanded position and does not
+        compare it with the first sample — a difference would be
+        covered in one millisecond, a jump. So the first sample must be
+        the commanded position (commanded_joint) to within
+        TMOVE_START_TOL; anything else is refused here with a
+        RuntimeError, before a byte is sent."""
         if not samples:
             return 2
-        fw = self._client.version()
-        if not isinstance(fw, (int, float)) or fw < self.TMOVE_FIRMWARE:
-            raise RuntimeError(
-                f"tmove needs controller firmware {self.TMOVE_FIRMWARE} or newer — this controller reports {fw}")
-        now = [float(v) for v in self._client.joint()]
-        gap = max(abs(a - float(b)) for a, b in zip(now, samples[0]))
+        cmd = self.commanded_joint()
+        gap = max(abs(a - float(b)) for a, b in zip(cmd, samples[0]))
         if gap > self.TMOVE_START_TOL:
             raise RuntimeError(
-                f"tmove: the robot is {gap:.3f} away from the trajectory's first sample "
+                f"tmove: the first sample is {gap:.6f} away from the controller's commanded position "
                 f"(limit {self.TMOVE_START_TOL}) — refusing to send a jump")
 
         def send():

@@ -3080,8 +3080,29 @@ class Core:
     TMOVE_DT = 0.01              # s between samples
     TMOVE_STOP_T = 0.3           # s the controller takes to stop ON the path at a halt
     TMOVE_MAX_SAMPLES = 10000    # the controller's limit (firmware 311)
-    TMOVE_CACHE_MAX_ROWS = 2000  # one row = one trajectory's samples; least-recently-used
-    TMOVE_VERSION = 1            # in every cache key — bump when the rule or the timing changes
+    TMOVE_CACHE_MAX_ROWS = 4000  # trajectories + the request rows that point at them; least-recently-used
+    TMOVE_VERSION = 2            # in every cache key — bump when the rule or the timing changes
+    # How far a path's first point (a joint reading) may be from the
+    # controller's commanded position, degrees / millimetres. The
+    # encoders trail the command while the arm settles — up to 0.5 deg
+    # and 1.2 mm measured on the bench; further apart than this, the
+    # path does not start where the robot is.
+    TMOVE_START_TOL = 2.0
+
+    def tmove_start(self, point):
+        """Where a tmove must start: the controller's COMMANDED position
+        — the point it starts every move from, and exactly the same
+        from run to run (a joint reading is neither: it trails the
+        command and carries encoder noise). ``point`` is where the
+        caller's path starts; raises RuntimeError when the two are more
+        than TMOVE_START_TOL apart."""
+        cmd = [float(v) for v in self.robot_api.commanded_joint()]
+        gap = max(abs(a - float(b)) for a, b in zip(cmd, point))
+        if gap > self.TMOVE_START_TOL:
+            raise RuntimeError(
+                f"tmove: the path starts {gap:.3f} away from the controller's commanded position "
+                f"(limit {self.TMOVE_START_TOL}) — it does not start where the robot is")
+        return cmd
 
     def _tmove_fk(self):
         """``fk(J (n, 8)) -> (n, 4, 4)``: the flange frame in the world
@@ -3226,12 +3247,23 @@ class Core:
         """Turn a waypoint path into the samples of one tmove.
 
         ``points``     the path's corner points [[j0..j5, rail, aux], ...],
-                       first = where the robot is — BARE corners, no
-                       rounding done by the caller
+                       first = the controller's commanded position
+                       (tmove_start) — BARE corners, no rounding done
+                       by the caller. EVERY point is taken to 0.001
+                       deg / mm, the start included: a fresh fold and
+                       its cached replay are then one path, a start
+                       that differs in the 5th decimal is the same
+                       start, and a robot already within 0.0005 of the
+                       path's end has nothing to do. For the start
+                       this is at most 0.0005 off the commanded
+                       position — under a tenth of one motor pulse
+                       (4000 pulses per motor turn), nothing the
+                       drives can see
         ``caps``       8 rows of per-joint [speed, acceleration, jerk]
         ``tcp_limits`` [speed mm/s, acceleration mm/s^2, jerk mm/s^3] held
                        on every point the flange carries (tmove/tool.py)
-        ``radius``     corner blend radius, mm (tmove/shape.py)
+        ``radius``     corner blend radius, mm (tmove/shape.py); 0 = no
+                       rounding, the path keeps its bare knots
         ``tool_pose``  the tool point in the flange frame — corners and
                        radii are measured where the tool point goes
         ``padding``    collision envelope the corner curves are checked
@@ -3245,13 +3277,25 @@ class Core:
 
         Returns ``(samples, dt)``; ``samples`` is empty when the robot
         is already at the path's end. Deterministic — same inputs, same
-        samples — and cached in core/tmove.json: a hit skips the solve,
-        never the checks (tmove_check). Raises RuntimeError when no
-        trajectory inside the limits exists; nothing is sent then."""
+        samples. Raises RuntimeError when no trajectory inside the
+        limits exists; nothing is sent then.
+
+        Cached in core/tmove.json, in two steps, so only what changed
+        is redone:
+          request -> rounded path   keyed with the scene's boxes (the
+                                    corner curves are collision-checked
+                                    against them)
+          rounded path -> samples   keyed WITHOUT the scene: the timing
+                                    depends on the path, the limits and
+                                    what the flange carries, nothing else
+        The same hop with something moved elsewhere on the bench redoes
+        the corner check (milliseconds) and finds its timing. A hit
+        skips the solve, never the checks (tmove_check)."""
         from .tmove import shape, tmj_lazy, tool as tmove_tool
         dt = self.TMOVE_DT
         tp = [float(v) for v in (tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0])]
         pts = [([float(v) for v in p] + [0.0] * 8)[:8] for p in points]
+        pts = [[round(v, 3) + 0.0 for v in p] for p in pts]
         pts = [p for i, p in enumerate(pts) if i == 0 or max(abs(a - b) for a, b in zip(p, pts[i - 1])) > 1e-9]
         if len(pts) < 2:
             return [], dt
@@ -3277,29 +3321,40 @@ class Core:
 
         if self._tmove_cache is None:
             self._tmove_cache_init()
-        key = hashlib.sha1(json.dumps([
-            self.TMOVE_VERSION, K.tolist(), caps.tolist(), tcp_limits, float(radius), dt,
-            -1 if padding is None else float(padding), float(rail_weight),
-            [round(float(v), 3) for v in tp], np.round(tool["points"], 3).tolist(),
-            None if padding is None else [self._path_tool_sig(ct), self._path_tool_sig(cw), self._path_tool_sig(cl),
-                                          [round(float(v), 2) for v in self._planner_base()]],
-        ], separators=(",", ":")).encode()).hexdigest()
+        _sha = lambda parts: hashlib.sha1(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
+        tool_key = [caps.tolist(), tcp_limits, dt, np.round(tool["points"], 3).tolist()]
+        rounding = float(radius) > 0.0 and padding is not None
+        request_key = _sha([
+            self.TMOVE_VERSION, "request", K.tolist(), tool_key, float(radius), [round(float(v), 3) for v in tp],
+            None if not rounding else [float(padding), float(rail_weight),
+                                       self._path_tool_sig(ct), self._path_tool_sig(cw), self._path_tool_sig(cl),
+                                       [round(float(v), 2) for v in self._planner_base()]],
+        ])
+
+        def _row(key):
+            text = self._tmove_cache.get(key)
+            if text is None:
+                return None
+            self._cache_touch(self._tmove_cache, key)
+            return json.loads(text)
 
         def _out(samples):
             q = np.array(samples, dtype=float)
             q[:, 5] += 360.0 * turns
             return q.tolist()
 
-        text = self._tmove_cache.get(key)
-        if text is not None:
-            self._cache_touch(self._tmove_cache, key)
-            row = json.loads(text)
+        # 1. the same request as before: no rounding work, no solve
+        req = _row(request_key)
+        row = _row(req["t"]) if req is not None else None
+        if row is not None:
             T = self.tmove_check(row["s"], dt, K[0], caps, tool)
             print(f"[tmove] cache hit: {len(row['s'])} samples, {T:.2f} s")
             return _out(row["s"]), dt
 
+        # 2. round the corners (collision-checked against the scene as it is now)
+        t0 = time.perf_counter()
         check = None
-        if padding is not None:
+        if rounding:
             check_pad = max(0.0, float(padding) - self.PATH_CHECK_PADDING_MARGIN)
             pw, pt_, pl = self.workspace.compute_collision_boxes(check_pad)
             base_in_world = self._planner_base()
@@ -3309,21 +3364,30 @@ class Core:
             # Rounding may not ADD a collision: a curve is refused only
             # when it hits and the sharp corner it replaces does not.
             check = lambda curve, sharp: clear(curve) or not clear(sharp)
-
-        t0 = time.perf_counter()
-        Kn, rep = shape.corner_rule(K, float(radius) if check is not None else 0.0, fk, np.array(tp[:3]), check=check)
+        Kn, rep = shape.corner_rule(K, float(radius) if rounding else 0.0, fk, np.array(tp[:3]), check=check)
+        shape_txt = (f"{len(K)} points, {len(rep['corners'])} corners -> {rep['curves']} curves"
+                     f"{', ' + str(len(rep['kept'])) + ' kept sharp' if rep['kept'] else ''}"
+                     f"{'' if rounding else ' (not rounded: no radius or no envelope given)'}")
         t1 = time.perf_counter()
+
+        # 3. the rounded path's timing: from the cache, or solved now
+        timing_key = _sha([self.TMOVE_VERSION, "timing", Kn.tolist(), tool_key])
+        row = _row(timing_key)
+        if row is not None:
+            T = self.tmove_check(row["s"], dt, K[0], caps, tool)
+            self._tmove_cache_put(request_key, {"t": timing_key})
+            print(f"[tmove] {shape_txt}; timing from the cache: {len(row['s'])} samples, {T:.2f} s; "
+                  f"shape {(t1 - t0) * 1000:.0f} ms")
+            return _out(row["s"]), dt
         res = tmj_lazy.plan(Kn, caps, dt, tool)
         t2 = time.perf_counter()
         if res.status != "ok":
             raise RuntimeError(f"tmove: no trajectory inside the limits ({res.status})")
         samples = np.asarray(res.samples, dtype=float).tolist()
         T = self.tmove_check(samples, dt, K[0], caps, tool)
-        self._tmove_cache_put(key, {"s": samples})
-        print(f"[tmove] {len(K)} points, {len(rep['corners'])} corners -> {rep['curves']} curves"
-              f"{', ' + str(len(rep['kept'])) + ' kept sharp' if rep['kept'] else ''}"
-              f"{' (no envelope given: corners not rounded)' if check is None else ''}; "
-              f"{len(samples)} samples, {T:.2f} s; limit reached: {res.binds}; "
+        self._tmove_cache_put(timing_key, {"s": samples})
+        self._tmove_cache_put(request_key, {"t": timing_key})
+        print(f"[tmove] {shape_txt}; {len(samples)} samples, {T:.2f} s; limit reached: {res.binds}; "
               f"shape {(t1 - t0) * 1000:.0f} ms, timing {(t2 - t1):.1f} s")
         return _out(samples), dt
 
@@ -6218,8 +6282,13 @@ class SimulationAPI:
             return True
         return self._outputs[:]
 
+    def commanded_joint(self, **kwargs):
+        """The position the controller starts its next move from. The
+        sim has no following error: commanded = shown."""
+        return [float(v) for v in self.joints]
+
     def tmove(self, samples, dt=0.01, stop_t=0.3, **kwargs):
-        """Play one tmove as the controller does (firmware >= 311):
+        """Play one tmove as the controller does (firmware >= 312):
         ``samples`` = [[j0..j7], ...] spaced ``dt`` seconds, followed
         along their uniform cubic B-spline (components/core/tmove/
         follower.py) — the same curve the planner's limits were checked

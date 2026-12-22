@@ -21,11 +21,17 @@ the constraints get into the LPs:
 
 finish() is tmj_tool's: dense plan peaks + executed-stream validation
 of joints and tool with exact norms, time-scaled by k.
+
+The LPs go to HiGHS through highspy with ONE solver object per plan:
+the column set is fixed and rows only grow, so every LP after the
+first starts from the previous one's basis (about 110 simplex
+iterations instead of 1500). Measured on 63 recorded chains: half the
+solve time of a cold solve per LP, identical motion times.
 """
 import math
 import time
 
-import os
+import highspy
 import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog
@@ -39,12 +45,7 @@ SEED_FRAMES = True    # tool: also seed +-tangent / +-normal / +-binormal of the
 TOL_FD = 5e-4         # stop: relative time gain of a step below this and nothing new was added
 BISECT = 20
 ROW_SCALE = True
-LP_METHOD = "highs-ds"  # scipy HiGHS method for the SCP LPs
-LP_OPTS = {}            # extra scipy HiGHS options (bench)
-LP_BACKEND = "scipy"    # "scipy" (today) | "highspy" (same HiGHS, direct, cold) | "highspy_warm" (basis reused across the SCP LPs)
-HS_OPTS = {}            # extra highspy options (bench)
-SEED_SET = "tnb"        # seed_frames directions: t = +-tangent, n = +-normal, b = +-binormal (jerk only)
-HS_CRASH = False        # first LP: basis from the start point (tightest rows nonbasic) instead of a cold start
+SEED_SET = "t"          # seed_frames directions: t = +-tangent (n = +-normal, b = +-binormal add rows and no speed)
 KB = 10_000_000         # row key blocks: static, joint jerk, tool accel cut, tool jerk cut, epigraph, equality
 LP_TIME_LIMIT = 20.0  # s: a numerically stuck LP fails fast instead of grinding
 FIRST_ROUNDS = 8      # the first LP is re-solved with the rows it broke until ...
@@ -52,15 +53,13 @@ FIRST_C = 0.8         # ... its answer needs at most this much scaling to be exa
 STATS = {}
 
 
-def hs_solve(prob, cost, A_ub, b_ub, A_eq, b_eq, bounds, rkeys, warm, where):
-    """the same LP through highspy directly. warm: one Highs per plan; the column set is fixed, rows only
-    grow (keep masks / cut pools), so the last basis maps by row key; new rows enter basic (their slack)."""
-    import highspy
+def hs_solve(prob, cost, A_ub, b_ub, A_eq, b_eq, bounds, rkeys, where):
+    """One LP of the plan, warm-started: one Highs per plan; the column set is fixed, rows only grow
+    (keep masks / cut pools), so the last basis maps by row key; new rows enter basic (their slack)."""
     _t0 = time.perf_counter()
     h = getattr(prob, "_hs", None)
     if h is None:
         h = highspy.Highs(); h.setOptionValue("output_flag", False); h.setOptionValue("time_limit", float(LP_TIME_LIMIT))
-        for k_, v_ in HS_OPTS.items(): h.setOptionValue(k_, v_)
         prob._hs, prob._hs_basis = h, None
     A = sparse.vstack([A_ub, A_eq]).tocsr()
     inf = highspy.kHighsInf
@@ -78,15 +77,12 @@ def hs_solve(prob, cost, A_ub, b_ub, A_eq, b_eq, bounds, rkeys, warm, where):
     h.passModel(lp)
     _t = time.perf_counter(); STATS["hs_pass"] = STATS.get("hs_pass", 0.0) + _t - _t0; _t0 = _t
     used_warm = False
-    if warm and prob._hs_basis is not None:
+    if prob._hs_basis is not None:
         pk, prs, pcs = prob._hs_basis
         pos = np.searchsorted(pk, rkeys); pos = np.clip(pos, 0, len(pk) - 1)
         hit = pk[pos] == rkeys
         rs = np.full(len(rkeys), 1, np.int8)            # 1 = basic (new rows: slack basic)
         rs[hit] = prs[pos[hit]]
-        if os.environ.get("HSDBG"):
-            print("[hsdbg]", where, "rows", len(rkeys), "prev", len(pk), "hit", int(hit.sum()), "missing prev", len(pk) - int(hit.sum()),
-                  "basic rows", int((rs == 1).sum()), "basic cols", int((pcs == 1).sum()), "dup keys", len(rkeys) - len(np.unique(rkeys)), flush=True)
         if (rs == 1).sum() + (pcs == 1).sum() == len(rkeys):   # structurally a basis (rows only added)
             B = highspy.HighsBasis()
             enum = [highspy.HighsBasisStatus.kLower, highspy.HighsBasisStatus.kBasic, highspy.HighsBasisStatus.kUpper,
@@ -95,29 +91,6 @@ def hs_solve(prob, cost, A_ub, b_ub, A_eq, b_eq, bounds, rkeys, warm, where):
             B.valid = True
             h.setBasis(B); used_warm = True
     _t = time.perf_counter(); STATS["hs_basis_in"] = STATS.get("hs_basis_in", 0.0) + _t - _t0; _t0 = _t
-    if warm and not used_warm and HS_CRASH and getattr(prob, "_x_crash", None) is not None:
-        nub, n2 = A_ub.shape[0], len(prob._x_crash)
-        ncol = A.shape[1]
-        xl = np.zeros(ncol); xl[:n2] = prob._x_crash / prob._lp_scl[:n2]
-        Zc = A_ub[:, n2:].tocoo()                                  # epigraph rows: one z entry each (coef < 0)
-        ax = A_ub[:, :n2] @ xl[:n2]
-        z = np.full(ncol - n2, -np.inf); np.maximum.at(z, Zc.col, (np.asarray(b_ub)[Zc.row] - ax[Zc.row]) / Zc.data)
-        z[~np.isfinite(z)] = 0.0; xl[n2:] = z
-        slack = np.asarray(b_ub, float) - A_ub @ xl
-        clo, chi = np.asarray(lp.col_lower_, float), np.asarray(lp.col_upper_, float)
-        fixed = chi - clo <= 1e-12
-        cs = np.where(fixed, 0, 1).astype(np.int8)
-        nbasic_c = int(cs.sum()); neq = A.shape[0] - nub
-        need = nbasic_c - neq                                      # nonbasic inequality rows to complete the basis
-        rs = np.ones(A.shape[0], np.int8); rs[nub:] = 0
-        if need > 0:
-            tight = np.argsort(slack)[:need]; rs[tight] = 2
-        elif need < 0:
-            rs[nub:nub - need] = 1
-        enum = [highspy.HighsBasisStatus.kLower, highspy.HighsBasisStatus.kBasic, highspy.HighsBasisStatus.kUpper]
-        B = highspy.HighsBasis(); B.col_status = [enum[c] for c in cs]; B.row_status = [enum[r] for r in rs]; B.valid = True
-        st = h.setBasis(B)
-        STATS["crash_lps"] = STATS.get("crash_lps", 0) + 1
     STATS["warm_lps"] = STATS.get("warm_lps", 0) + int(used_warm)
     h.run()
     _t = time.perf_counter(); STATS["hs_run"] = STATS.get("hs_run", 0.0) + _t - _t0; _t0 = _t
@@ -126,11 +99,10 @@ def hs_solve(prob, cost, A_ub, b_ub, A_eq, b_eq, bounds, rkeys, warm, where):
     if ms != highspy.HighsModelStatus.kOptimal:
         raise PlanFailure(f"lp at {where}: highspy {h.modelStatusToString(ms)}")
     x = np.array(h.getSolution().col_value)
-    if warm:
-        b = h.getBasis()
-        o = np.argsort(rkeys)                                       # HighsBasisStatus ints: kLower 0 kBasic 1 kUpper 2 kZero 3 kNonbasic 4
-        rs_ = np.fromiter(map(int, b.row_status), np.int8, len(b.row_status)); cs_ = np.fromiter(map(int, b.col_status), np.int8, len(b.col_status))
-        prob._hs_basis = (rkeys[o], rs_[o], cs_)
+    b = h.getBasis()
+    o = np.argsort(rkeys)                                           # HighsBasisStatus ints: kLower 0 kBasic 1 kUpper 2 kZero 3 kNonbasic 4
+    rs_ = np.fromiter(map(int, b.row_status), np.int8, len(b.row_status)); cs_ = np.fromiter(map(int, b.col_status), np.int8, len(b.col_status))
+    prob._hs_basis = (rkeys[o], rs_[o], cs_)
     _t = time.perf_counter(); STATS["hs_basis_out"] = STATS.get("hs_basis_out", 0.0) + _t - _t0; _t0 = _t
     STATS["simplex_iters"] = STATS.get("simplex_iters", 0) + int(h.getInfo().simplex_iteration_count)
     STATS.setdefault("iters_per_lp", []).append((int(used_warm), int(h.getInfo().simplex_iteration_count), round(time.perf_counter() - _t0, 3)))
@@ -342,15 +314,8 @@ class LazyProblem(T.Problem):
         STATS["rows_last"] = A_ub.shape[0]
         STATS.setdefault("lp_shapes", []).append((A_ub.shape[0], A_ub.shape[1], int(A_ub.nnz)))
         self.nlp += 1
-        if LP_BACKEND == "scipy":
-            res = linprog(cost, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq_s, b_eq=self.b_eq,
-                          bounds=bounds, method=LP_METHOD, options={"time_limit": LP_TIME_LIMIT, **LP_OPTS})
-            if res.status != 0:
-                raise PlanFailure(f"lp at {where}: {res.message}")
-            return res.x[:2 * nb] * scl[:2 * nb]
-        self._lp_scl = scl
         rkeys = np.concatenate([KB * 0 + np.flatnonzero(self.keep_s)] + keys + [KB * 5 + np.arange(A_eq_s.shape[0])])
-        x = hs_solve(self, cost, A_ub, b_ub, A_eq_s, self.b_eq, bounds, rkeys, warm=(LP_BACKEND == "highspy_warm"), where=where)
+        x = hs_solve(self, cost, A_ub, b_ub, A_eq_s, self.b_eq, bounds, rkeys, where=where)
         return x[:2 * nb] * scl[:2 * nb]
 
     # ── exact feasibility of x itself (true jerk: tangent at its own b)
@@ -445,7 +410,6 @@ def iterate(prob, start):
         prob.tool_cuts(xs0, b_pts / START_SCALE, force=True)
         if SEED_FRAMES:
             prob.seed_frames(xs0)
-    prob._x_crash = xs0                                                    # highspy_warm + HS_CRASH: the first LP's basis
     # first LP: re-solve (cheap, lazy rows) until its answer needs little scaling
     for rnd in range(FIRST_ROUNDS):
         y = prob.lp_once(b_nodes, b_pts, "the v/a start")

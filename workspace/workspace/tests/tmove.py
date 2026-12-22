@@ -10,10 +10,13 @@ Uses examples/base in simulation. Proves, in seconds and without a robot:
   - a sharp corner becomes one curve that stays within the blend radius
   - the same inputs give the same samples, and the second call is a cache hit
   - the checks run on a cache hit too: a tampered row is refused
+  - the timing is cached apart from the scene: the same hop under a different
+    collision envelope, and a fresh path vs its 0.001-rounded replay, solve nothing
   - the simulator plays the samples as the controller does: same curve, same time
-  - the recipe's tmove primitive runs end to end (Recipe._run_path_motion)
-  - RobotStation.tmove: refuses an older firmware, refuses a robot that is not at
-    the first sample, sends one message with dt / stop_t / samples otherwise
+  - the recipe's tmove primitive runs end to end (Recipe._run_path_motion) and
+    starts from the controller's COMMANDED position, not from the joint reading
+  - RobotStation.tmove: refuses an older firmware, refuses a first sample that is
+    not the commanded position, sends one message with dt / stop_t / samples otherwise
 """
 import json, os, pathlib, tempfile, time
 import numpy as np, yaml
@@ -79,9 +82,9 @@ ok("corner: the path is rounded (passes %.1f mm from the corner point) and never
 # ── same inputs, same samples; second call is a cache hit ─────────────
 stand(PTS[0]); t0 = time.time(); S2, _ = core.tmove_plan(PTS, CAPS, TCP, 100.0, padding=10); t_hit = time.time() - t0
 ok("cache: the second call returns the same samples in %.0f ms" % (t_hit * 1000), S2 == S1 and t_hit < 1.0, t_hit)
-lines = [l for l in open(core._tmove_cache_path) if l[:1] != "{"]
-ok("cache: one row on disk, readable back", len(lines) == 1 and json.loads(lines[0].partition(" ")[2])["s"] == S1)
-key = next(iter(core._tmove_cache)); row = json.loads(core._tmove_cache[key]); row["s"][len(S1) // 2][0] += 0.5
+lines = [json.loads(l.partition(" ")[2]) for l in open(core._tmove_cache_path) if l[:1] != "{"]
+ok("cache: two rows on disk — the trajectory, and the request that points at it", len(lines) == 2 and lines[0]["s"] == S1 and list(lines[1]) == ["t"], [list(r) for r in lines])
+key = next(k for k, v in core._tmove_cache.items() if v.startswith('{"s"')); row = json.loads(core._tmove_cache[key]); row["s"][len(S1) // 2][0] += 0.5
 core._tmove_cache[key] = json.dumps(row)
 try:
     core.tmove_plan(PTS, CAPS, TCP, 100.0, padding=10); refused = None
@@ -90,12 +93,24 @@ except RuntimeError as ex:
 ok("cache: a tampered row is refused by the checks (%s)" % refused, refused is not None and "limit" in refused)
 core._tmove_cache[key] = json.dumps({"s": S1})
 core._tmove_cache = None; core._tmove_cache_init()
-ok("cache: reloaded from disk after a restart", list(core._tmove_cache) == [key] and json.loads(core._tmove_cache[key])["s"] == S1, list(core._tmove_cache))
+ok("cache: reloaded from disk after a restart", len(core._tmove_cache) == 2 and json.loads(core._tmove_cache[key])["s"] == S1, list(core._tmove_cache))
+# the timing does not depend on the scene: another envelope re-checks the corner curve and finds the same timing
+import workspace.components.core.tmove.tmj_lazy as _lazy
+solves = []; _plan = _lazy.plan
+_lazy.plan = lambda *a, **k: (solves.append(1), _plan(*a, **k))[1]
+t0 = time.time(); S5, _ = core.tmove_plan(PTS, CAPS, TCP, 100.0, padding=14); t5 = time.time() - t0
+ok("cache: the same hop under another collision envelope solves nothing (%.0f ms), same samples" % (t5 * 1000), S5 == S1 and not solves, (len(solves), t5))
+fresh = [[v + 0.00003 for v in PTS[0]]] + [[v + 0.0004 for v in p] for p in PTS[1:]]   # a fresh solve's digits, a start off in the 5th decimal
+S6, _ = core.tmove_plan(fresh, CAPS, TCP, 100.0, padding=10)
+ok("cache: a path, its 0.001-rounded replay and a start 0.00003 away are one path (no solve, same samples)", S6 == S1 and not solves, len(solves))
+ok("a robot 0.00004 from the path's end has nothing to do (no solve)", core.tmove_plan([[v + 0.00004 for v in PTS[-1]], PTS[-1]], CAPS, TCP, 100.0, padding=10) == ([], dt) and not solves, len(solves))
 
 # ── no envelope, no rounding; tighter limits, longer motion ───────────
 S3, _ = core.tmove_plan(PTS, CAPS, TCP, 100.0, padding=None)
 near3 = np.linalg.norm(flange(follower.curve(S3, dt, 0.001)) - c, axis=1).min()
 ok("no envelope given: the corner is not rounded (passes %.2f mm from the corner point)" % near3, near3 < 1.0, near3)
+S3b, _ = core.tmove_plan(PTS, CAPS, TCP, 0.0, padding=10)
+ok("radius 0: the same bare path, from the cache", S3b == S3 and len(solves) == 1, len(solves))
 half = [[r[0] * .5, r[1] * .25, r[2] * .125] for r in CAPS]
 S4, _ = core.tmove_plan(PTS, half, [TCP[0] * .5, TCP[1] * .25, TCP[2] * .125], 100.0, padding=10)
 ok("speed factor 0.5 on both limit sets: %.2f s -> %.2f s (twice the time)" % (follower.duration(len(S1), dt), follower.duration(len(S4), dt)),
@@ -119,9 +134,21 @@ ok("simulator: every pose it showed is on the controller's curve (worst %.1e)" %
 
 # ── the recipe's tmove primitive, end to end ──────────────────────────
 from workspace.recipes.recipe import Recipe
-rec = Recipe(ws, core, speed_factor=0.5); stand(PTS[0])
+rec = Recipe(ws, core, speed_factor=0.5); stand(PTS[0]); sent = []; _sim_tmove = SIM.tmove
+SIM.tmove = lambda samples, **k: (sent.append(samples), _sim_tmove(samples, **k))[1]
+reading = [PTS[0][0] + 0.3] + PTS[0][1:]            # what the encoders say while the arm settles: 0.3 deg off the command
 with ws.rt.operator_call():
-    t0 = time.time(); rec._run_path_motion(ws.rt, PTS, rec.jmove_vaj, "tmove", padding=10); took = time.time() - t0
+    t0 = time.time(); rec._run_path_motion(ws.rt, [reading] + PTS[1:], rec.jmove_vaj, "tmove", padding=10, blend=100.0); took = time.time() - t0
+ok("recipe: the trajectory starts on the controller's commanded position, not on the joint reading 0.3 deg away",
+   len(sent) == 1 and np.abs(np.array(sent[0][0]) - PTS[0]).max() < 1e-9, sent and sent[0][0])
+stand(PTS[0])
+try:
+    with ws.rt.operator_call(): rec._run_path_motion(ws.rt, [[PTS[0][0] + 3.0] + PTS[0][1:]] + PTS[1:], rec.jmove_vaj, "tmove", padding=10, blend=100.0)
+    far_start = None
+except RuntimeError as ex:
+    far_start = str(ex)
+ok("recipe: a path that starts 3 deg from the commanded position is refused (%s)" % far_start, far_start is not None and len(sent) == 1)
+SIM.joints = [float(v) for v in PTS[-1]]
 caps_r, tcp_r = rec.scaled_tmove_limits()
 ok("recipe: speed factor %s scales both sets (j0 %s, tool %s)" % (rec.speed_factor, caps_r[0], tcp_r), caps_r[0] == [225 * .5, 1000 * .25, 6000 * .125] and tcp_r == [500.0, 500.0, 1000.0], (caps_r[0], tcp_r))
 ok("recipe: [True, \"tmove\"] planned and played the path; the robot is at its end (%.1f s, the plan from the cache)" % took, np.abs(np.array(SIM.joints) - np.array(PTS[-1], float)).max() < 1e-9, SIM.joints)
@@ -130,8 +157,9 @@ ok("recipe: [True, \"tmove\"] planned and played the path; the robot is at its e
 class Ctl:
     def __init__(s, fw, at): s.fw, s.at, s.sent = fw, at, []
     def version(s): return s.fw
-    def joint(s): return list(s.at)
-    def play(s, **m): s.sent.append(m); return {"union": {"stat": 2}}
+    def play(s, **m):
+        s.sent.append(m)
+        return {"union": dict({"stat": 2}, **({"cj%d" % i: v for i, v in enumerate(s.at)} if m["cmd"] == "cjoint" else {}))}
 def station(fw, at):
     st = object.__new__(RobotStation); st._client = Ctl(fw, at); st._expected_alarm_depth = 0; st.state = "ok"
     return st
@@ -140,14 +168,14 @@ def refuses(st):
         st.tmove(S1, dt=dt, stop_t=0.3); return None
     except RuntimeError as ex:
         return str(ex)
-st = station(309, PTS[0]); r = refuses(st)
-ok("sender: firmware 309 is refused, nothing sent (%s)" % r, r is not None and "311" in r and not st._client.sent)
-st = station(311, [0.5] + PTS[0][1:]); r = refuses(st)
-ok("sender: a robot 0.5 deg off the first sample is refused, nothing sent (%s)" % r, r is not None and "jump" in r and not st._client.sent)
-st = station(311, PTS[0]); rc = st.tmove(S1, dt=dt, stop_t=0.3); m = st._client.sent
-ok("sender: firmware 311 at the start -> ONE message {cmd tmove, dt, stop_t, samples}, returns the controller's stat",
-   rc == 2 and len(m) == 1 and m[0]["cmd"] == "tmove" and m[0]["dt"] == dt and m[0]["stop_t"] == 0.3 and m[0]["samples"] == S1 and sorted(m[0]) == ["cmd", "dt", "samples", "stop_t"], m and sorted(m[0]))
-ok("sender: the message is %.0f kB of JSON" % (len(json.dumps(m[0])) / 1000), len(json.dumps(m[0])) < 2_000_000)
+st = station(311, PTS[0]); r = refuses(st)
+ok("sender: firmware 311 is refused, nothing sent (%s)" % r, r is not None and "312" in r and not st._client.sent)
+st = station(312, [0.002] + PTS[0][1:]); r = refuses(st)
+ok("sender: a first sample 0.002 deg off the commanded position is refused, no trajectory sent (%s)" % r, r is not None and "jump" in r and [m["cmd"] for m in st._client.sent] == ["cjoint"])
+st = station(312, [0.0004] + PTS[0][1:]); rc = st.tmove(S1, dt=dt, stop_t=0.3); m = st._client.sent
+ok("sender: firmware 312, first sample within 0.001 of the commanded position (0.0004 here) -> ONE trajectory message {cmd tmove, dt, stop_t, samples}, returns the controller's stat",
+   rc == 2 and [x["cmd"] for x in m] == ["cjoint", "tmove"] and m[1]["dt"] == dt and m[1]["stop_t"] == 0.3 and m[1]["samples"] == S1 and sorted(m[1]) == ["cmd", "dt", "samples", "stop_t"], m and [sorted(x) for x in m])
+ok("sender: the message is %.0f kB of JSON" % (len(json.dumps(m[1])) / 1000), len(json.dumps(m[1])) < 2_000_000)
 
 print("\n%d FAILED: %s" % (len(FAILS), FAILS) if FAILS else "\nALL PASS", flush=True)
 os._exit(1 if FAILS else 0)

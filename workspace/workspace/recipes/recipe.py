@@ -1686,7 +1686,8 @@ class Recipe:
                 _points_raw = [list(q) for q in points]
                 # (tmove keeps its knots BARE here: core.tmove_plan owns
                 # its corner rule — one degree-5 curve per sharp corner,
-                # same collision gate — when the path is sent.)
+                # same radius, same collision gate — when the path is
+                # sent; _run_path_motion below hands it ``blend``.)
                 if planned == "smove":
                     # Corner blending: G1 Bezier fillets on EVERY sharp
                     # corner of the fused path — travel and approach
@@ -1722,7 +1723,8 @@ class Recipe:
                     blend_ms=round(_t_blend * 1000), pts=len(points))
             io_h = pending_io[0]() if pending_io else None
             self._run_path_motion(rt, points, vaj_map["jmove"], planned, tool_pose=tool_pose,
-                                  padding=motion_plan_kwargs.get("padding", 10))
+                                  padding=motion_plan_kwargs.get("padding", 10),
+                                  blend=blend)
             if pending_io:
                 pending_io[1](io_h)
             # Pre-warm what the NEXT run will splice: a seam recorded
@@ -1772,16 +1774,18 @@ class Recipe:
             vel, accel, jerk = self.scaled_vaj(vaj_map["jmove"])
             getattr(rt, motion_type)(joint=J, vel=vel, accel=accel, jerk=jerk)
 
-    def _run_path_motion(self, rt, points, vaj, primitive="smove", tool_pose=None, padding=None):
+    def _run_path_motion(self, rt, points, vaj, primitive="smove", tool_pose=None, padding=None, blend=0.0):
         """Execute a planned/fused waypoint path (first point = current
         pose) — the ONE chokepoint for every planned path a recipe
         sends. ``primitive`` comes from the has_motion_plan grammar:
 
             smove   → one spline through all points (single global
                       S-curve, jerk cap included)
-            tmove   → one pre-timed trajectory: core.tmove_plan rounds
-                      the corners (radius ``blend``) and times the path
-                      inside both tmove limit sets
+            tmove   → one pre-timed trajectory from the controller's
+                      commanded position: core.tmove_plan rounds the
+                      corners (radius ``blend`` — the fold passes its
+                      own, as it blends smove; 0 = bare knots) and
+                      times the path inside both tmove limit sets
             cjmove  → cont-jmove chain, per-section (vel, accel) from
                       the TOPP-RA profile, firmware corner blends
             clmove  → cont-lmove chain (straight TCP lines), same
@@ -1793,8 +1797,9 @@ class Recipe:
         tp = tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0]
         if primitive == "tmove":
             caps, tcp_limits = self.scaled_tmove_limits()
+            pts = [self.core.tmove_start(points[0])] + [list(p) for p in points[1:]]
             samples, dt = self.core.tmove_plan(
-                points, caps, tcp_limits, self.blend, tool_pose=tp, padding=padding)
+                pts, caps, tcp_limits, blend, tool_pose=tp, padding=padding)
             if samples:
                 rt.tmove(samples, dt=dt, stop_t=self.core.TMOVE_STOP_T)
             return
