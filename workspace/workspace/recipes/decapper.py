@@ -180,21 +180,23 @@ class Decapper(Recipe):
         # collision box and poisoned the next plan's start.
         if exit and last_J is not None:
             pad = self._padding(padding)
-            J, C = self.core.IK(
-                target_solid=tool.assembly[next(iter(tool.assembly))],
-                target_anchor="tcp",
-                target_offset=[0, 0, -pad - gap - height_cap, 0, 0, 0],
-                tool_solid=tool.assembly[next(iter(tool.assembly))],
-                tool_anchor="tcp",
-                tool_offset=[0, 0, 0, 0, 0, 0],
-                base_distance=self.base_distance,
-                rail_step=self.rail_step,
-                rail_span=self.rail_span,
-                ref_joints=self.ref_joints,
-                left_approach=self.left_approach,
-            )
-            if C != 2:
-                raise RecipeError("could not find valid joints for exit")
+            tool_body = tool.assembly[next(iter(tool.assembly))]
+            ik = dict(tool_solid=tool_body, tool_anchor="tcp", tool_offset=[0, 0, 0, 0, 0, 0],
+                      base_distance=self.base_distance, rail_step=self.rail_step, rail_span=self.rail_span,
+                      ref_joints=self.ref_joints, left_approach=self.left_approach)
+            # The lift and the pull-off are offsets off the tool's own
+            # pose: taken where the robot was sent (core.tree_at_reference
+            # — the screw's commanded end), not where the encoders read.
+            with self.core.tree_at_reference():
+                J, C = self.core.IK(target_solid=tool_body, target_anchor="tcp",
+                                    target_offset=[0, 0, -pad - gap - height_cap, 0, 0, 0], **ik)
+                if C != 2:
+                    raise RecipeError("could not find valid joints for exit")
+                if soft_exit:
+                    J_gap, C = self.core.IK(target_solid=tool_body, target_anchor="tcp",
+                                            target_offset=[0, 0, -gap - height_cap, 0, 0, 0], **ik)
+                    if C != 2:
+                        raise RecipeError("could not find valid joints for the pull-off")
 
             # keep the j5 we ended the screw on
             J[5] = last_J[5]
@@ -210,21 +212,6 @@ class Decapper(Recipe):
                 # just clear of the jaws — is a discrete TRUE lmove
                 # every run; only the remaining free-air lift may
                 # deposit. soft_exit=False restores the single lift.
-                J_gap, C = self.core.IK(
-                    target_solid=tool.assembly[next(iter(tool.assembly))],
-                    target_anchor="tcp",
-                    target_offset=[0, 0, -gap - height_cap, 0, 0, 0],
-                    tool_solid=tool.assembly[next(iter(tool.assembly))],
-                    tool_anchor="tcp",
-                    tool_offset=[0, 0, 0, 0, 0, 0],
-                    base_distance=self.base_distance,
-                    rail_step=self.rail_step,
-                    rail_span=self.rail_span,
-                    ref_joints=self.ref_joints,
-                    left_approach=self.left_approach,
-                )
-                if C != 2:
-                    raise RecipeError("could not find valid joints for the pull-off")
                 J_gap[5] = last_J[5]
                 rt.lmove(joint=J_gap, vel=vaj[0], accel=vaj[1], jerk=vaj[2])
             if one_shot and self.fuse:
@@ -386,11 +373,15 @@ class Decapper(Recipe):
             # the tool at the CURRENT relative pose, then open the chuck
             # jaws — station side only, the gripper is never touched.
             tool_body = tool.assembly[next(iter(tool.assembly))]
-            attach_z = abs(dorna_pose.transform_pose(
-                [0, 0, 0, 0, 0, 0],
-                from_frame=solid_tube.pose("center"),
-                to_frame=tool_body.pose("tcp"),
-            )[2])
+            # off the tree where the robot was sent, not at the encoder
+            # reading: the carried tube's offset is part of every key of
+            # the trajectories that carry it (core.tree_at_reference)
+            with self.core.tree_at_reference():
+                attach_z = abs(dorna_pose.transform_pose(
+                    [0, 0, 0, 0, 0, 0],
+                    from_frame=solid_tube.pose("center"),
+                    to_frame=tool_body.pose("tcp"),
+                )[2])
             solid_tube.attach_to(
                 parent=tool_body,
                 parent_anchor="tcp",
@@ -415,32 +406,10 @@ class Decapper(Recipe):
         if exit and last_J is not None:
             pad = self._padding(padding)
             lift = pad + gap + (0 if release else height_total)
-            J, C = self.core.IK(
-                target_solid=tool.assembly[next(iter(tool.assembly))],
-                target_anchor="tcp",
-                target_offset=[0, 0, -lift, 0, 0, 0],
-                tool_solid=tool.assembly[next(iter(tool.assembly))],
-                tool_anchor="tcp",
-                tool_offset=[0, 0, 0, 0, 0, 0],
-                base_distance=self.base_distance,
-                rail_step=self.rail_step,
-                rail_span=self.rail_span,
-                ref_joints=self.ref_joints,
-                left_approach=self.left_approach,
-            )
-            if C != 2:
-                raise RecipeError("could not find valid joints for exit")
-
-            if one_shot:
-                # Keep the j5 the tighten ended on — the gripper is
-                # empty and the lift is pure z, so the infinite wrist
-                # has no reason to reorient on the way out (IK's
-                # preferred roll could be up to ~180° away). Mirrors
-                # decap's exit.
-                J[5] = last_J[5]
-
-            rt.checkpoint()
-            vaj = self.scaled_vaj(self.lmove_vaj)
+            tool_body = tool.assembly[next(iter(tool.assembly))]
+            ik = dict(tool_solid=tool_body, tool_anchor="tcp", tool_offset=[0, 0, 0, 0, 0, 0],
+                      base_distance=self.base_distance, rail_step=self.rail_step, rail_span=self.rail_span,
+                      ref_joints=self.ref_joints, left_approach=self.left_approach)
             # soft_exit resolution, explicit: None -> True when
             # CARRYING the capped tube out (its bottom starts between
             # the chuck jaws — the walls-cleared rule), False when the
@@ -462,21 +431,31 @@ class Decapper(Recipe):
                     from_frame=body.pose(anchor),
                     to_frame=body.pose("top"),
                 )[2])
-                J_gap, C = self.core.IK(
-                    target_solid=tool.assembly[next(iter(tool.assembly))],
-                    target_anchor="tcp",
-                    target_offset=[0, 0, -gap - (jaw_depth if not release else 0), 0, 0, 0],
-                    tool_solid=tool.assembly[next(iter(tool.assembly))],
-                    tool_anchor="tcp",
-                    tool_offset=[0, 0, 0, 0, 0, 0],
-                    base_distance=self.base_distance,
-                    rail_step=self.rail_step,
-                    rail_span=self.rail_span,
-                    ref_joints=self.ref_joints,
-                    left_approach=self.left_approach,
-                )
+            # The lift and the pull-off are offsets off the tool's own
+            # pose: taken where the robot was sent (core.tree_at_reference
+            # — the screw's commanded end), not where the encoders read.
+            with self.core.tree_at_reference():
+                J, C = self.core.IK(target_solid=tool_body, target_anchor="tcp",
+                                    target_offset=[0, 0, -lift, 0, 0, 0], **ik)
                 if C != 2:
-                    raise RecipeError("could not find valid joints for the pull-off")
+                    raise RecipeError("could not find valid joints for exit")
+                if _soft:
+                    J_gap, C = self.core.IK(target_solid=tool_body, target_anchor="tcp",
+                                            target_offset=[0, 0, -gap - (jaw_depth if not release else 0), 0, 0, 0], **ik)
+                    if C != 2:
+                        raise RecipeError("could not find valid joints for the pull-off")
+
+            if one_shot:
+                # Keep the j5 the tighten ended on — the gripper is
+                # empty and the lift is pure z, so the infinite wrist
+                # has no reason to reorient on the way out (IK's
+                # preferred roll could be up to ~180° away). Mirrors
+                # decap's exit.
+                J[5] = last_J[5]
+
+            rt.checkpoint()
+            vaj = self.scaled_vaj(self.lmove_vaj)
+            if _soft:
                 if one_shot:
                     J_gap[5] = last_J[5]
                 rt.lmove(joint=J_gap, vel=vaj[0], accel=vaj[1], jerk=vaj[2])

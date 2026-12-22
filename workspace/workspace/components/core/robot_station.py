@@ -88,6 +88,7 @@ class RobotStation:
         simulation: bool = False,
     ):
         self._client = Dorna()
+        self._fw = None   # firmware version, read once per connection (_firmware)
         self.ip = ip
         self.port = port
         self.connect_timeout = connect_timeout
@@ -311,6 +312,7 @@ class RobotStation:
                 self._client.close()
             except Exception:
                 pass
+            self._fw = None
             ok = self._client.connect(self.ip, timeout=self.connect_timeout)
             if not ok:
                 self._set_state("down", "connect failed")
@@ -476,6 +478,22 @@ class RobotStation:
     # off — under a tenth of one motor pulse. Anything more is a jump.
     TMOVE_START_TOL = 0.001
 
+    def _firmware(self):
+        """The controller's firmware version, asked once per connection
+        (a reconnect clears it: the controller may have been re-flashed)."""
+        if self._fw is None:
+            fw = self._client.version()
+            if isinstance(fw, (int, float)) and not isinstance(fw, bool):
+                self._fw = fw   # a failed ask (False) is asked again next time
+            return fw
+        return self._fw
+
+    def reports_commanded(self):
+        """True when the controller can report its commanded position
+        (``commanded_joint``): firmware TMOVE_FIRMWARE and newer."""
+        fw = self._firmware()
+        return isinstance(fw, (int, float)) and fw >= self.TMOVE_FIRMWARE
+
     def commanded_joint(self):
         """The position the controller starts its next move from —
         [j0..j7], its own commanded position, not an encoder reading.
@@ -483,7 +501,7 @@ class RobotStation:
         after a halt, an alarm or a move by hand, where the motors
         actually are). Raises RuntimeError on a controller older than
         firmware TMOVE_FIRMWARE, which cannot report it."""
-        fw = self._client.version()
+        fw = self._firmware()
         if not isinstance(fw, (int, float)) or fw < self.TMOVE_FIRMWARE:
             raise RuntimeError(
                 f"tmove needs controller firmware {self.TMOVE_FIRMWARE} or newer — this controller reports {fw}")

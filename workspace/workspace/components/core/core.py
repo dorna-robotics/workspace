@@ -26,7 +26,7 @@ from workspace.devices import AutoRecover, attach_device
 
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 
 
 class SplinePath:
@@ -232,6 +232,7 @@ class Core:
 
         # --- scene dirty tracking & last joints (for Workspace optimization)
         self._last_joints = None
+        self._tree_pinned = False    # tree_at_reference holds the tree: update_pose leaves it
         # Workspace will look at this flag; initialize as dirty so first frame recomputes
         if hasattr(self.workspace, "_scene_dirty"):
             self.workspace._scene_dirty = True
@@ -583,6 +584,11 @@ class Core:
         """
 
         if self.robot_api is None:
+            return
+        if self._tree_pinned:
+            # tree_at_reference holds the tree at the reference pose for
+            # its block (IK calls update_pose on the way in) — and holds
+            # the scene lock, so no other thread gets here meanwhile.
             return
 
         # Read joints (expect 8 floats, but we just treat as sequence)
@@ -1835,10 +1841,47 @@ class Core:
     # the robot WILL be, never from the stale live pose.
 
     def _live_joints(self):
-        """Live joints, or the held tail's endpoint (the frontier)."""
+        """Where the robot was SENT — the ONE base of every motion
+        build: IK references, j5 unwrapping, wrist pins, path starts and
+        every target taken relative to "here" (up 30 mm off the tool's
+        own pose, a turn of j5, the aux axes left where they are). A held
+        tail's endpoint (the frontier — where the robot will be), else
+        the controller's commanded position — exact, the same every run —
+        when it reports one (firmware 312 and newer, the simulator). A
+        controller before 312 cannot: its joint reading is used.
+
+        Not the joint reading: it trails the command and carries encoder
+        noise, and every target built off it carries the noise into the
+        cache keys. Bench, falcon: the decapper's lift after a cap was
+        solved off the reading, moved 0.03 deg / 0.09 mm run to run, and
+        the travel it joined was re-planned every run. The reading stays
+        for what is shown (update_pose, the viewer)."""
         if self._motion_tail is not None:
             return list(self._motion_tail["points"][-1])
-        return list(self.robot_api.joint())
+        if self.robot_api.reports_commanded():
+            return [float(v) for v in self.robot_api.commanded_joint()]
+        return [float(v) for v in self.robot_api.joint()]
+
+    @contextmanager
+    def tree_at_reference(self):
+        """The scene tree posed at ``_live_joints()`` for the block —
+        for IK targets taken off the tool's own pose ("tcp + offset"),
+        which the tree otherwise gives at the joint reading. The scene
+        lock is held throughout, so the viewer neither draws nor
+        re-poses the tree in between; the tree is back at the joints it
+        was posed at on exit. Yields the reference joints. Solve inside,
+        move outside: no motion is commanded under the lock."""
+        ref = self._live_joints()
+        with self.workspace._scene_lock:
+            prev = None if self._last_joints is None else list(self._last_joints)
+            self._pose_tree(ref)
+            self._tree_pinned = True
+            try:
+                yield ref
+            finally:
+                self._tree_pinned = False
+                if prev is not None:
+                    self._pose_tree(prev)
 
     def wire_context(self, tag):
         """Open a wire-attribution context: every robot_journal row
@@ -6465,6 +6508,10 @@ class SimulationAPI:
                 self._outputs[int(index)] = int(val)
             return True
         return self._outputs[:]
+
+    def reports_commanded(self):
+        """The simulator knows where it was sent (commanded_joint)."""
+        return True
 
     def commanded_joint(self, **kwargs):
         """The position the controller starts its next move from. The

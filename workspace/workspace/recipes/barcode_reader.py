@@ -125,7 +125,7 @@ class BarcodeReader(Recipe):
         ``code_rotate`` ``stop_j5``). No stops: nothing moves."""
         if not stops:
             return
-        j5 = float(self.rt.joint()[5])
+        j5 = float(self._cur_joints()[5])   # where it was sent, not the encoder reading
         infinite = getattr(self.core, "j5_infinite", False)
 
         def travel(t):
@@ -149,7 +149,7 @@ class BarcodeReader(Recipe):
                                  sim_return=sim_return)
                 rt.halt()
                 return code
-            cur = [float(v) for v in rt.joint()]
+            cur = [float(v) for v in self._cur_joints()]   # where it was sent, not the encoder reading
             tgt = cur[:]
             tgt[5] += float(sweep)
             # Launch the turn and return immediately (dorna2 play

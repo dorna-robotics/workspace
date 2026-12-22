@@ -2196,8 +2196,9 @@ class Recipe:
         total_twist = int(total_twist)
 
         if j5_start is None:
-            # Relative: screw from the wrist's live angle, zero staging.
-            j5_start = float(rt.joint()[5])
+            # Relative: screw from the wrist's angle, zero staging — where
+            # it was sent (core._live_joints), not the encoder reading.
+            j5_start = float(self._cur_joints()[5])
         else:
             # A wound wrist reaches an explicit start via its nearest
             # equivalent — same shaft angle, no unwinding (identity on
@@ -2231,33 +2232,37 @@ class Recipe:
             vels.append(lmove_vaj[0] * (float(first_turn_scale) if slow else 1.0))
             done_deg += chunk
 
-        # pre-solve joint list so any IK failure aborts before motion
-        joint_list = []
-        z_offset = 0
-        wound = 0
-        for chunk in chunks:
-            z_offset += direction * pitch * chunk / max_rotation
-            J, C = self.core.IK(
-                target_solid=tool_body,
-                target_anchor="tcp",
-                target_offset=[0, 0, z_offset, 0, 0, 0],
-                tool_solid=tool_body,
-                tool_anchor="tcp",
-                tool_offset=[0, 0, 0, 0, 0, 0],
-                base_distance=self.base_distance,
-                rail_step=self.rail_step,
-                rail_span=self.rail_span,
-                ref_joints=self.ref_joints,
-                left_approach=self.left_approach,
-            )
-            if C != 2:
-                raise RecipeError("could not find valid joints for screw motion")
-            if rebite:
-                J[5] = j5_start + direction * chunk
-            else:
-                wound += direction * chunk
-                J[5] = j5_start + wound
-            joint_list.append(J[:])
+        # pre-solve joint list so any IK failure aborts before motion.
+        # The chunks are offsets off the tool's own pose: taken where the
+        # robot was sent (core.tree_at_reference), not where the encoders
+        # read, so the same screw solves to the same joints every run.
+        with self.core.tree_at_reference():
+            joint_list = []
+            z_offset = 0
+            wound = 0
+            for chunk in chunks:
+                z_offset += direction * pitch * chunk / max_rotation
+                J, C = self.core.IK(
+                    target_solid=tool_body,
+                    target_anchor="tcp",
+                    target_offset=[0, 0, z_offset, 0, 0, 0],
+                    tool_solid=tool_body,
+                    tool_anchor="tcp",
+                    tool_offset=[0, 0, 0, 0, 0, 0],
+                    base_distance=self.base_distance,
+                    rail_step=self.rail_step,
+                    rail_span=self.rail_span,
+                    ref_joints=self.ref_joints,
+                    left_approach=self.left_approach,
+                )
+                if C != 2:
+                    raise RecipeError("could not find valid joints for screw motion")
+                if rebite:
+                    J[5] = j5_start + direction * chunk
+                else:
+                    wound += direction * chunk
+                    J[5] = j5_start + wound
+                joint_list.append(J[:])
 
         # execute: gripper on during screw, off during rewind (one-shot
         # mode never releases and never rewinds)
@@ -3278,7 +3283,8 @@ class Recipe:
                 f"rotate: invalid joint {joint!r} — pass 'j5' or 5"
             )
 
-        current_joint = rt.joint()
+        # where the robot was sent, not the encoder reading (core._live_joints)
+        current_joint = self._cur_joints()
         if not 0 <= joint_index < len(current_joint):
             raise RecipeError(
                 f"rotate: joint index {joint_index} out of range "
@@ -3356,7 +3362,7 @@ class Recipe:
         # joint-space path and RETURN it into the slot afterwards. Flush
         # the tail; everything below is then the settled pose.
         self.core.tail_flush(reason="vibrate: shake from the settled pose")
-        current_joint = rt.joint()
+        current_joint = self._cur_joints()   # where it was sent, not the encoder reading
         vel, accel, jerk = self.scaled_vaj(vaj)
 
         if primitive == "rail":
@@ -3454,10 +3460,10 @@ class Recipe:
         Args:
             joint: Target joint vector (degrees). May be shorter than
                 the robot's full joint vector — the missing trailing
-                entries are filled from ``rt.joint()`` so the auxiliary
-                axes (rail, second rail, …) stay put. Same pattern as
-                :py:meth:`rotate`, which reads the live joints and
-                overrides a single index.
+                entries are filled from ``core._live_joints()``
+                (where the robot was sent) so the auxiliary axes (rail,
+                second rail, …) stay put. Same pattern as
+                :py:meth:`rotate`, which overrides a single index.
             has_motion_plan: If ``True``, plan a collision-free path
                 via ``core.motion_plan``; if ``False``, a single
                 ``jmove``. If ``None`` (default), follows
@@ -3480,9 +3486,10 @@ class Recipe:
         # Overlay the caller's target onto the live joints so a partial
         # vector (e.g. just the 6 robot joints) leaves the auxiliary
         # axes — rail position, second rail, etc — where they are. Same
-        # idea as ``rotate`` reading rt.joint() before overriding a
-        # single index.
-        target = list(rt.joint())
+        # idea as ``rotate`` keeping the rest of the pose before
+        # overriding a single index — where the robot was sent
+        # (core._live_joints), not the encoder reading.
+        target = list(self._cur_joints())
         target[:len(joint)] = list(joint)
         # Infinite-wrist robots reach the park roll via the nearest
         # equivalent — a wound wrist parks where it is, mod 360.

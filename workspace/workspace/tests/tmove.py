@@ -19,6 +19,9 @@ Uses examples/base in simulation. Proves, in seconds and without a robot:
     the tolerance it is solved
   - a corner curve the collision gate refuses is tried at half, a quarter and
     an eighth of the radius before the corner is kept sharp
+  - targets relative to "here" (rotate, the screw verbs' offsets off the tool
+    pose) are built where the robot was sent (core._live_joints /
+    tree_at_reference), not on the noisy joint reading
   - the cache key does not move with floating-point noise: the same request at
     twelve robot poses, and with a tool pose that carries 1e-14 of noise, is solved once
   - a tmove that was interrupted (a halt, an alarm) is continued on the same curve
@@ -325,7 +328,7 @@ class Ctl:
         s.sent.append(m)
         return {"union": dict({"stat": 2}, **({"cj%d" % i: v for i, v in enumerate(s.at)} if m["cmd"] == "cjoint" else {}))}
 def station(fw, at):
-    st = object.__new__(RobotStation); st._client = Ctl(fw, at); st._expected_alarm_depth = 0; st.state = "ok"
+    st = object.__new__(RobotStation); st._client = Ctl(fw, at); st._fw = None; st._expected_alarm_depth = 0; st.state = "ok"
     return st
 def refuses(st):
     try:
@@ -340,6 +343,33 @@ st = station(312, [0.0004] + PTS[0][1:]); rc = st.tmove(S1, dt=dt, stop_t=0.3); 
 ok("sender: firmware 312, first sample within 0.001 of the commanded position (0.0004 here) -> ONE trajectory message {cmd tmove, dt, stop_t, samples}, returns the controller's stat",
    rc == 2 and [x["cmd"] for x in m] == ["cjoint", "tmove"] and m[1]["dt"] == dt and m[1]["stop_t"] == 0.3 and m[1]["samples"] == S1 and sorted(m[1]) == ["cmd", "dt", "samples", "stop_t"], m and [sorted(x) for x in m])
 ok("sender: the message is %.0f kB of JSON" % (len(json.dumps(m[1])) / 1000), len(json.dumps(m[1])) < 2_000_000)
+
+# ── targets relative to "here" are built where the robot was SENT ─────
+CMD = [12.0, 40.0, -70.0, 3.0, -35.0, 15.0, 120.0, 0.0]; stand(CMD)
+rng2 = np.random.default_rng(9); _joint = SIM.joint
+SIM.joint = lambda: [v + float(rng2.uniform(-0.05, 0.05)) for v in SIM.joints]   # encoder noise on the reading only
+core.update_pose()
+ok("reference: the joint reading carries noise, core._live_joints() is the commanded position exactly",
+   core._live_joints() == CMD and core.robot_api.joint() != CMD, (core._live_joints(), core.robot_api.joint()))
+before = list(core._last_joints)
+with core.tree_at_reference() as ref:
+    ws.compute_collision_boxes(0.0)          # update_pose runs in here: the pinned tree must stay put
+    inside = float(np.abs(np.array(core.robot_flange._world_T) - fk([CMD])[0]).max())
+after = list(core._last_joints); pinned = core._tree_pinned
+ws.compute_collision_boxes(0.0)                                  # and the next pass follows the live robot again
+live = float(np.abs(np.array(core.robot_flange._world_T) - fk([core._last_joints])[0]).max())
+ok("reference: inside tree_at_reference the tree stands at the commanded position, update_pose included (%.1e); on exit it is back at its pose and follows the live robot again (%.1e)" % (inside, live),
+   ref == CMD and inside < 1e-6 and after == before and not pinned and core._last_joints != CMD and live < 1e-6, (inside, after == before, pinned, live))
+jm = []; _jmove = SIM.jmove
+SIM.jmove = lambda *a, **k: (jm.append(list(k.get("joint") or a[0])), _jmove(*a, **k))[1]
+with ws.rt.operator_call():
+    rec.rotate(30, joint="j5", limit=[-720, 720])
+ok("reference: rotate(30) turns j5 from the commanded angle, the rest of the target is the commanded pose (no encoder noise in it)",
+   len(jm) == 1 and abs(jm[0][5] - (CMD[5] + 30)) < 1e-9 and all(abs(x - y) < 1e-9 for i, (x, y) in enumerate(zip(jm[0], CMD)) if i != 5), jm)
+SIM.jmove = _jmove
+ok("reference: the motion builds' one base (Recipe._cur_joints, what IK copies the aux axes from and \"keep\" pins j5 to) is the commanded position",
+   rec._cur_joints() == SIM.commanded_joint() and rec._cur_joints() != core.robot_api.joint(), (rec._cur_joints(), SIM.commanded_joint()))
+SIM.joint = _joint
 
 print("\n%d FAILED: %s" % (len(FAILS), FAILS) if FAILS else "\nALL PASS", flush=True)
 os._exit(1 if FAILS else 0)

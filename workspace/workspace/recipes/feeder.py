@@ -47,7 +47,7 @@ class Feeder(Recipe):
         it within its joint limits. Delegates to ``rotate_in_step``.
         """
         # current joint
-        current_joint = self.rt.joint()
+        current_joint = self._cur_joints()   # where it was sent, not the encoder reading
 
         # new_joint
         new_joint = current_joint[:]
