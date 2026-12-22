@@ -17,6 +17,8 @@ Uses examples/base in simulation. Proves, in seconds and without a robot:
   - near match (smove's chain-cache rule and tolerance): a start a hair off is
     timed with the cached time law, starts exactly there, writes nothing; past
     the tolerance it is solved
+  - a corner curve the collision gate refuses is tried at half, a quarter and
+    an eighth of the radius before the corner is kept sharp
   - the cache key does not move with floating-point noise: the same request at
     twelve robot poses, and with a tool pose that carries 1e-14 of noise, is solved once
   - a tmove that was interrupted (a halt, an alarm) is continued on the same curve
@@ -88,6 +90,18 @@ legs = np.vstack([flange(seg(np.array(PTS[0], float), np.array(PTS[1], float))),
 off = np.array([np.linalg.norm(legs - p, axis=1).min() for p in F[::20]])
 near = np.linalg.norm(F - c, axis=1).min()
 ok("corner: the path is rounded (passes %.1f mm from the corner point) and never leaves the legs by more than the radius (worst %.1f mm)" % (near, off.max()), 1.0 < near < 100.0 and off.max() < 100.0, (near, off.max()))
+from workspace.components.core.tmove import shape as _shape
+seen = []
+def gate(curve, sharp):                                  # refuses every curve that reaches further than 60 mm from the corner
+    seen.append(1); return float(np.linalg.norm(flange(curve) - c, axis=1).max()) <= 60.0
+Kh, reph = _shape.corner_rule(np.array(PTS, float), 100.0, fk, np.zeros(3), check=gate)
+far = float(np.linalg.norm(flange(Kh[1:-1]) - c, axis=1).max())    # the curve: everything between the path's two ends
+ok("corner: a curve the gate refuses at 100 mm is tried at 50 mm, which passes (%d checks, report %s, curve within %.1f mm of the corner)" % (len(seen), reph["smaller"], far),
+   reph["curves"] == 1 and reph["smaller"] == [[[1], 50.0]] and not reph["kept"] and len(seen) == 2 and far <= 60.0, reph)
+seen.clear()
+Kx, repx = _shape.corner_rule(np.array(PTS, float), 100.0, fk, np.zeros(3), check=lambda cv, sh: (seen.append(1), False)[1])
+ok("corner: refused at 100, 50, 25 and 12.5 mm, the corner stays sharp (%d checks)" % len(seen),
+   repx["kept"] == [[1]] and repx["curves"] == 0 and len(seen) == 1 + len(_shape.SHRINK) and np.abs(Kx - np.array(PTS, float)).max() == 0.0, repx)
 
 # ── same inputs, same samples; second call is a cache hit ─────────────
 stand(PTS[0]); t0 = time.time(); S2, _ = core.tmove_plan(PTS, CAPS, TCP, 100.0, padding=10); t_hit = time.time() - t0

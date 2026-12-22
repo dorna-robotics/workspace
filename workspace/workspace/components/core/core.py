@@ -3089,7 +3089,7 @@ class Core:
     TMOVE_STOP_T = 0.3           # s the controller takes to stop ON the path at a halt
     TMOVE_MAX_SAMPLES = 10000    # the controller's limit (firmware 311)
     TMOVE_CACHE_MAX_ROWS = 4000  # trajectories + the request rows that point at them; least-recently-used
-    TMOVE_VERSION = 6            # in every cache key — bump when the rule or the timing changes
+    TMOVE_VERSION = 7            # in every cache key — bump when the rule or the timing changes
     # How far a path's first point (a joint reading) may be from the
     # controller's commanded position, degrees / millimetres. The
     # encoders trail the command while the arm settles — up to 0.5 deg
@@ -3528,6 +3528,7 @@ class Core:
             check = lambda curve, sharp: clear(curve) or not clear(sharp)
         Kn, rep = shape.corner_rule(K, float(radius) if rounding else 0.0, fk, np.array(tp[:3]), check=check)
         shape_txt = (f"{len(K)} points, {len(rep['corners'])} corners -> {rep['curves']} curves"
+                     f"{''.join(', 1 at %g mm' % r for _g, r in rep['smaller'])}"
                      f"{', ' + str(len(rep['kept'])) + ' kept sharp' if rep['kept'] else ''}"
                      f"{'' if rounding else ' (not rounded: no radius or no envelope given)'}")
         t1 = time.perf_counter()

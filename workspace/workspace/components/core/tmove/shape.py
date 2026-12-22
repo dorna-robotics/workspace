@@ -12,10 +12,15 @@ leg, and a curve stays inside the hull of its corner's control points,
 so the path never leaves the corner's radius.
 
 ``check(curve, sharp) -> bool`` is the collision gate: the curve's points
-and the sharp polyline it replaces. A curve it refuses is dropped and
-its corner knots stay as they were — the caller owns the rule (the
+and the sharp polyline it replaces — the caller owns the rule (the
 platform's: rounding may not add a collision the sharp corner did not
-have).
+have). A curve it refuses is tried again with its arms at each SHRINK
+fraction of the radius in turn; the first the gate passes is the
+corner's curve. Only when every one is refused do its corner knots stay
+as they were: a sharp corner is a deep slow-down in the middle of a
+travel (bench, falcon barcode -> decapper: the 100 mm curve was refused,
+the kept corner took j0 from 74 to 26 deg/s and back; at 50 mm it
+passes, 3.99 s -> 3.81 s).
 """
 import math
 
@@ -24,7 +29,12 @@ from scipy.interpolate import BSpline
 
 ANGLE_DEG = 20.0       # tool-path turn that makes a knot a corner
 STEP = 5.0             # mm of straight leg kept next to a path end
-CURVE_POINTS = 121     # knots one corner curve hands to the timing
+CURVE_POINTS = 61      # knots one corner curve hands to the timing. The timing grid
+                       # takes every knot (falcon Start + Verify, 7 travels, solve /
+                       # motion / joint-jerk sign flips): 121 -> 28.2 s / 17.98 s / 311;
+                       # 61 -> 14.4 s / 18.09 s / 307; 31 -> 10.7 s / 18.32 s / 365 —
+                       # fewer is rougher and slower to run, more only costs solve time.
+SHRINK = (0.5, 0.25, 0.125)   # a refused curve is tried again at these fractions of the radius
 DEGREE = 5
 
 
@@ -51,7 +61,9 @@ def corner_rule(knots, radius, fk, tcp, check=None):
     """-> (knots after the rule as an (m, 8) array, report).
     ``fk(J (n, 8)) -> (n, 4, 4)`` is the flange transform in mm, ``tcp``
     the tool point in the flange frame. report = {"corners": [knot
-    indices], "curves": n rounded, "kept": [corner groups left sharp]}."""
+    indices], "curves": n rounded, "smaller": [[corner group, arm mm]
+    for the curves rounded below the radius], "kept": [corner groups
+    left sharp]}."""
     K = np.asarray(knots, float)
     X = _metric(fk, tcp, K)
     cos_lim = math.cos(math.radians(ANGLE_DEG))
@@ -61,7 +73,7 @@ def corner_rule(knots, radius, fk, tcp, check=None):
         n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
         if n1 >= 1.0 and n2 >= 1.0 and float(np.dot(v1, v2)) / (n1 * n2) < cos_lim:
             corners.append(i)
-    report = {"corners": corners, "curves": 0, "kept": []}
+    report = {"corners": corners, "curves": 0, "smaller": [], "kept": []}
     if not corners or radius <= 0.0:
         return K, report
     leg = [float(np.linalg.norm(np.diff(_metric(fk, tcp, np.linspace(K[i], K[i + 1], 101)), axis=0), axis=1).sum())
@@ -75,20 +87,28 @@ def corner_rule(knots, radius, fk, tcp, check=None):
     out, done = [K[0]], 0
     for g in groups:
         first, last = g[0], g[-1]
-        arm_in = max(0.0, min(radius, leg[first - 1] - STEP if first - 1 == 0 else leg[first - 1] / 2.0))
-        arm_out = max(0.0, min(radius, leg[last] - STEP if last + 1 == len(K) - 1 else leg[last] / 2.0))
-        A = _leg_point(fk, tcp, K[first - 1], K[first], arm_in, True)
-        B = _leg_point(fk, tcp, K[last], K[last + 1], arm_out, False)
         out += [K[j] for j in range(done + 1, first)]
         Cs = [K[c] for c in g]
-        ctrl = np.array([A, (A + Cs[0]) / 2.0] + (Cs * 2 if len(Cs) == 1 else Cs) + [(Cs[-1] + B) / 2.0, B])
-        n = len(ctrl)
-        kn = np.r_[np.zeros(DEGREE), np.linspace(0.0, 1.0, n - DEGREE + 1), np.ones(DEGREE)]
-        arc = BSpline(kn, ctrl, DEGREE)(np.linspace(0.0, 1.0, CURVE_POINTS))
-        if check is None or check([[float(v) for v in q] for q in arc],
-                                  [[float(v) for v in q] for q in [A] + Cs + [B]]):
+        rounded = False
+        for frac in (1.0,) + tuple(SHRINK):
+            r = radius * frac
+            arm_in = max(0.0, min(r, leg[first - 1] - STEP if first - 1 == 0 else leg[first - 1] / 2.0))
+            arm_out = max(0.0, min(r, leg[last] - STEP if last + 1 == len(K) - 1 else leg[last] / 2.0))
+            A = _leg_point(fk, tcp, K[first - 1], K[first], arm_in, True)
+            B = _leg_point(fk, tcp, K[last], K[last + 1], arm_out, False)
+            ctrl = np.array([A, (A + Cs[0]) / 2.0] + (Cs * 2 if len(Cs) == 1 else Cs) + [(Cs[-1] + B) / 2.0, B])
+            n = len(ctrl)
+            kn = np.r_[np.zeros(DEGREE), np.linspace(0.0, 1.0, n - DEGREE + 1), np.ones(DEGREE)]
+            arc = BSpline(kn, ctrl, DEGREE)(np.linspace(0.0, 1.0, CURVE_POINTS))
+            if check is None or check([[float(v) for v in q] for q in arc],
+                                      [[float(v) for v in q] for q in [A] + Cs + [B]]):
+                rounded = True
+                break
+        if rounded:
             out += list(arc)
             report["curves"] += 1
+            if frac < 1.0:
+                report["smaller"].append([list(g), round(r, 3)])
         else:
             out += Cs
             report["kept"].append(list(g))
