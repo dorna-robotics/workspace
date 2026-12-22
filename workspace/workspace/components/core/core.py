@@ -12,6 +12,7 @@ import yaml
 
 from dorna2 import Solid, Dorna
 import dorna2.pose
+from workspace import simclock
 from workspace.components.factory import register
 from path_planning import Planner
 
@@ -954,6 +955,7 @@ class Core:
             # sim → real: route recipes through the real client
             self._simulation_mode = False
             self.robot_api = self._guard_api(self.dorna)
+            simclock.reset()        # real hardware runs at 1x
             print(f"🟡 {self.name} simulation api disabled")
         else:
             # real → sim: route recipes through SimulationAPI
@@ -3015,6 +3017,7 @@ class Core:
         except Exception:
             return None
 
+    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def blend_points(self, points, radius, tool_pose=[0, 0, 0, 0, 0, 0], from_idx=1, step=5.0, padding=None, rail_weight=0.004):
         """Fillet EVERY sharp corner from ``from_idx`` on, auto-detected
         by TCP direction change — see blend_sharp_corners. When
@@ -3210,6 +3213,7 @@ class Core:
         except Exception:
             pass
 
+    @simclock.computing
     def tmove_check(self, samples, dt, start, caps, tool):
         """The checks every tmove passes before it may be sent — a fresh
         solve and a cache hit alike. Raises RuntimeError naming the
@@ -3243,6 +3247,7 @@ class Core:
             raise RuntimeError(f"tmove: tool {name} is {tr.max():.4f} x its limit")
         return follower.duration(len(q), dt)
 
+    @simclock.computing
     def tmove_plan(self, points, caps, tcp_limits, radius, tool_pose=None, padding=None, rail_weight=0.004):
         """Turn a waypoint path into the samples of one tmove.
 
@@ -3413,6 +3418,7 @@ class Core:
                 out.append(p)
         return out if len(out) >= 2 else pts
 
+    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def smove_certify(self, points, vel, accel, jerk, dt=0.004, joint_caps=None):
         """Certify ONE smove the way chains are certified: play the
         EXACT S-curve profile over the EXACT SplinePath geometry (the
@@ -3575,6 +3581,7 @@ class Core:
     # always a candidate, and the choice is made on certified time,
     # so no motion is ever made slower. Deterministic, journaled.
 
+    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def smove_certify_split(self, points, vel, accel, jerk, joint_caps=None,
                             throttle=0.5, min_gain=0.2, max_cuts=2, stop_s=0.1,
                             owner=None, journal=True):
@@ -3634,6 +3641,7 @@ class Core:
                                         max_cuts=max_cuts - 1, stop_s=stop_s, owner=owner, journal=journal)
         return out
 
+    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def chain_prm(self, points, vel, accel, jerk, corner_cap, padding=None, rail_weight=0.004, dt=0.01, sample=5.0, label="cjmove"):
         """Chain parameters for cjmove tuned for MAXIMUM smoothness
         under the user's caps — derived from the firmware's actual
@@ -4234,6 +4242,7 @@ class Core:
                 continue
         return out
 
+    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def motion_plan(self, joint, seed=1234, padding=10, gravity_vec=None, gravity_thr=5.0, planner="aitstar", time_limit_sec=10.0, rail_weight=0.004, judge=None):
 
         """
@@ -5948,6 +5957,7 @@ class SimulationAPI:
         # down, not teleport the pose along the path (the firmware
         # ticks at a fixed rate and can never skip).
         t0 = time.perf_counter()
+        pace = simclock.Pacer()
         step = 0
         while True:
             t_sim = step * dt
@@ -5963,8 +5973,7 @@ class SimulationAPI:
 
             # sleep until next interpolation tick
             step += 1
-            next_tick_time = t0 + step * dt
-            sleep_for = next_tick_time - time.perf_counter()
+            sleep_for = pace.next(dt)   # sim time: the speed control scales it
             self._tick_late("jmove", sleep_for, step)
             if sleep_for > 0:
                 time.sleep(sleep_for)
@@ -6015,6 +6024,7 @@ class SimulationAPI:
         # Simulated-time stepping — see jmove: stalls slow the sim,
         # they never skip the pose along the path.
         t0 = time.perf_counter()
+        pace = simclock.Pacer()
         step = 0
 
         while True:
@@ -6031,8 +6041,7 @@ class SimulationAPI:
             self.joints = pos
 
             step += 1
-            next_tick = t0 + step * dt
-            sleep_for = next_tick - time.perf_counter()
+            sleep_for = pace.next(dt)   # sim time: the speed control scales it
             self._tick_late("smove", sleep_for, step)
             if sleep_for > 0:
                 time.sleep(sleep_for)
@@ -6122,6 +6131,7 @@ class SimulationAPI:
         # --- Interpolation timing
         dt = 1.0 / float(self.INTERP_FREQ)
         t0 = time.perf_counter()
+        pace = simclock.Pacer()
         step = 0
 
 
@@ -6149,8 +6159,7 @@ class SimulationAPI:
 
             # sleep until next interpolation tick
             step += 1
-            next_tick_time = t0 + step * dt
-            sleep_for = next_tick_time - time.perf_counter()
+            sleep_for = pace.next(dt)   # sim time: the speed control scales it
             self._tick_late("lmove", sleep_for, step)
             if sleep_for > 0:
                 time.sleep(sleep_for)
@@ -6237,6 +6246,7 @@ class SimulationAPI:
 
         dt = 1.0 / float(self.INTERP_FREQ)
         t0 = time.perf_counter()
+        pace = simclock.Pacer()
         step = 0
         while True:
             t_sim = step * dt   # simulated time — stalls slow, never skip
@@ -6253,7 +6263,7 @@ class SimulationAPI:
             else:
                 self.joints = pt
             step += 1
-            sleep_for = t0 + step * dt - time.perf_counter()
+            sleep_for = pace.next(dt)   # sim time: the speed control scales it
             if sleep_for > 0:
                 time.sleep(sleep_for)
 
@@ -6263,7 +6273,7 @@ class SimulationAPI:
 
     # sleep
     def sleep(self, val=0):
-        time.sleep(val)
+        simclock.sleep(val)
         return 2
 
     # output — records pin states and honours the sequencing sleeps,
@@ -6304,9 +6314,10 @@ class SimulationAPI:
         # Simulated-time stepping — see jmove: stalls slow the sim,
         # they never skip the pose along the path.
         t0 = time.perf_counter()
+        pace = simclock.Pacer()
         for step in range(1, len(X)):
             self.joints = [float(v) for v in X[step]]
-            sleep_for = t0 + step * step_s - time.perf_counter()
+            sleep_for = pace.next(step_s)   # sim time: the speed control scales it
             self._tick_late("tmove", sleep_for, step)
             if sleep_for > 0:
                 time.sleep(sleep_for)
@@ -6403,6 +6414,7 @@ class SimulationAPI:
                                          to_stop=not has_next)
             duration = sum(prof["ticks"]) / float(self.FREQ)
             t0 = time.perf_counter()
+            pace = simclock.Pacer()
             step = 0
             while True:
                 t_sim = step * dt   # simulated time — stalls slow, never skip
@@ -6419,7 +6431,7 @@ class SimulationAPI:
                 if final:
                     break
                 step += 1
-                sleep_for = t0 + step * dt - time.perf_counter()
+                sleep_for = pace.next(dt)   # sim time: the speed control scales it
                 if sleep_for > 0:
                     time.sleep(sleep_for)
             v_tick, a_tick = prof["vFinal"], 0.0

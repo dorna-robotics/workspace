@@ -8,6 +8,7 @@ import threading
 import time as _time
 from mergedeep import merge
 from dorna2 import pose as dorna_pose
+from workspace import simclock
 from workspace.recipes.gated import gated
 from dorna2 import Pose
 from workspace.components.probe_calibration import ProbeCalibration
@@ -471,7 +472,7 @@ class Recipe:
         for pin, val, delay in seq:
             rt.output(config=[[pin, val, 0]])
             if delay > 0:
-                _time.sleep(delay)
+                simclock.sleep(delay)
 
     # ── Overlapped approach IO ──────────────────────────────────────────
     # The approach-side IO chain (e.g. opening the gripper: pins with
@@ -552,7 +553,7 @@ class Recipe:
                 for pin, val, delay in seq:
                     api.raw_output(pin, val)
                     if delay > 0:
-                        _time.sleep(delay)
+                        simclock.sleep(delay)
                 for set_call in setters:
                     set_call[0](*set_call[1])
             except Exception as ex:  # surfaced at the join barrier
@@ -642,6 +643,7 @@ class Recipe:
         anchor_frame = Pose(pose=target_solid.pose(anchor=target_anchor))
         return corrected_pose_frame.pose(in_frame=anchor_frame)
 
+    @simclock.computing             # computes in real time: the sim speed doesn't stretch it
     def _solve_ik(self, target_solid, target_anchor, offset, tool_dict, j5_override=None):
         """Solve IK for a single offset with optional calibration. Returns joint values.
 

@@ -84,6 +84,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from workspace import simclock
 from copy import deepcopy
 from typing import Optional, Union
 
@@ -478,7 +479,7 @@ class Pump:
         the very same liquid (bench, 2026-10-12)."""
         if isinstance(speed, (list, tuple)) and len(speed) != 2:
             raise ValueError(f"{self.name}: {op}: speed is a number or [fill, empty], got {speed!r}")
-        t0 = time.monotonic()
+        t0 = simclock.now()
         ok = False
         target_steps = int(target_steps)
         held = self.pump.position_steps()
@@ -520,7 +521,7 @@ class Pump:
             rec = {"op": op, "port": port, "name": self.name_of(port),
                    "target_ul": round(self._steps_to_ul(target_steps), 3),
                    "speed": None if stroke_speed is None else float(stroke_speed),
-                   "seconds": round(time.monotonic() - t0, 3),
+                   "seconds": round(simclock.now() - t0, 3),
                    "ok": ok, "error": None if ok else self.pump.last_error[1]}
             self._last_op = rec
             self._op_log.append(rec)
