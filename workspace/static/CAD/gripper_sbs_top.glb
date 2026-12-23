@@ -1,0 +1,118 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.4.0",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5125,
+      "count": 494508
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 155031,
+      "max": [
+        3.200042963027954,
+        5.699757099151611,
+        8.599928855895996
+      ],
+      "min": [
+        -3.200366973876953,
+        -5.699703216552734,
+        -0.00007100000220816582
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 155031
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 478647
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "gripper_sbs_top.glb.bin",
+      "byteLength": 478647
+    }
+  ],
+  "materials": [
+    {
+      "name": "Steel_-_Satin",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.6274509803921569,
+          0.6274509803921569,
+          0.6274509803921569,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "micro plate gripper top 12D1",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 0,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "micro plate gripper top 12D1",
+      "scale": [
+        10,
+        10,
+        10
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_draco_mesh_compression",
+    "KHR_materials_specular"
+  ],
+  "extensionsRequired": [
+    "KHR_draco_mesh_compression"
+  ]
+}
