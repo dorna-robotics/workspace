@@ -128,7 +128,7 @@ class ChatHandler(_Json):
             s.live = []
             await emit({"t": "session", "id": s.id})
             ctx = data.get("context") if isinstance(data.get("context"), dict) else None
-            await claude_cli.run_turn(s, text, emit, ctx, att)
+            await claude_cli.run_turn(s, text, emit, ctx, att, data.get("options"))
 
 
 class AttachHandler(_Json):
@@ -255,7 +255,12 @@ class ClaudeHandler(_Json):
     {cmd: install | login | code (code) | poll | cancel | logout | key (key)}."""
     async def get(self):
         loop = tornado.ioloop.IOLoop.current()
-        self.write(await loop.run_in_executor(None, lambda: claude_cli.status(self.get_argument("refresh", "") == "1")))
+        st = dict(await loop.run_in_executor(None, lambda: claude_cli.status(self.get_argument("refresh", "") == "1")))
+        # What the chat window's model and effort menus offer.
+        st["models"] = [{"id": m[0], "label": m[1]} for m in claude_cli.MODELS]
+        st["efforts"] = claude_cli.EFFORTS
+        st["default_model"], st["default_effort"] = claude_cli.MODEL, claude_cli.EFFORT
+        self.write(st)
 
     async def post(self):
         b = self.body()

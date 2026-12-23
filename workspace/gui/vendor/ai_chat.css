@@ -366,6 +366,25 @@ html.ai-open .ai-grip {
 .ai-hint { font-size: var(--text-xs); color: var(--muted2); }
 .ai-speak { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); padding: 4px 8px; }
 .ai-speak[aria-pressed="true"], .ai-speak[aria-pressed="true"]:hover { background: var(--accent-dim); color: var(--accent); }
+.ai-bar { flex-wrap: wrap; gap: var(--space-1); }
+.ai-sel {
+  font: inherit; font-size: var(--text-xs); color: var(--muted); background: transparent; border: 0;
+  border-radius: var(--radius-sm); padding: 4px 18px 4px 6px; cursor: pointer; max-width: 120px;
+  -webkit-appearance: none; appearance: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 4px center / 12px no-repeat;
+}
+.ai-sel:hover { background-color: var(--surface2); color: var(--text); }
+.ai-sel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ai-ultra { font-size: var(--text-xs); padding: 4px 8px; }
+.ai-ultra[aria-pressed="true"], .ai-ultra[aria-pressed="true"]:hover { background: var(--accent-dim); color: var(--accent); }
+/* messages typed while it works, waiting for the step to end */
+.ai-queue { display: flex; flex-direction: column; gap: var(--space-1); }
+.ai-queued {
+  display: flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--muted);
+  background: var(--surface2); border-radius: var(--radius-md); padding: 6px 6px 6px 12px;
+}
+.ai-queued-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-queued-x { width: 28px; height: 28px; flex: none; font-size: 16px; line-height: 1; }
 
 /* out of AI credits: the composer is off and says why */
 .ai-out {
@@ -500,5 +519,6 @@ html.ai-open .ai-grip {
   .ai-panel .ai-attach, .ai-panel .ai-mic, .ai-panel .ai-send { width: 44px; height: 44px; min-width: 44px; }
   .ai-ap-foot .btn { min-height: 44px; min-width: 110px; }
   .ai-tools-sum, .ai-think summary, .ai-ap-more summary { min-height: 44px; display: inline-flex; align-items: center; }
-  .ai-speak, .ai-stop { min-height: 44px; padding: 0 12px; }
+  .ai-speak, .ai-stop, .ai-ultra, .ai-sel { min-height: 44px; padding: 0 12px; }
+  .ai-queued-x { width: 44px; height: 44px; }
 }

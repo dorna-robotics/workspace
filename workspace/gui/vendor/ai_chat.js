@@ -131,6 +131,7 @@
     <div class="ai-compose">
       <div class="ai-out" role="status" hidden><b class="ai-out-t">Sign in to Claude</b><span class="ai-out-d">The assistant runs on your own Claude account or API key. Your projects keep running as usual.</span><button type="button" class="btn btn-primary btn-sm ai-out-go">Open Settings, AI</button></div>
       <div class="ai-atts" hidden></div>
+      <div class="ai-queue" hidden></div>
       <div class="ai-compose-row">
         <button class="ai-iconbtn ai-attach" type="button" title="Attach files — images, PDFs, 3D models, vision models (up to 100 MB each)" aria-label="Attach files">${CLIP_ICON}</button>
         <textarea rows="1" placeholder="Ask Dorna Robotics…" aria-label="Message Dorna Robotics AI"></textarea>
@@ -138,6 +139,9 @@
         <button class="btn btn-primary btn-sm ai-send" type="button" title="Send (Enter)" aria-label="Send">Send</button>
       </div>
       <div class="ai-bar"><button class="ai-iconbtn ai-speak" type="button" aria-pressed="false">${SPEAKER_ICON}<span>Read aloud</span></button>
+        <select class="ai-sel ai-model" title="Model" aria-label="Model"></select>
+        <select class="ai-sel ai-effort" title="Effort: how hard it thinks before answering" aria-label="Effort"></select>
+        <button class="ai-iconbtn ai-ultra" type="button" aria-pressed="false" title="Ultracode: runs many agents at once for big jobs. Slower and uses more of your Claude plan.">Ultracode</button>
         <span class="spacer"></span><span class="ai-hint">Enter to send</span>
         <button class="btn btn-sm ai-stop" type="button" hidden>Stop</button></div>
       <input class="ai-file" type="file" multiple hidden/>
@@ -146,6 +150,51 @@
   const $ = (s) => root.querySelector(s);
   const log = $(".ai-log"), input = $("textarea"), sendBtn = $(".ai-send"), stopBtn = $(".ai-stop");
   const attsEl = $(".ai-atts"), fileIn = $(".ai-file"), dropEl = $(".ai-drop");
+  const queueEl = $(".ai-queue"), hintEl = $(".ai-hint");
+  const modelSel = $(".ai-model"), effortSel = $(".ai-effort"), ultraBtn = $(".ai-ultra");
+  // ── model, effort, ultracode: kept on this browser ───────────────
+  const OPT_KEY = "dorna_ai_options";
+  let opts = {}; try { opts = JSON.parse(ls.get(OPT_KEY) || "{}") || {}; } catch (_) {}
+  const EFFORT_LABEL = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+  function fillOptions(st) {
+    const models = (st && st.models) || [{ id: "claude-opus-5-6", label: "Opus 5.6" }, { id: "claude-opus-5-5", label: "Opus 5.5" }];
+    const efforts = (st && st.efforts) || ["low", "medium", "high", "xhigh", "max"];
+    const dm = (st && st.default_model) || models[0].id, de = (st && st.default_effort) || "medium";
+    const m = models.some((x) => x.id === opts.model) ? opts.model : dm;
+    const e = efforts.includes(opts.effort) ? opts.effort : de;
+    modelSel.innerHTML = models.map((x) => `<option value="${x.id}">${x.label}</option>`).join("");
+    effortSel.innerHTML = efforts.map((x) => `<option value="${x}">${EFFORT_LABEL[x] || x}</option>`).join("");
+    modelSel.value = m; effortSel.value = e;
+    ultraBtn.setAttribute("aria-pressed", opts.ultracode ? "true" : "false");
+  }
+  function saveOptions() {
+    opts = { model: modelSel.value, effort: effortSel.value, ultracode: ultraBtn.getAttribute("aria-pressed") === "true" };
+    ls.set(OPT_KEY, JSON.stringify(opts));
+  }
+  modelSel.onchange = effortSel.onchange = saveOptions;
+  ultraBtn.onclick = () => { ultraBtn.setAttribute("aria-pressed", ultraBtn.getAttribute("aria-pressed") === "true" ? "false" : "true"); saveOptions(); };
+  fillOptions(null);
+  // ── messages typed while it works: sent as soon as the step ends ─
+  let queue = [];
+  function renderQueue() {
+    queueEl.hidden = !queue.length;
+    queueEl.innerHTML = "";
+    queue.forEach((t, i) => {
+      const row = document.createElement("div"); row.className = "ai-queued";
+      const b = document.createElement("span"); b.className = "ai-queued-t"; b.textContent = t;
+      const x = document.createElement("button"); x.type = "button"; x.className = "ai-iconbtn ai-queued-x";
+      x.title = "Don't send"; x.setAttribute("aria-label", "Don't send this message"); x.textContent = "\u00d7";
+      x.onclick = () => { queue.splice(i, 1); renderQueue(); };
+      row.append(b, x); queueEl.append(row);
+    });
+    hintEl.textContent = queue.length ? "Sends when this step ends. Stop sends it now." : (busy ? "Enter to queue a message" : "Enter to send");
+  }
+  function submit(t) {
+    t = (t || "").trim();
+    if (!t) return;
+    if (busy) { queue.push(t); renderQueue(); return; }
+    send(t);
+  }
   const w = parseInt(ls.get(W_KEY) || "", 10);
   if (isFinite(w)) document.documentElement.style.setProperty("--aiw", Math.max(320, Math.min(900, w)) + "px");
 
@@ -295,8 +344,10 @@
   }
 
   function setBusy(b) {
-    busy = b; sendBtn.disabled = b || atts.some((a) => a.state === "up"); stopBtn.hidden = !b;
+    busy = b; sendBtn.disabled = atts.some((a) => a.state === "up"); stopBtn.hidden = !b;
     if (Rec && window.isSecureContext) micBtn.disabled = b;
+    if (!b && queue.length && !outOfCredits) setTimeout(() => { if (!busy && queue.length) { const t = queue.shift(); renderQueue(); send(t); } }, 0);
+    else renderQueue();
   }
 
   // ── rendering (the AI builder's chat look) ───────────────────────
@@ -637,7 +688,7 @@
     try {
       const res = await fetch(API + "/chat", {
         method: "POST", headers: hdrs(true),
-        body: JSON.stringify({ session: sid, text, context: Object.assign(pageContext(), extra || {}), attachments: ready.map((a) => a.rec.id) }),
+        body: JSON.stringify({ session: sid, text, context: Object.assign(pageContext(), extra || {}), attachments: ready.map((a) => a.rec.id), options: opts }),
       });
       if (res.status === 409) {
         bubble.el.previousElementSibling?.remove(); bubble.el.remove();
@@ -813,7 +864,7 @@
   async function checkClaude() {
     try {
       const r = await fetch(API + "/claude", { headers: hdrs(false), cache: "no-store" });
-      if (r.ok) claudeSt = await r.json();
+      if (r.ok) { claudeSt = await r.json(); fillOptions(claudeSt); }
     } catch (_) {}
     setOut();
   }
@@ -831,11 +882,10 @@
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (busy) return;
-      const t = input.value; input.value = ""; send(t);
+      const t = input.value; input.value = ""; submit(t);
     }
   });
-  sendBtn.onclick = () => { const t = input.value; input.value = ""; send(t); };
+  sendBtn.onclick = () => { const t = input.value; input.value = ""; submit(t); };
   stopBtn.onclick = () => fetch(API + "/cancel", { method: "POST", headers: hdrs(true), body: JSON.stringify({ session: sid }) });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !root.hidden && !document.querySelector(".confirm-overlay.show, .set-overlay, .acct-overlay")) setOpen(false); });
   // ── voice: talk to it, and hear it answer ────────────────────────
@@ -1077,7 +1127,7 @@
       c.appendChild(x);
       attsEl.appendChild(c);
     }
-    sendBtn.disabled = busy || atts.some((a) => a.state === "up");
+    sendBtn.disabled = atts.some((a) => a.state === "up");
   }
   function clearAtts(abort) {
     if (abort) atts.forEach((a) => a.xhr?.abort());

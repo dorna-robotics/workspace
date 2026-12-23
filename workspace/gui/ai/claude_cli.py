@@ -35,6 +35,23 @@ INSTALL_CMD = "curl -fsSL https://claude.ai/install.sh | bash"
 MODEL = os.environ.get("DORNA_CLAUDE_MODEL", "claude-opus-5-6")
 FALLBACK_MODEL = os.environ.get("DORNA_CLAUDE_FALLBACK_MODEL", "claude-opus-5-5")   # an account without 5.6
 EFFORT = os.environ.get("DORNA_CLAUDE_EFFORT", "medium")
+# What the chat window offers: (id, label, the model to fall back to when the account lacks it).
+MODELS = [("claude-opus-5-6", "Opus 5.6", "claude-opus-5-5"),
+          ("claude-opus-5-5", "Opus 5.5", None),
+          ("claude-sonnet-5-6", "Sonnet 5.6", "claude-sonnet-5-5"),
+          ("claude-fable-5-2", "Fable 5.2", "claude-opus-5-6")]
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+
+
+def turn_options(raw):
+    """The chat window's choices (model, effort, ultracode), checked; anything
+    unknown falls back to the defaults."""
+    raw = raw if isinstance(raw, dict) else {}
+    ids = [m[0] for m in MODELS]
+    model = raw.get("model") if raw.get("model") in ids else MODEL
+    effort = raw.get("effort") if raw.get("effort") in EFFORTS else EFFORT
+    fb = next((m[2] for m in MODELS if m[0] == model), FALLBACK_MODEL if model == MODEL else None)
+    return {"model": model, "effort": effort, "fallback": fb, "ultracode": bool(raw.get("ultracode"))}
 STATUS_TTL_S = 20
 LOGIN_TTL_S = 15 * 60          # an unfinished sign-in is dropped after this
 MCP_TOOL_TIMEOUT_MS = 30 * 60 * 1000   # an approval card can wait 15 min
@@ -103,7 +120,7 @@ def binary():
     return None
 
 
-def _env(key=None):
+def _env(key=None, workflows=False):
     """The environment `claude` runs with: this system's Claude folder, and
     the API key when one is set; never a key or token inherited from
     whoever started the server."""
@@ -121,6 +138,8 @@ def _env(key=None):
     env["MCP_TOOL_TIMEOUT"] = str(MCP_TOOL_TIMEOUT_MS)
     env["ENABLE_TOOL_SEARCH"] = "false"     # Workspace's tools up front: the chat has no ToolSearch
     env["BROWSER"] = "/bin/true"            # the sign-in address is shown in Settings instead
+    if workflows:
+        env["CLAUDE_CODE_WORKFLOWS"] = "1"
     k = _state().get("key") if key is None else key
     if k:
         env["ANTHROPIC_API_KEY"] = k
@@ -408,7 +427,7 @@ class _NotReady(Exception):
     pass
 
 
-async def run_turn(session, user_text, emit, context=None, attachments=None):
+async def run_turn(session, user_text, emit, context=None, attachments=None, options=None):
     """One user turn to completion through `claude -p`, with agent.run_turn's
     events (asked, text, think, tool..., done)."""
     from . import agent
@@ -446,20 +465,28 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
         st = await loop.run_in_executor(None, status)
         if not b or not st.get("signed_in"):
             raise _NotReady(NOT_INSTALLED if not b else NOT_SIGNED_IN)
+        opt = turn_options(options)
+        ultra = opt["ultracode"]
         args = [b, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--strict-mcp-config", "--mcp-config", _mcp_config(session),
-                "--allowedTools", "mcp__dorna", "--tools", "", "--disable-slash-commands",
-                "--model", MODEL, "--fallback-model", FALLBACK_MODEL, "--effort", EFFORT,
+                # Ultracode: the Task and Workflow tools, so the assistant can run many agents at once.
+                "--allowedTools", "mcp__dorna,Task,Workflow" if ultra else "mcp__dorna",
+                "--tools", "Task,Workflow" if ultra else "", "--disable-slash-commands",
+                "--model", opt["model"], "--effort", opt["effort"],
                 "--system-prompt", _system_prompt()]
+        if opt["fallback"] and opt["fallback"] != opt["model"]:
+            args += ["--fallback-model", opt["fallback"]]
         cli_sid = getattr(session, "cli_session", None)
         if cli_sid:
             args += ["--resume", cli_sid]
-        msg = {"type": "user", "message": {"role": "user",
-                                           "content": content if isinstance(content, list) else [{"type": "text", "text": content}]}}
+        blocks = content if isinstance(content, list) else [{"type": "text", "text": content}]
+        if ultra:                          # Claude Code's own keyword turns on its multi-agent mode
+            blocks = [{"type": "text", "text": "ultracode"}] + list(blocks)
+        msg = {"type": "user", "message": {"role": "user", "content": blocks}}
         rnd = {"start": agent._now(), "first_event": None, "end": None}
         timing["rounds"].append(rnd)
         proc = await asyncio.create_subprocess_exec(
-            *args, env=_env(), cwd=_work_dir(), stdin=asyncio.subprocess.PIPE,
+            *args, env=_env(workflows=ultra), cwd=_work_dir(), stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=64 * 1024 * 1024, **_as_user())
         proc.stdin.write((json.dumps(msg) + "\n").encode())
         await proc.stdin.drain()
