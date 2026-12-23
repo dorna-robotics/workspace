@@ -1,4 +1,14 @@
-"""The on-device assistant: chat sessions and the Claude tool loop.
+"""Dorna AI, the backend: chat sessions and the Claude tool loop over the
+Dorna account server's relay, metered per system (the usage bar in
+Settings, AI). It is not the chat window any more (that runs on Claude Code,
+claude_cli.py); it stays for runtime AI inside projects and Workspace:
+
+    from gui.ai import agent
+    text = await agent.ask("Is the rack in the picture full?", project="falcon_50ml_test")
+
+ask() runs one turn with every tool and the knowledge (guides and skills)
+in its system prompt; a hardware action waits for an approval nobody can
+give and is declined, unless ``approve`` says yes to it.
 
 Modeled on the AI builder's agent (dorna_ai_builder/builder/agent.py): a
 manual tool loop over the streaming Messages API, NDJSON events to the
@@ -32,7 +42,6 @@ from . import images, uploads
 from .images import Shot
 from .prompts import system_blocks
 from .show import Excerpt
-from . import settings
 from .tools import TOOLS, ToolError, approval, approval_kind, approval_outcome, run_tool, tool_label
 
 MODEL = os.environ.get("WORKSPACE_AI_MODEL", "claude-opus-5-5")
@@ -122,6 +131,8 @@ class Session:
         self.live = []
         self._wake = None
         self.approvals = {}          # tool_use id → Future(bool): the user's Approve / Decline
+        self.cli_session = None      # its Claude Code session (claude_cli.py), resumed each turn
+        self.cli_turn = None         # (emit, reply) while a Claude Code turn runs: mcp.py's tool calls
 
     @property
     def path(self):
@@ -131,7 +142,7 @@ class Session:
         # image / PDF data stays in the upload store, not in the session file
         data = {"id": self.id, "owner": self.owner, "project": self.project, "title": self.title,
                 "messages": uploads.strip_binary(self.messages),
-                "transcript": self.transcript, "saved": time.time()}
+                "transcript": self.transcript, "cli_session": self.cli_session, "saved": time.time()}
         tmp = self.path + ".tmp"
         # transcripts hold project content and the account email: owner-only
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -153,6 +164,7 @@ class Session:
         s.title = data.get("title")
         s.messages = data.get("messages") or []
         s.transcript = data.get("transcript") or []
+        s.cli_session = data.get("cli_session")
         return s
 
     def display_title(self):
@@ -538,9 +550,6 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                 events, shown = [], []
                 ask = None if session.cancel or response.stop_reason == "max_tokens" else approval(session, block.name, args)
                 kind = approval_kind(block.name, args) if ask else None
-                if ask and not settings.asks(session.owner, kind):
-                    ask = None                    # the user's approvals setting lets this kind go ahead
-                    item["auto"] = True
                 if session.cancel:
                     text, ok = "cancelled by the user", False
                 elif response.stop_reason == "max_tokens":
@@ -583,7 +592,7 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             add_text("\n\n(stopped)")
             await emit({"t": "text", "d": "\n\n(stopped)"})
     except NotLoggedIn:
-        await _fail(session, emit, reply, "This system is no longer logged in. Log in again (top right) to use the assistant.")
+        await _fail(session, emit, reply, "This system's connection to Dorna was reset. It reconnects by itself; try again in a minute.")
     except AIUnavailable:
         await _fail(session, emit, reply, NO_SDK)
     except anthropic.AuthenticationError:
@@ -594,7 +603,7 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
             await _fail(session, emit, reply, "Dorna AI isn't available right now — the problem is on Dorna's side, "
                                               "not this system. Try again later.")
         else:
-            await _fail(session, emit, reply, "This system is no longer logged in. Log in again (top right) to use the assistant.")
+            await _fail(session, emit, reply, "This system's connection to Dorna was reset. It reconnects by itself; try again in a minute.")
     except anthropic.PermissionDeniedError:
         await _fail(session, emit, reply, OUT_OF_CREDITS)
     except anthropic.RateLimitError:
@@ -680,3 +689,42 @@ async def _fail(session, emit, reply, message):
     _close_dangling_tool_uses(session)
     reply["blocks"].append({"kind": "error", "text": message, "at": _now()})
     await emit({"t": "error", "message": message})
+
+
+async def ask(text, project=None, context=None, approve=None, on_event=None):
+    """One Dorna AI turn with no chat window: the answer's text. ``approve``:
+    a function (tool name, args) -> bool for the approval cards (default:
+    decline them all); ``on_event``: every event, as the chat would get it.
+    Raises AIUnavailable / NotLoggedIn like the chat's turn reports them."""
+    s = get_session(None, owner="runtime")
+    if project:
+        s.project = str(project)
+    ctx = dict(context or {})
+    if project:
+        ctx.setdefault("project", str(project))
+    pending = {}
+
+    async def emit(ev):
+        if on_event:
+            r = on_event(ev)
+            if asyncio.iscoroutine(r):
+                await r
+        if ev.get("t") == "tool":
+            pending[ev["id"]] = ev.get("name")
+        elif ev.get("t") == "approve":
+            ok = False
+            if approve:
+                try:
+                    ok = bool(approve(pending.get(ev["id"]), ev))
+                except Exception:          # noqa: BLE001 — a broken callback is a decline
+                    ok = False
+            asyncio.get_running_loop().call_soon(resolve_approval, s, ev["id"], ok)
+
+    async with s.lock:
+        await run_turn(s, text, emit, ctx or None)
+    reply = s.transcript[-1] if s.transcript else {}
+    err = next((b["text"] for b in reply.get("blocks", []) if b.get("kind") == "error"), None)
+    if err:
+        raise AIUnavailable(err)
+    return "".join(b.get("text", "") for b in reply.get("blocks", []) if b.get("kind") == "text").strip()
+

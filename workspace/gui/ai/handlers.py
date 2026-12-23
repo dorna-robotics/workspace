@@ -1,4 +1,4 @@
-"""The on-device assistant's routes — all 401 while this unit is offline.
+"""The in-app assistant's routes (the chat runs on Claude Code: claude_cli.py).
 
     POST /ai/api/chat     {session?, text, context?: {page, project?, tab?}, attachments?: [upload id]} → NDJSON events
                           (another system's chat carries on as a copy: the first event names its id)
@@ -16,8 +16,8 @@
     GET  /ai/api/sessions              → {sessions: [{id, title, project, saved, robot}]} — this person's
                                          last 30, from every system on the account (gui/account/sync.py)
     POST /ai/api/session               → a fresh conversation
-    GET  /ai/api/settings              → {approvals: all|careful|motion|none} — this person's, on this system
-    POST /ai/api/settings {approvals}  changes it (ai/settings.py)
+    GET  /ai/api/claude                → Claude Code on this system: installed, signed in (account or API key)
+    POST /ai/api/claude {cmd, ...}     install, sign in (login / code / poll / cancel), logout, key
     POST /ai/api/session/edit {id, title} renames one (this system's own); {id, delete: true} deletes it,
                                          on every system (409 while it replies)
 """
@@ -29,11 +29,11 @@ import tornado.ioloop
 import tornado.iostream
 import tornado.web
 
-from gui.account import account, login_required
+from gui.account import account
 from gui.data_home import data_path
 from gui.account.handlers import guard_post, same_origin, token_ok
 
-from . import agent, images, settings, tools, uploads
+from . import agent, claude_cli, images, tools, uploads
 
 
 def setup(orch):
@@ -87,7 +87,6 @@ class _Json(tornado.web.RequestHandler):
 
 
 class ChatHandler(_Json):
-    @login_required
     async def post(self):
         data = self.body()
         text = (data.get("text") or "").strip()
@@ -127,13 +126,10 @@ class ChatHandler(_Json):
             s.live = []
             await emit({"t": "session", "id": s.id})
             ctx = data.get("context") if isinstance(data.get("context"), dict) else None
-            await agent.run_turn(s, text, emit, ctx, att)
-        # the turn used credits: the next status (the usage bar) asks the server again
-        await tornado.ioloop.IOLoop.current().run_in_executor(None, lambda: account.status(force=True))
+            await claude_cli.run_turn(s, text, emit, ctx, att)
 
 
 class AttachHandler(_Json):
-    @login_required
     async def get(self):
         s = agent.get_session(self.get_argument("id", None), owner=_owner(), create=False)
         self.set_header("Content-Type", "application/x-ndjson")
@@ -163,7 +159,6 @@ class AttachHandler(_Json):
 
 
 class CancelHandler(_Json):
-    @login_required
     def post(self):
         data = self.body()
         s = agent.get_session(data.get("session") or data.get("id"), owner=_owner(), create=False)
@@ -176,7 +171,6 @@ class CancelHandler(_Json):
 class ApproveHandler(_Json):
     """The answer to an approval card: only the conversation's owner, only
     while the turn waits on it (an old card's buttons answer nothing)."""
-    @login_required
     def post(self):
         data = self.body()
         s = agent.get_session(data.get("session"), owner=_owner(), create=False)
@@ -189,7 +183,6 @@ class ApproveHandler(_Json):
 
 
 class ShotHandler(_Json):
-    @login_required
     def get(self):
         s = agent.get_session(self.get_argument("session", None), owner=_owner(), create=False)
         p = images.path(s.id, self.get_argument("id", "")) if s else None
@@ -202,7 +195,6 @@ class ShotHandler(_Json):
 
 
 class SessionHandler(_Json):
-    @login_required
     async def get(self):
         s = await tornado.ioloop.IOLoop.current().run_in_executor(
             None, agent.open_session, self.get_argument("id", None), _owner())
@@ -210,7 +202,6 @@ class SessionHandler(_Json):
         out["robot"] = await tornado.ioloop.IOLoop.current().run_in_executor(None, agent.robot_of, s)
         self.write(out)
 
-    @login_required
     def post(self):
         s = agent.get_session(None, owner=_owner())
         proj = self.body().get("project")
@@ -221,7 +212,6 @@ class SessionHandler(_Json):
 
 
 class SessionsHandler(_Json):
-    @login_required
     async def get(self):
         owner = _owner()
         rows = await tornado.ioloop.IOLoop.current().run_in_executor(None, agent.recent_sessions, owner)
@@ -229,7 +219,6 @@ class SessionsHandler(_Json):
 
 
 class SessionEditHandler(_Json):
-    @login_required
     def post(self):
         b = self.body()
         sid = str(b.get("id") or "")
@@ -247,18 +236,23 @@ class SessionEditHandler(_Json):
         self.write({"ok": True})
 
 
-class SettingsHandler(_Json):
-    """The account menu's "AI approvals": which actions the assistant asks first."""
-    @login_required
-    def get(self):
-        self.write(settings.get(_owner()))
+class ClaudeHandler(_Json):
+    """Settings, AI: Claude Code on this system. GET -> its status; POST
+    {cmd: install | login | code (code) | poll | cancel | logout | key (key)}."""
+    async def get(self):
+        loop = tornado.ioloop.IOLoop.current()
+        self.write(await loop.run_in_executor(None, lambda: claude_cli.status(self.get_argument("refresh", "") == "1")))
 
-    @login_required
-    def post(self):
-        try:
-            self.write(settings.set_approvals(_owner(), self.body().get("approvals")))
-        except ValueError as e:
-            raise tornado.web.HTTPError(400, str(e))
+    async def post(self):
+        b = self.body()
+        cmd = b.get("cmd")
+        fn = {"install": claude_cli.install, "login": lambda: claude_cli.login_start(bool(b.get("console"))),
+              "code": lambda: claude_cli.login_code(str(b.get("code") or "")), "poll": claude_cli.login_poll,
+              "cancel": lambda: (claude_cli.login_cancel(), {"ok": True})[1], "logout": claude_cli.logout,
+              "key": lambda: claude_cli.set_key(str(b.get("key") or ""))}.get(cmd)
+        if fn is None:
+            raise tornado.web.HTTPError(400, "unknown cmd")
+        self.write(await tornado.ioloop.IOLoop.current().run_in_executor(None, fn))
 
 
 def _project_dir(name):
@@ -276,7 +270,7 @@ class UploadHandler(tornado.web.RequestHandler):
     """One file, streamed to disk as it arrives (a 100 MB model never sits in
     memory). The body is the raw file — ``application/octet-stream``, which
     a cross-site form cannot send without a CORS preflight — and the same
-    rules as the other routes: same origin, the orchestrator token, logged in."""
+    rules as the other routes: same origin, the orchestrator token."""
 
     def set_default_headers(self):
         self.set_header("Cache-Control", "no-store")
@@ -299,8 +293,6 @@ class UploadHandler(tornado.web.RequestHandler):
             raise tornado.web.HTTPError(403, "cross-origin request refused")
         if not token_ok(self):
             raise tornado.web.HTTPError(403, "orchestrator token required")
-        if not account.logged_in():
-            raise tornado.web.HTTPError(401, "login required")
         try:
             length = int(self.request.headers.get("Content-Length") or 0)
         except ValueError:
@@ -351,7 +343,6 @@ class UploadHandler(tornado.web.RequestHandler):
 
 
 class UploadsHandler(_Json):
-    @login_required
     def get(self):
         s = agent.get_session(self.get_argument("id", None) or self.get_argument("session", None),
                               owner=_owner(), create=False)
@@ -360,7 +351,6 @@ class UploadsHandler(_Json):
 
 class UploadFileHandler(_Json):
     """An uploaded image, for the chat's own thumbnails (images only)."""
-    @login_required
     def get(self):
         s = agent.get_session(self.get_argument("session", None), owner=_owner(), create=False)
         rec = uploads.get(s.id, self.get_argument("id", "")) if s else None
@@ -383,7 +373,7 @@ def routes(orch):
         (r"/ai/api/session", SessionHandler),
         (r"/ai/api/session/edit", SessionEditHandler),
         (r"/ai/api/sessions", SessionsHandler),
-        (r"/ai/api/settings", SettingsHandler),
+        (r"/ai/api/claude", ClaudeHandler),
         (r"/ai/api/upload", UploadHandler),
         (r"/ai/api/uploads", UploadsHandler),
         (r"/ai/api/upload_file", UploadFileHandler),

@@ -12,7 +12,7 @@
 //
 // Only the first version goes to GitHub by itself; everything after is a person
 // pressing a button. Who has the projects on github.com: Settings > Account > GitHub.
-// Logged out: the dialog says to log in; Imported from + Get latest still works.
+// Not connected to Dorna yet: the dialog says so; Imported from + Get latest still works.
 import { esc, getToken, toast, apiFetch } from "./api.js";
 import { versionHistory } from "./versions.js";
 
@@ -100,10 +100,10 @@ function waiting(text) {
 const heading = () => { titleEl.textContent = `${name} on GitHub`; };
 function loggedOut() {
   heading();
-  body.innerHTML = `<div class="ver-sub">Log in to use GitHub. Each project gets a private repository in your Dorna account. Save versions, push them, and pull the changes made on the website or another system.</div>
+  body.innerHTML = `<div class="ver-sub">GitHub works once this system is connected to Dorna, which it does by itself when it's online. Each project then gets a private repository: save versions, push them, and pull the changes made on the website or another system.</div>
     <div id="ghOrigin"></div>`;
-  buttons(window.dornaAccount ? [["Log in", "btn-primary", () => { close(); window.dornaAccount.login(); }]] : []);
-  // Without a login (an offline system), the repository it was imported from still works
+  buttons([]);
+  // Not connected yet (an offline system): the repository it was imported from still works
   const at = name;
   apiFetch(`${verApi()}?fetch=0`).then((v) => {
     const box = body.querySelector("#ghOrigin");

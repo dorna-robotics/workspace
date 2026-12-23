@@ -141,7 +141,7 @@ TOOLS = [
           "page (setup:), the run-parameter schema file (default:), and what is in hmi/. Edit them with the file tools.",
           {"project": _P}),
     _tool("create_project", "Make a new project on this system: the starter project copied into the projects folder "
-          "(~/Downloads/projects/<name>), on the chosen chassis, added to this system's projects, and (logged in) "
+          "(~/Downloads/projects/<name>), on the chosen chassis, added to this system's projects, and (once the system is connected to Dorna) "
           "given its private GitHub repository. Never make a "
           "project by hand with the file tools.",
           {"name": {"type": "string", "description": "letters, digits, - and _ (e.g. vial_capping)"},
@@ -1334,7 +1334,7 @@ def t_project_versions(session, a):
     except (gh.GitError, ValueError, OSError) as e:
         raise ToolError(str(e))
     if not st.get("git"):
-        return (f"{name} has no versions yet — its first goes to GitHub by itself while logged in "
+        return (f"{name} has no versions yet — its first goes to GitHub by itself once this system is connected to Dorna "
                 "(or Save to GitHub: save_project_version, when the user asks)"), []
     out = [f"repository: {st.get('url') or '(not on GitHub yet)'}" + ("" if st.get("checked") else
            f" — GitHub not reached: {st.get('github_error', '')}")]
@@ -1560,9 +1560,9 @@ MOTION_OUTCOME = {"launch": "The project starts and its robot powers on",
 
 
 def approval_kind(name, args):
-    """What an approvable call does, for the user's approvals setting
-    (settings.py): motion (the robot moves or stops), device (a live device
-    changes), undo (hard to undo) or change (files that can be changed back)."""
+    """What an approvable call does, shown on its approval card: motion (the
+    robot moves or stops), device (a live device changes), undo (hard to
+    undo) or change (files that can be changed back)."""
     if name == "runtime_command":
         return "motion"
     if name in ("device_command", "camera_settings", "detection_test"):

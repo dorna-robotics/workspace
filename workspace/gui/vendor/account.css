@@ -3,7 +3,6 @@
 
 .acct { display: flex; align-items: center; margin-left: var(--space-1); }
 .acct-fixed { position: fixed; top: var(--space-3); right: var(--space-4); z-index: 60000; }
-.acct-login { white-space: nowrap; min-height: 44px; }
 .acct-icon { position: relative; min-width: 44px; min-height: 44px; }
 .acct-offdot {
   position: absolute; right: 3px; top: 3px; width: 8px; height: 8px; border-radius: 50%;
@@ -151,116 +150,14 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 }
 @media (prefers-reduced-motion: reduce) { .set-overlay { animation: none; } }
 
-.acct-overlay {
-  position: fixed; inset: 0; z-index: 60020; display: flex; align-items: center; justify-content: center;
-  background: color-mix(in srgb, var(--bg) 60%, transparent); padding: var(--space-5);
-}
-.acct-modal {
-  width: 560px; max-width: 100%; max-height: calc(100vh - 32px); overflow: auto;
-  background: var(--surface); color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); font-family: var(--font);
-}
-.acct-modal-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-5) 0; }
-.acct-modal-head h2 { flex: 1; margin: 0; font-size: var(--text-xl); font-weight: 700; }
-/* Same close button as Settings (.set-x), in the header row instead of pinned to the corner. */
-.acct-x { position: static; flex: none; margin: -8px -8px -8px 0; }
-.acct-modal-body { padding: var(--space-4) var(--space-5) var(--space-5); display: grid; gap: var(--space-4); }
-.acct-lead { margin: 0; font-size: var(--text-md); color: var(--muted); }
-.acct-grid { display: grid; grid-template-columns: 180px 1fr; gap: var(--space-5); align-items: center; }
-/* A QR code must be dark on light to scan, whatever the theme. */
-.acct-qr { width: 180px; height: 180px; border-radius: var(--radius-md); overflow: hidden; }
-.acct-qr svg { width: 100%; height: 100%; display: block; }
-.acct-qr .qr-bg { fill: white; }
-.acct-qr .qr-fg { fill: black; }
-.acct-steps { display: grid; gap: var(--space-2); min-width: 0; }
-.acct-code-label { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 600; }
-.acct-code { font-family: var(--mono); font-size: 32px; font-weight: 700; letter-spacing: 3px; }
-.acct-link { font-size: var(--text-sm); color: var(--accent); overflow-wrap: anywhere; }
-.acct-state { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-md); color: var(--muted); margin-top: var(--space-2); }
-.acct-state .btn, .acct-modal-body > .btn { min-height: 44px; }
-.acct-spin {
-  width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--surface3); border-top-color: var(--accent);
-  animation: acct-spin 0.9s linear infinite;
-}
-@keyframes acct-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .acct-spin { animation: none; } }
-.acct-err { color: var(--red); font-size: var(--text-md); }
-.acct-wait { color: var(--muted); font-size: var(--text-md); }
-.acct-foot { margin: 0; font-size: var(--text-sm); color: var(--muted); }
-
-/* The sign-in window is open: wait here, reopen it, or use a phone instead. */
-.acct-popup { display: grid; justify-items: start; gap: var(--space-2); }
-.acct-state-big { margin-top: 0; font-size: var(--text-lg); color: var(--text); }
-.acct-state-big .acct-spin { width: 18px; height: 18px; }
-.acct-textbtn { min-height: 44px; justify-content: center; }
-.acct-phone { border-top: 1px solid var(--border2); padding-top: var(--space-2); }
-.acct-phone > summary {
-  min-height: 44px; display: inline-flex; align-items: center; gap: var(--space-2); justify-self: start; list-style: none;
-}
-.acct-phone > summary::-webkit-details-marker { display: none; }
-.acct-phone > summary::before { content: "▸"; transition: transform var(--motion-fast) var(--ease); }
-.acct-phone[open] > summary::before { transform: rotate(90deg); }
-.acct-phone[open] { display: grid; gap: var(--space-3); }
-
-/* Log in / Create account, in Workspace's own window */
-.acct-signin { width: 440px; }
-.acct-form { display: grid; gap: var(--space-3); }
-.acct-field { display: grid; gap: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--text); }
-.acct-field input { font: inherit; font-size: var(--text-md); font-weight: 400; min-height: 44px; padding: 0 12px; box-sizing: border-box; width: 100%;
-  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface2); color: var(--text); }
-.acct-field input:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
-.acct-field input.acct-codein { font-family: var(--mono); font-size: 20px; letter-spacing: 4px; }
-.acct-pw { position: relative; display: block; }
-.acct-pw input { padding-right: 64px; }
-.acct-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 36px; min-width: 56px; justify-content: center; }
-.acct-eye:active:not(:disabled) { transform: translateY(-50%) scale(0.97); }
-html:not([data-theme="light"]) .acct-pw .acct-eye { background: var(--surface3); }   /* the input is surface2 */
-.acct-row { display: flex; justify-content: flex-end; margin-top: calc(-1 * var(--space-2)); }
-.acct-row .acct-textbtn { font-size: var(--text-sm); }
-.acct-form .acct-go { min-height: 44px; width: 100%; display: inline-flex; align-items: center; justify-content: center; }
-.acct-form .acct-go .acct-spin { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
-.acct-msg:empty { display: none; }
-.acct-spin[hidden] { display: none; }
-.acct-msg { margin: 0; font-size: var(--text-sm); }
-.acct-alt { margin: 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-3); font-size: var(--text-md); color: var(--muted); }
-.acct-phone-btn { justify-self: center; }
-.acct-offline { text-align: center; }
-.acct-google { min-height: 44px; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text);
-  font: inherit; font-size: var(--text-md); font-weight: 600; cursor: pointer; }
-.acct-google:hover { background: var(--surface2); }
-.acct-google:focus-visible { outline: none; box-shadow: var(--glow); }
-.acct-or { display: flex; align-items: center; gap: var(--space-3); color: var(--muted); font-size: var(--text-sm); }
-.acct-or::before, .acct-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-
-@media (max-width: 560px) {
-  .acct-grid { grid-template-columns: 1fr; justify-items: center; text-align: center; }
-}
-
-/* Account → name and organization: the inline form */
-.set-prof.editing { display: block; }
-/* one field per line, full width; Cancel / Save at the row's right edge like every row's controls */
-.set-prof-form { display: grid; grid-template-columns: 1fr; gap: 14px; width: 100%; }
-.set-prof-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
-.set-prof-form input { font: inherit; font-size: 15px; font-weight: 400; min-height: 44px; padding: 0 12px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border); background: var(--surface2); color: var(--text); box-sizing: border-box; width: 100%; }
-.set-prof-form input:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
-.set-prof-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
-.set-prof-foot .btn, .set-prof .btn { min-height: 44px; }
-.set-prof-msg:empty { display: none; }
-/* a profile picture in place of the initial */
-.acct-avatar.has-pic { background-color: var(--surface3); background-size: cover; background-position: center; }
-.set-prof-row .set-prof-edit { flex: none; min-height: 44px; }
-.set-prof-row .set-prof-edit[hidden] { display: none; }
-/* the profile picture is its own button: tap the avatar to add or change it */
-.set-pic-btn { position: relative; flex: none; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
-.set-pic-btn:focus-visible { outline: none; box-shadow: var(--glow); }
-.set-pic-btn:hover .acct-avatar { filter: brightness(.92); }
-.set-pic-cam { position: absolute; right: -4px; bottom: -4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--surface3); color: var(--text); border: 2px solid var(--surface); box-sizing: border-box; transition: background var(--motion-fast); }
-html:not([data-theme="light"]) .set-pic-cam { border-color: var(--surface2); }
-.set-pic-btn:hover .set-pic-cam { background: var(--accent); color: #fff; }
-/* Account → GitHub: Link GitHub (the mark, then the words) */
+/* AI → Claude: the sign-in code and the API key, typed in their row */
+.set-cl-form { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
+.set-cl-form input { flex: 1; min-width: 200px; font: inherit; font-size: var(--text-md); min-height: 44px; padding: 0 12px; box-sizing: border-box;
+  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-family: var(--mono); }
+.set-cl-form input:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
+.set-cl-form .btn, .set-cl-steps > .btn, .set-cl-addr .btn { min-height: 44px; }
+.set-cl-key { align-items: flex-start; }
+/* System → GitHub: Link GitHub (the mark, then the words) */
 .set-gh-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .set-gh-wait { flex-wrap: wrap; }
 .set-gh-code { font-family: var(--mono); font-size: 28px; font-weight: 700; letter-spacing: 3px; margin: 6px 0; user-select: all; }

@@ -1,14 +1,13 @@
-"""The account's local routes (/account/api/*) and the login gate.
+"""The system's local account routes (/account/api/*) and the gate for what
+needs the Dorna server. The system is the account: no sign-in.
 
-    GET  /account/api/status        {logged_in, email?, account?, is_admin?, usage?, server, reachable?}
-    POST /account/api/login/start   {user_code, verify_url, expires_in}
-    POST /account/api/login/poll    {status: pending|ok|expired|denied}
-    POST /account/api/signin        {action, email, password?, code?} (Settings' own sign-in window)
-    POST /account/api/logout        {ok}
+    GET  /account/api/status        {logged_in, system: {id, name}, is_admin?, usage?, server, reachable?}
+                                    (logged_in: the system has its token from the server)
     GET  /account/api/components    {all, types, library}
+    POST /account/api/github        GitHub links: start / poll / set / unlink
 
-``login_required`` wraps a handler method: 401 {error: "login required"}
-when this unit is offline (what needs the account: the AI, GitHub).
+``login_required`` wraps a handler method: 401 until the system has reached
+the Dorna server once (what needs it: GitHub, new components, Dorna AI).
 """
 import functools
 import hmac
@@ -20,13 +19,13 @@ from urllib.parse import urlsplit
 import tornado.ioloop
 import tornado.web
 
-from .client import AccountError, account
+from .client import account
 
 
 def _deny(handler):
     handler.set_status(401)
     handler.set_header("Content-Type", "application/json")
-    handler.write({"error": "login required"})
+    handler.write({"error": "this system hasn't reached the Dorna server yet"})
 
 
 def login_required(method):
@@ -125,52 +124,6 @@ class StatusHandler(_JsonHandler):
         self.write(await _off_loop(account.status, force))
 
 
-class LoginStartHandler(_JsonHandler):
-    async def post(self):
-        if account.logged_in():
-            # switching accounts goes through Log out (which revokes the token)
-            self.set_status(409)
-            self.write({"error": "already logged in — log out first"})
-            return
-        try:
-            b = self.body()
-            self.write(await _off_loop(account.start_login, b.get("device_name"), bool(b.get("google")), b.get("provider")))
-        except AccountError as e:
-            self.set_status(502)
-            self.write({"error": str(e)})
-
-
-class LoginPollHandler(_JsonHandler):
-    async def post(self):
-        self.write(await _off_loop(account.poll_login))
-
-
-class SignInHandler(_JsonHandler):
-    """POST {action, email, password?, code?, session?} → the Dorna server's sign-in, from
-    Settings' own window (Account.signin)."""
-    async def post(self):
-        b = self.body()
-        act = str(b.get("action") or "")
-        if act in ("login", "new_password") and account.logged_in():
-            self.set_status(409)
-            self.write({"ok": False, "error": "already logged in — log out first"})
-            return
-        self.write(await _off_loop(account.signin, act, b))
-
-
-class LogoutHandler(_JsonHandler):
-    async def post(self):
-        self.write(await _off_loop(account.logout))
-
-
-class ProfileHandler(_JsonHandler):
-    """POST {name, org} → saved on the Dorna server (Settings → Account → Edit)."""
-    @login_required
-    async def post(self):
-        b = self.body()
-        self.write(await _off_loop(account.set_profile, str(b.get("name") or ""), str(b.get("org") or "")))
-
-
 class GitHubLinkHandler(_JsonHandler):
     """POST {cmd: start | poll | set | unlink, link?, login?, can_edit?} → the account's GitHub
     accounts, from Settings → Account."""
@@ -181,23 +134,6 @@ class GitHubLinkHandler(_JsonHandler):
                                    b.get("login"), b.get("can_edit")))
 
 
-class AvatarHandler(_JsonHandler):
-    """GET → your profile picture (JPEG; 404 without one). POST {data} | {remove}."""
-    @login_required
-    async def get(self):
-        data = await _off_loop(account.avatar)
-        if not data:
-            raise tornado.web.HTTPError(404)
-        self.set_header("Content-Type", "image/jpeg")
-        self.set_header("Cache-Control", "private, max-age=86400")   # ?v=<version> in the URL
-        self.finish(data)
-
-    @login_required
-    async def post(self):
-        b = self.body()
-        self.write(await _off_loop(account.set_avatar, b.get("data"), bool(b.get("remove"))))
-
-
 class ComponentsHandler(_JsonHandler):
     @login_required
     async def get(self):
@@ -205,17 +141,12 @@ class ComponentsHandler(_JsonHandler):
 
 
 def routes():
-    if account.logged_in():             # the server started logged in: the file sync runs from now
+    if account.logged_in():             # the system has its token: the file sync runs from now
         from .sync import syncer
         syncer().start()
+    account.register_soon()             # no sign-in: the system checks itself in (background, when online)
     return [
         (r"/account/api/status", StatusHandler),
-        (r"/account/api/login/start", LoginStartHandler),
-        (r"/account/api/login/poll", LoginPollHandler),
-        (r"/account/api/signin", SignInHandler),
-        (r"/account/api/logout", LogoutHandler),
-        (r"/account/api/profile", ProfileHandler),
-        (r"/account/api/avatar", AvatarHandler),
         (r"/account/api/github", GitHubLinkHandler),
         (r"/account/api/components", ComponentsHandler),
     ]

@@ -1,14 +1,16 @@
-"""The robot's Dorna account: device-code login, the token, the cached status.
+"""This system's Dorna account: the system IS the account — no sign-in.
 
-Offline is the default. With no token this unit only runs existing
-projects; logging in (an OAuth-style device-code flow against the account
-server, ``DORNA_ACCOUNT_SERVER``) turns on the AI chat and the projects' GitHub versions.
+The system makes a secret key once (``~/.workspace/system.json``, mode 600)
+and registers with it whenever it has no token and the account server
+(``DORNA_ACCOUNT_SERVER``) can be reached. The server answers with the
+system's public ID (``sys-xxxxxxxx`` until the Dorna team names it in the
+admin panel) and a token. Offline everything local keeps working with the
+components it last got; online adds GitHub versions, new components and
+the Dorna AI backend.
 
-    start_login()  → POST /s/device/start        {user_code, verify_url, ...}
-    poll_login()   → POST /s/device/token        pending | ok | expired | denied
+    register()     → POST /s/device/register     {token, system: {id, name}, account}
     status()       → GET  /s/device/api/me       (cached ~30 s)
     components()   → GET  /s/device/api/components (cached; offline → last copy)
-    logout()       → POST /s/device/api/logout   (and the token is forgotten)
     report_projects() → POST /s/device/api/projects (after login, then at most
                      every ~5 min on a status refresh, in its own thread; silent)
 
@@ -81,10 +83,14 @@ def _http(method, path, body=None, token=None, timeout=HTTP_TIMEOUT_S):
         return code, None
 
 
+REGISTER_EVERY_S = 60     # offline / unregistered: try the server at most this often
+
+
 class Account:
     def __init__(self):
         self._lock = threading.Lock()
-        self._pending = None           # the login in progress: device_code, user_code, ...
+        self._registered_try = 0.0     # the last register attempt
+        self._registering = False
         self._status = None            # last /api/me answer, and when
         self._status_at = 0.0
         self._components = None
@@ -108,6 +114,15 @@ class Account:
             return d if d.get("token") else None
         except (OSError, ValueError):
             return None
+
+    @staticmethod
+    def _chown(path):
+        try:                            # a sudo-run server: the file stays the user's
+            pw = __import__("gui.data_home", fromlist=["_invoker"])._invoker()[1]
+            if pw and os.geteuid() == 0:
+                os.chown(path, pw.pw_uid, pw.pw_gid)
+        except Exception:
+            pass
 
     def _save(self, d):
         tmp = self.path + ".tmp"
@@ -150,138 +165,78 @@ class Account:
         with self._lock:
             self._forget()
 
-    # ── login ────────────────────────────────────────────────────────
-    def start_login(self, device_name=None, google=False, provider=None):
-        """A sign-in the robot then polls for (poll_login): the phone way's code, or with
-        provider "google"/"microsoft" (google=True = "google") that window's address
-        (auth_url), which approves the same kind of code."""
-        name = device_name or socket.gethostname()
-        provider = provider if provider in ("google", "microsoft") else ("google" if google else None)
-        google = bool(provider)
+    # ── the system (no login) ────────────────────────────────────────
+    def secret(self):
+        """This system's secret key: made once, kept across restarts. It is the
+        system — never shown, never sent anywhere but the register call."""
+        path = data_path("system.json")
         try:
-            code, j = _http("POST", f"/s/device/{provider}" if provider else "/s/device/start", {"device_name": name})
-        except OSError as e:
-            raise AccountError(f"Can't reach the Dorna account server ({server_url()}): {e}")
-        if code != 200 or not isinstance(j, dict) or not j.get("device_code"):
-            raise AccountError((j or {}).get("error") if isinstance(j, dict) else f"login start failed ({code})")
-        with self._lock:
-            self._pending = {
-                "device_code": j["device_code"], "user_code": j.get("user_code", ""),
-                "verify_url": j.get("verify_url", ""),
-                "expires_at": time.time() + float(j.get("expires_in") or 600),
-                "interval": float(j.get("interval") or 3), "polled": 0.0,
-            }
-            p = self._pending
-        out = {"user_code": p["user_code"], "verify_url": p["verify_url"],
-               "expires_in": int(p["expires_at"] - time.time()), "interval": p["interval"]}
-        if google:
-            out["auth_url"] = j.get("auth_url", "")
-        return out
+            with open(path) as f:
+                k = json.load(f).get("secret")
+            if isinstance(k, str) and len(k) >= 32:
+                return k
+        except (OSError, ValueError, AttributeError):
+            pass
+        import secrets as _secrets
+        k = _secrets.token_urlsafe(32)
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"secret": k, "at": time.time()}, f)
+        os.replace(path + ".tmp", path)
+        self._chown(path)
+        return k
 
-    def poll_login(self):
-        """→ {status: pending|ok|expired|denied|none, ...}"""
+    def register(self, force=False):
+        """Check this system in with the account server → True once a token is stored.
+        Throttled (REGISTER_EVERY_S) unless force; never raises. A token from the old
+        email sign-in goes along once, so its account carries over to the system."""
         with self._lock:
-            p = self._pending
-        if not p:
-            return {"status": "ok" if self.logged_in() else "none"}
-        if time.time() > p["expires_at"]:
-            with self._lock:
-                self._pending = None
-            return {"status": "expired"}
-        # the server's interval holds even when the page polls faster
-        if time.time() - p["polled"] < p["interval"] * 0.9:
-            return {"status": "pending"}
-        p["polled"] = time.time()
+            if self._registering or (not force and time.time() - self._registered_try < REGISTER_EVERY_S):
+                return self._load() is not None
+            self._registering, self._registered_try = True, time.time()
         try:
-            code, j = _http("POST", "/s/device/token", {"device_code": p["device_code"]})
-        except OSError:
-            return {"status": "pending", "reachable": False}
-        j = j if isinstance(j, dict) else {}
-        if code == 200 and j.get("token"):
+            prev = self._load()
+            try:
+                code, j = _http("POST", "/s/device/register", {"secret": self.secret(), "hostname": socket.gethostname()},
+                                token=(prev or {}).get("token"), timeout=10)
+            except OSError:
+                return prev is not None
+            if code != 200 or not isinstance(j, dict) or not j.get("token"):
+                return prev is not None
             self._adopt(j)
-            return {"status": "ok", "email": j.get("email")}
-        if code == 428:
-            return {"status": "pending"}
-        if code == 410:
+            return True
+        finally:
             with self._lock:
-                self._pending = None
-            return {"status": j.get("status") if j.get("status") in ("expired", "denied") else "expired"}
-        return {"status": "pending", "error": j.get("error") or f"server answered {code}"}
+                self._registering = False
+
+    def register_soon(self):
+        """register() in a background thread when due (never blocks a page)."""
+        with self._lock:
+            if self._registering or time.time() - self._registered_try < REGISTER_EVERY_S:
+                return
+        threading.Thread(target=self.register, name="account-register", daemon=True).start()
 
     def _adopt(self, j):
-        """The server's new token for this system → stored (an older one is revoked)."""
-        prev = self._load()
-        if prev and prev.get("token") and prev["token"] != j["token"]:
-            try:            # never leave a replaced token valid on the server
-                _http("POST", "/s/device/api/logout", {}, token=prev["token"], timeout=4)
-            except OSError:
-                pass
+        """The server's token for this system → stored."""
         with self._lock:
             self._forget()
-            self._save({"token": j["token"], "email": j.get("email"), "account": j.get("account"),
+            self._save({"token": j["token"], "account": j.get("account"), "system": j.get("system") or {},
                         "is_admin": bool(j.get("is_admin")), "server": server_url(), "at": time.time()})
-            self._pending = None
         self.report_projects_soon()      # outside the lock: it takes it
         try:                             # projects GitHub has nothing for: their first version
-            from gui.orchestrator import github  # where installed; login works without it
+            from gui.orchestrator import github  # where installed; works without it
         except ImportError:
             github = None
         if github is not None:
             github.kick()
 
-    SIGNIN_ACTIONS = ("login", "new_password", "signup", "confirm", "resend", "forgot", "reset")
-
-    def signin(self, action, fields, device_name=None):
-        """Sign in / sign up in Workspace's own window (the server's /s/device/signin: email and
-        password, codes by email). → {ok: True, email} once signed in, the server's next step
-        ({step: confirm | new_password | reset, ...}), {ok: True} or {ok: False, error}."""
-        if action not in self.SIGNIN_ACTIONS:
-            return {"ok": False, "error": "bad request"}
-        body = {k: str(fields.get(k) or "") for k in ("email", "password", "code", "session")}
-        body.update(action=action, device_name=device_name or socket.gethostname())
-        try:
-            code, j = _http("POST", "/s/device/signin", body, timeout=20)
-        except OSError:
-            return {"ok": False, "error": "Couldn't reach Dorna — check this system's internet connection."}
-        j = j if isinstance(j, dict) else {}
-        if code == 200 and j.get("token"):
-            self._adopt(j)
-            return {"ok": True, "signed_in": True, "email": j.get("email")}
-        if code == 200:
-            return {"ok": True, **j}
-        return {"ok": False, "error": j.get("error") or f"The Dorna server answered {code}."}
-
-    def logout(self):
-        d = self._load()
-        if d:
-            try:
-                _http("POST", "/s/device/api/logout", {}, token=d["token"], timeout=4)
-            except OSError:
-                pass                    # offline: forgotten here; the server's copy can be revoked by an admin
-        with self._lock:
-            self._forget()
-            self._pending = None
-        from gui.account.sync import syncer
-        syncer().stop()
-        return {"ok": True}
-
-    def set_profile(self, name, org):
-        """Your name and organization, saved on the Dorna server (the account's, not this
-        robot's) → {ok, name, org} or {ok: False, error}."""
-        d = self._load()
-        if not d:
-            return {"ok": False, "error": "not logged in"}
-        try:
-            code, j = _http("POST", "/s/device/api/me", {"name": name, "org": org}, token=d["token"], timeout=10)
-        except OSError:
-            return {"ok": False, "error": "Couldn't reach the Dorna server — check this system's internet connection."}
-        if code != 200 or not isinstance(j, dict):
-            return {"ok": False, "error": (j or {}).get("error") if isinstance(j, dict) else f"server answered {code}"}
-        if j.get("ok"):
-            with self._lock:
-                if self._status:
-                    self._status.update(name=j.get("name"), org=j.get("org"))
-        return j
+    def system(self):
+        """{id, name, label}: label is what the system shows (its name, else its ID).
+        Before it ever reached the server: all None."""
+        d = self._load() or {}
+        sy = (self._status or {}).get("system") or d.get("system") or {}
+        sid, name = sy.get("id"), sy.get("name")
+        return {"id": sid, "name": name, "label": name or sid}
 
     def github_link(self, cmd, link=None, login=None, can_edit=None):
         """The account's GitHub accounts (Settings → Account): cmd "start" → {ok, user_code,
@@ -308,45 +263,6 @@ class Account:
                     self._status.update(github=j.get("github") or None, github_links=_links(j))
         return {"ok": True, **j, "github_links": _links(j)} if "github_links" in j else {"ok": True, **j}
 
-    def set_avatar(self, data=None, remove=False):
-        """Your profile picture on the Dorna server: data (a data: URL) sets it, remove drops
-        it → {ok, avatar (its version)} or {ok: False, error}."""
-        d = self._load()
-        if not d:
-            return {"ok": False, "error": "not logged in"}
-        try:
-            code, j = _http("POST", "/s/device/api/me/avatar", {"remove": True} if remove else {"data": data},
-                            token=d["token"], timeout=30)
-        except OSError:
-            return {"ok": False, "error": "Couldn't reach the Dorna server — check this system's internet connection."}
-        if code != 200 or not isinstance(j, dict):
-            return {"ok": False, "error": (j or {}).get("error") if isinstance(j, dict) else f"server answered {code}"}
-        if j.get("ok"):
-            with self._lock:
-                if self._status:
-                    self._status["avatar"] = j.get("avatar")
-                self._avatar = None
-        return j
-
-    def avatar(self):
-        """Your picture's JPEG bytes (kept per version), or None."""
-        d = self._load()
-        v = (self._status or {}).get("avatar")
-        if not d or not v:
-            return None
-        cached = getattr(self, "_avatar", None)
-        if cached and cached[0] == v:
-            return cached[1]
-        req = urllib.request.Request(server_url() + "/s/device/api/me/avatar",
-                                     headers={"Authorization": "Bearer " + d["token"]})
-        try:
-            with urllib.request.urlopen(req, timeout=10) as r:
-                data = r.read(2 << 20)
-        except (OSError, urllib.error.HTTPError):
-            return None
-        self._avatar = (v, data)
-        return data
-
     # ── status ───────────────────────────────────────────────────────
     def status(self, force=False):
         """The account's status. Fresh within STATUS_TTL_S; once older, the last
@@ -355,7 +271,8 @@ class Account:
         d = self._load()
         base = {"server": server_url()}
         if not d:
-            return {**base, "logged_in": False}
+            self.register_soon()
+            return {**base, "logged_in": False, "system": self.system()}
         with self._lock:
             if not force and self._status:
                 if time.time() - self._status_at >= STATUS_TTL_S and not self._refreshing:
@@ -380,27 +297,31 @@ class Account:
             code, j = _http("GET", "/s/device/api/me", token=d["token"], timeout=5)
         except OSError:
             # a token but no server: still logged in (the last known identity)
-            st = {**base, "logged_in": True, "reachable": False, "email": d.get("email"),
-                  "account": d.get("account"), "is_admin": bool(d.get("is_admin"))}
+            st = {**base, "logged_in": True, "reachable": False, "account": d.get("account"),
+                  "system": d.get("system") or {}, "is_admin": bool(d.get("is_admin"))}
             if self._status and self._status.get("usage"):
                 st["usage"] = self._status["usage"]
             with self._lock:
                 self._status, self._status_at = st, time.time() - STATUS_TTL_S + 5   # retry soon
             return dict(st)
-        if code == 401:
+        if code == 401:                 # revoked: the same secret checks in again for a new one
             self.invalidate()
-            return {**base, "logged_in": False, "revoked": True}
+            self.register_soon()
+            return {**base, "logged_in": False, "revoked": True, "system": d.get("system") or {}}
         if code != 200 or not isinstance(j, dict):
-            st = {**base, "logged_in": True, "reachable": False, "email": d.get("email"),
-                  "account": d.get("account"), "is_admin": bool(d.get("is_admin"))}
+            st = {**base, "logged_in": True, "reachable": False, "account": d.get("account"),
+                  "system": d.get("system") or {}, "is_admin": bool(d.get("is_admin"))}
             if self._status and self._status.get("usage"):
                 st["usage"] = self._status["usage"]
             with self._lock:            # a server error: ask again in ~5 s, not on every call
                 self._status, self._status_at = st, time.time() - STATUS_TTL_S + 5
             return dict(st)
         usage = j.get("usage") or {}
-        st = {**base, "logged_in": True, "reachable": True, "email": j.get("email") or d.get("email"),
-              "name": j.get("name") or None, "org": j.get("org") or None, "avatar": j.get("avatar") or None,
+        sysinfo = j.get("system") or d.get("system") or {}
+        if sysinfo != d.get("system"):  # named (or renamed) in the admin panel: kept for offline
+            with self._lock:
+                self._save({**d, "system": sysinfo})
+        st = {**base, "logged_in": True, "reachable": True, "system": sysinfo,
               "github": j.get("github") or None, "github_links": _links(j),
               "account": j.get("account") or d.get("account"), "is_admin": bool(j.get("is_admin")),
               "ai_coauthor": j.get("ai_coauthor") or None,

@@ -1,8 +1,7 @@
 """Developer mode — /dev/?project=<name> and its API (/dev/api/…).
 
-Logged-in units only: the page answers 401 with a "Log in for Developer
-mode" notice, every API route 401 {error: "login required"} (contract:
-offline mode runs existing projects and nothing else).
+Always open: there is no sign-in on a system (the system is the account;
+gui/devmode/access.py). Offline it uses the components it last got.
 
     GET  /dev/api/ports                                serial ports on this unit
     GET  /dev/api/projects/<n>/info                    project dir, launch state, components (+ each part's settings)
@@ -57,22 +56,6 @@ PLAN_PY = os.path.join(GUI_DIR, "calibration", "plan.py")
 RAIL_PY = os.path.join(GUI_DIR, "calibration", "rail.py")
 RUN_PY = os.path.join(GUI_DIR, "calibration", "run.py")
 
-LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Developer mode</title>
-<link rel="stylesheet" href="/vendor/base.css">
-<script src="/vendor/theme.js"></script>
-<link rel="stylesheet" href="/vendor/account.css"><link rel="stylesheet" href="/vendor/ai_chat.css">
-<style>body{background:var(--bg);color:var(--text);font-family:var(--font,system-ui);margin:0}
-.dv-gate{max-width:440px;margin:18vh auto 0;padding:28px;background:var(--surface);border-radius:var(--radius-lg,16px);box-shadow:var(--shadow-md);text-align:center}
-.dv-gate h1{font-size:20px;margin:0 0 8px}.dv-gate p{color:var(--muted);font-size:14px;line-height:1.5;margin:0 0 18px}
-.dv-gate a{display:inline-flex;align-items:center;min-height:44px;padding:0 18px}</style></head>
-<body><div class="dv-gate"><h1>Log in for Developer mode</h1>
-<p>Developer mode edits projects and uses your account. Log in with the button at the top right, then reload this page.</p>
-<a class="btn" href="/">Back to projects</a></div>
-<script src="/vendor/account.js"></script><script src="/vendor/ai_chat.js"></script></body></html>"""
-
-
 def _off_loop(fn, *a):
     return tornado.ioloop.IOLoop.current().run_in_executor(None, fn, *a)
 
@@ -83,12 +66,6 @@ class _Base(tornado.web.RequestHandler):
 
     def set_default_headers(self):
         self.set_header("Cache-Control", "no-store")
-
-    def prepare(self):
-        if not access.logged_in():
-            self.set_status(401)
-            self.set_header("Content-Type", "application/json")
-            self.finish({"error": "login required"})
 
     def body(self):
         try:
@@ -117,26 +94,14 @@ class _Base(tornado.web.RequestHandler):
 
 
 class DevStaticHandler(tornado.web.StaticFileHandler):
-    """The page's own files (css/js/html) — logged-in units only, like
-    the page itself (the path is matched after URL-decoding, so a gate
-    on the literal name alone could be walked around)."""
+    """The page's own files (css/js/html)."""
     def set_extra_headers(self, path):
         self.set_header("Cache-Control", "no-store")
-
-    def prepare(self):
-        if not access.logged_in():
-            self.set_status(401)
-            self.set_header("Content-Type", "application/json")
-            self.finish({"error": "login required"})
 
 
 class DevPageHandler(tornado.web.RequestHandler):
     def get(self):
         self.set_header("Cache-Control", "no-store")
-        if not access.logged_in():
-            self.set_status(401)
-            self.finish(LOGIN_PAGE)
-            return
         with open(os.path.join(WEB_DIR, "index.html"), "rb") as f:
             self.set_header("Content-Type", "text/html; charset=utf-8")
             self.finish(f.read())
@@ -682,7 +647,7 @@ class ComponentAIHandler(_Base):
         try:
             return self.finish({"ok": True, **await component_ai.design(self.body())})
         except agent.NotLoggedIn:
-            msg = "Log in (top right) to use the assistant — everything else here works without it."
+            msg = "This system hasn't connected to Dorna yet — it does by itself once it's online. Everything else here works without it."
         except agent.AIUnavailable:
             msg = agent.NO_SDK
         except anthropic.PermissionDeniedError:

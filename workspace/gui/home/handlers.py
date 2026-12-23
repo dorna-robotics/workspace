@@ -21,8 +21,8 @@
                                               project folders on this system not on the page
 
 Writes use the orchestrator's ``X-Orch-Token`` rule (AuthedHandler).
-Offline (no account login) the page only runs existing projects: new,
-import, copy, rename and delete answer 401 {error: "login required"}.
+There is no sign-in: new, import, copy, rename and delete work offline too
+(GitHub versions start once the system reaches the Dorna server).
 The logic is projects.py; run controls stay on the orchestrator API.
 """
 from __future__ import annotations
@@ -60,19 +60,6 @@ class VersionHandler(tornado.web.RequestHandler):
         self.write({"version": self.version})
 
 
-def logged_in() -> bool:
-    """The unit's account login (builder C's gui.account). Without that
-    module the unit is in the offline mode."""
-    try:
-        from gui.account import account
-    except ImportError:
-        return False
-    try:
-        return bool(account.logged_in())
-    except Exception:
-        return False
-
-
 class _Base(AuthedHandler):
     def initialize(self, orch):
         self.orch = orch
@@ -92,13 +79,9 @@ class _Base(AuthedHandler):
         self.write({"error": msg})
 
     def gate(self) -> bool:
-        """Project management needs a login; False once refused."""
-        if not self.ensure_auth():
-            return False
-        if not logged_in():
-            self.refuse(401, "login required")
-            return False
-        return True
+        """The orchestrator token when one is set (no sign-in: the system is
+        the account); False once refused."""
+        return bool(self.ensure_auth())
 
     async def run(self, fn, *args, gated: bool = True):
         """``fn(orch, *args)`` off the IOLoop; a refusal → 400 {error}.

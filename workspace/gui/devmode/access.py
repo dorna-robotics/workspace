@@ -1,7 +1,6 @@
-"""Developer mode's view of the unit's account — a safe wrapper around
+"""Developer mode's view of the system's account — a safe wrapper around
 ``gui.account`` (the account client). When that module is missing or
-fails, the unit counts as logged out: Developer mode stays closed and
-the scene builder's catalog is not filtered for it.
+fails, the scene builder's catalog is not filtered for it.
 """
 
 
@@ -11,14 +10,6 @@ def _account():
         return account
     except Exception:
         return None
-
-
-def logged_in() -> bool:
-    acc = _account()
-    try:
-        return bool(acc and acc.logged_in())
-    except Exception:
-        return False
 
 
 def allowed_types():
