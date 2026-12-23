@@ -7,7 +7,7 @@ robot-mounted). The SERVER is its own component and device
 Responsibilities:
   * hold this camera's ``VisionClient`` session (none in simulation),
   * register the camera on the server during construction,
-  * expose ``add_detection``, ``capture``, ``detect``, ``frame``,
+  * expose ``add_detection``, ``capture``, ``detect``, ``frame``, ``fit``,
     ``get_img``,
   * make **capture → run-on-captured-frame** the default for ``detect()``
     so a detection never runs on a stale or junk frame.
@@ -299,6 +299,20 @@ class VisionStation:
         try:
             return self._call("frame", lambda: self._client.camera_get_img(
                 self.serial_number, type="color_img", quality=quality))[0]
+        except Exception:
+            return None
+
+    def fit(self, request: dict, limits: Optional[dict] = None):
+        """The camera fit on a fresh frame (the server's camera_fit):
+        ``(result, check picture JPEG)``. ``result["result"]`` is "PASS"
+        (with the pose) or "FAIL" naming the gate — both are answers. None
+        in simulation, and when the call failed (the server is then
+        down)."""
+        if self.simulation:
+            return None
+        try:
+            return self._call("camera_fit", lambda: self._client.camera_fit(
+                self.serial_number, request, limits=limits))
         except Exception:
             return None
 

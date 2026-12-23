@@ -45,12 +45,14 @@ class FixturePlate:
         self.workspace = workspace
         self.type = prm["type"]
 
-        # anchors        
+        # anchors: one per hole, A1..J20. ``holes`` names them (the camera fit lines its photo up with them)
+        self.holes = []
         for r_idx, r in enumerate(prm["rows"]):
             y = prm["y_start"] - r_idx * prm["pitch"]
             for c in prm["cols"]:
                 x = prm["x_start"] + (c - 1) * prm["pitch"]
                 prm["anchors"][next(iter(prm["anchors"]))][f"{r}{c}"] = [x, y, 7.0, 0.0, 0.0, 0.0]
+                self.holes.append(f"{r}{c}")
 
         # assembly
         self.assembly = {
