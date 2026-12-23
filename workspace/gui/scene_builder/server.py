@@ -619,6 +619,10 @@ def instantiate_component_blueprint(type_name: str, options: dict, joints=None):
     dummy_ws.components = {}
     # some components check this
     dummy_ws._scene_dirty = True
+    # the core poses its links under the workspace's scene lock: without
+    # one its update_pose fails (swallowed below) and the arm draws collapsed
+    import threading
+    dummy_ws._scene_lock = threading.RLock()
 
 
 
