@@ -32,6 +32,9 @@ import traceback
 from gui.data_home import data_path
 
 INSTALL_CMD = "curl -fsSL https://claude.ai/install.sh | bash"
+MODEL = os.environ.get("DORNA_CLAUDE_MODEL", "claude-opus-5-6")
+FALLBACK_MODEL = os.environ.get("DORNA_CLAUDE_FALLBACK_MODEL", "claude-opus-5-5")   # an account without 5.6
+EFFORT = os.environ.get("DORNA_CLAUDE_EFFORT", "medium")
 STATUS_TTL_S = 20
 LOGIN_TTL_S = 15 * 60          # an unfinished sign-in is dropped after this
 MCP_TOOL_TIMEOUT_MS = 30 * 60 * 1000   # an approval card can wait 15 min
@@ -115,7 +118,6 @@ def _env(key=None):
             env.update(HOME=pw.pw_dir, USER=pw.pw_name, LOGNAME=pw.pw_name)
     except Exception:
         pass
-    env["DISABLE_AUTOUPDATER"] = "1"
     env["MCP_TOOL_TIMEOUT"] = str(MCP_TOOL_TIMEOUT_MS)
     env["ENABLE_TOOL_SEARCH"] = "false"     # Workspace's tools up front: the chat has no ToolSearch
     env["BROWSER"] = "/bin/true"            # the sign-in address is shown in Settings instead
@@ -447,6 +449,7 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
         args = [b, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--strict-mcp-config", "--mcp-config", _mcp_config(session),
                 "--allowedTools", "mcp__dorna", "--tools", "", "--disable-slash-commands",
+                "--model", MODEL, "--fallback-model", FALLBACK_MODEL, "--effort", EFFORT,
                 "--system-prompt", _system_prompt()]
         cli_sid = getattr(session, "cli_session", None)
         if cli_sid:
