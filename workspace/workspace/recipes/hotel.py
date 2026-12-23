@@ -35,7 +35,7 @@ class Hotel(Recipe):
         )
         
     
-    def pick(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, fuse=False, motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
+    def pick(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, slide=None, fuse=False, motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
         """Pick a plate from the hotel shelf at ``level`` using a lateral slide-in approach.
 
         Hotels have side-loaded shelves, so the approach enters from the
@@ -49,6 +49,11 @@ class Hotel(Recipe):
         Args:
             level: Integer shelf level — builds anchor ``place_{level}``.
             padding, gap: Side offset and clearance (mm).
+            slide: None (default) — the exit as below. A number: the plate
+                lifts ``slide`` mm over the rim, slides all the way out at
+                that height and only then rises to ``padding`` — for a
+                shelf whose next shelf up leaves little room over the plate
+                (a 50 mm hotel holding racks of tubes).
             fuse: False (default) — the exit runs to its own stop at the
                 Hotel's lmove speed, so the plate leaves the shelf at
                 slide speed. True — the exit's last group may merge into
@@ -87,16 +92,25 @@ class Hotel(Recipe):
                     [
                         [self.component.size[0] + padding, 0, motion_prm["height_container"] + padding, 0, 0, 0]
                     ]]
+        if slide is not None:
+            # low all the way out, up only once clear of the hotel
+            out, low = self.component.size[0] + padding, motion_prm["height_container"] + slide
+            motion_prm["exit"] = [[[0, 0, low, 0, 0, 0]],
+                                  [[out, 0, low, 0, 0, 0]],
+                                  [[out, 0, motion_prm["height_container"] + padding, 0, 0, 0]]]
 
         # run touch
         return self.touch(**motion_prm, motion_plan_kwargs=motion_plan_kwargs, fuse=fuse)
 
 
-    def place(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, fuse=False, load_anchor="center", motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
+    def place(self, level=0, solid_name="body", approach=True, exit=True, attachment=True, trigger_io=True, padding=15, gap=2, slide=None, fuse=False, load_anchor="center", motion_plan_kwargs={"gravity_vec":[0, 0, 1], "gravity_thr": 5}, **kwargs):
             """Place a plate into the hotel shelf at ``level`` via a lateral slide-in.
 
             Mirror of ``pick`` — approaches from the side, slides in, lowers,
-            releases, then exits laterally. See ``pick`` for args.
+            releases, then exits laterally. See ``pick`` for args; ``slide``
+            here: None (default) — the plate slides in ``padding`` mm over the
+            rim. A number: it still arrives outside ``padding`` up, drops
+            there to ``slide`` mm over the rim and slides in at that height.
             """
             # anchor
             anchor = f"place_{level}"
@@ -116,6 +130,13 @@ class Hotel(Recipe):
                                 motion_prm["contact"]
                             ]
                             ]
+            if slide is not None:
+                # arrive outside and up, drop there, slide in low
+                out, hc = self.component.size[0] + padding, motion_prm["height_container"]
+                motion_prm["approach"] = [
+                    [[out, 0, hc + padding, 0, 0, 0]],
+                    [[out, 0, hc + slide, 0, 0, 0], [60+gap, 0, hc + slide, 0, 0, 0]],
+                    [[0, 0, hc + slide, 0, 0, 0], motion_prm["contact"]]]
 
             # update exit
             motion_prm["exit"] = [[[padding, 0, max(motion_prm["height_load"], motion_prm["height_container"]) + motion_prm["height_tool"] + gap, 0, 0, 0],
