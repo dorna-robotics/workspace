@@ -1284,7 +1284,9 @@ if (node) {
       let __hoveredName = null;
       const __HOVER_EDGE_BLUE = new THREE.Color(0x0a84ff);
       const __HOVER_EDGE_GREEN = new THREE.Color(0x34c759);
-      const __DEFAULT_EDGE_COLOR = new THREE.Color(0x000000);
+      // the outline's rest color, as addEdgeOverlay draws it (each line keeps
+      // its own in userData.__restColor; this is only the fallback)
+      const __DEFAULT_EDGE_COLOR = new THREE.Color(0x555555);
 
       // The selected part keeps a blue outline while it is selected (setSelected).
       let __selOutlined = null;
@@ -1307,11 +1309,10 @@ if (node) {
         const isTargetMode = mode === "PICK_TARGET_OBJECT" || mode === "PICK_TARGET_ANCHOR";
         const hoverColor = isTargetMode ? __HOVER_EDGE_GREEN : __HOVER_EDGE_BLUE;
         // off: the selected part keeps its blue outline
-        const color = on ? hoverColor : (name === __selOutlined ? __HOVER_EDGE_BLUE : __DEFAULT_EDGE_COLOR);
+        const lit = on ? hoverColor : (name === __selOutlined ? __HOVER_EDGE_BLUE : null);
         root.traverse(o => {
-          if (o.isMesh && o.userData.__edgeLines) {
-            o.userData.__edgeLines.material.color.copy(color);
-          }
+          const l = o.isMesh && o.userData.__edgeLines;
+          if (l) l.material.color.copy(lit || l.userData.__restColor || __DEFAULT_EDGE_COLOR);
         });
       }
 
@@ -2354,6 +2355,7 @@ if (node) {
             toneMapped: false
           });
           const edgeLines = new THREE.LineSegments(edgesGeo, edgesMat);
+          edgeLines.userData.__restColor = new THREE.Color(_edgeColor);   // un-hover / deselect returns here
           // Edge overlays are CHILDREN of their mesh, so the recursive
           // pointer-move raycast descends into them — and Line raycast
           // tests every segment. At bna_test scale that's millions of
