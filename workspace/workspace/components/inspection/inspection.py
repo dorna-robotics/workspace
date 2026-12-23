@@ -162,7 +162,49 @@ class Inspection:
         return self.vision.detect(name, sim_return=sim_return, use_last=use_last, data=data,
                                   camera_in_world=camera_in_world, **kwargs)
 
+    # ── Camera fit (the vision server's "cam_fit" detection) ──────────
+
+    @pure
+    def cam_fit_preset(self, limits=None) -> dict:
+        """The "cam_fit" detection's settings for this scene: every
+        fixture plate's holes and top rectangle, world mm - nothing that
+        can be put in the wrong place (no racks, no items, no robot).
+        Register it with ``add_detection(name, **preset)`` and run it with
+        ``detect(name, camera_in_world=self.lens_pose())``: the lens pose
+        is the fit's start and bound. The result: ``[]`` on a FAIL, else
+        one item whose ``tvec`` / ``rvec`` are the camera (the lens frame)
+        in world, mm / rotation vector in degrees, with every ``gates``
+        value; the detection's image shows every gate. ``limits`` - gate
+        overrides (dorna_vision.camera_fit.LIMITS)."""
+        from workspace.components.fixture_plate.fixture_plate import FixturePlate
+        holes, plates = [], []
+        for comp in self.workspace.components.values():
+            if isinstance(comp, FixturePlate):
+                body = comp.assembly["body"]
+                holes += [[float(v) for v in body.pose(h)[:3]] for h in comp.holes]
+                plates.append([[float(v) for v in body.pose(f"corner_{i}")[:3]] for i in range(4)])
+        if not holes:
+            raise ValueError(f"{self.name}: the scene has no fixture plate - nothing to fit the camera to")
+        return {"detection": {"cmd": "cam_fit", "holes": holes, "plates": plates, **({"limits": limits} if limits else {})}}
+
     # ── Operator action (workspace.components.operator_actions) ────────
+
+    def operator_fit(self) -> str:
+        """The "Fit camera" button: registers this scene's "cam_fit"
+        detection and runs it from the lens anchor - one line: PASS with
+        where the camera is, or FAIL (the detection's image shows the
+        gates). The "Detect" button's detection is unchanged."""
+        if self.vision.simulation:
+            return "simulation - no photo, nothing fitted"
+        self.vision.add_detection("cam_fit", **self.cam_fit_preset())
+        r = self.detect("cam_fit", camera_in_world=self.lens_pose())
+        if r is None:
+            return "FAIL - the vision server did not answer (its card says why)"
+        if not r:
+            return "FAIL - the cam_fit detection's image shows which gate"
+        g = {x["gate"]: x["value"] for x in r[0]["gates"]}
+        return (f"PASS - tvec {[round(v, 2) for v in r[0]['tvec']]} mm, rvec {[round(v, 2) for v in r[0]['rvec']]} deg; "
+                f"{g.get('scene')} from the scene, {g.get('accuracy')}")
 
     def operator_detect(self):
         """No-arg ``detect`` for the Operator Actions UI — runs the
@@ -173,7 +215,9 @@ class Inspection:
         return self.detect(self._default_detection)
 
     def operator_actions(self) -> list[dict]:
-        return [{"label": "Detect", "method": "operator_detect", "icon": "eye", "group": "Inspect"}]
+        return [{"label": "Detect", "method": "operator_detect", "icon": "eye", "group": "Inspect"},
+                {"label": "Fit camera", "method": "operator_fit", "icon": "eye", "group": "Inspect",
+                 "hint": "find where the camera really is from one photo of the fixture plates, and prove it"}]
 
     def close(self):
         self.vision.close()
