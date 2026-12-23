@@ -1,6 +1,8 @@
 """SP20 65 mm pipettor, using the SP28's device and tool interfaces.
 
-Measured from the raw pipettor_sp20_65mm.glb, in millimetres:
+Mesh: static/CAD/pipettor_sp20_65mm.glb (+ .glb.bin), exported from Fusion
+"Pipettor_SDP20" (mount face at z=0, tip toward +z; tool changer hidden).
+Measured in millimetres:
 housing bounds (-31.75, -21.5, 0) to (21.5, 21.5, 130.5);
 tip axis (10.75, 0), shoulder z=183.8, end z=195.2.
 """
