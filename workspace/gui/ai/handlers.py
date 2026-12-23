@@ -18,6 +18,8 @@
     POST /ai/api/session               → a fresh conversation
     GET  /ai/api/claude                → Claude Code on this system: installed, signed in (account or API key)
     POST /ai/api/claude {cmd, ...}     install, sign in (login / code / poll / cancel), logout, key
+    GET  /ai/api/settings              → {approvals: all|careful|motion|none}
+    POST /ai/api/settings {approvals}  changes it (ai/settings.py)
     POST /ai/api/session/edit {id, title} renames one (this system's own); {id, delete: true} deletes it,
                                          on every system (409 while it replies)
 """
@@ -33,7 +35,7 @@ from gui.account import account
 from gui.data_home import data_path
 from gui.account.handlers import guard_post, same_origin, token_ok
 
-from . import agent, claude_cli, images, tools, uploads
+from . import agent, claude_cli, images, settings, tools, uploads
 
 
 def setup(orch):
@@ -236,6 +238,18 @@ class SessionEditHandler(_Json):
         self.write({"ok": True})
 
 
+class SettingsHandler(_Json):
+    """Settings, AI, Approvals: which actions the assistant asks first."""
+    def get(self):
+        self.write(settings.get(_owner()))
+
+    def post(self):
+        try:
+            self.write(settings.set_approvals(_owner(), self.body().get("approvals")))
+        except ValueError as e:
+            raise tornado.web.HTTPError(400, str(e))
+
+
 class ClaudeHandler(_Json):
     """Settings, AI: Claude Code on this system. GET -> its status; POST
     {cmd: install | login | code (code) | poll | cancel | logout | key (key)}."""
@@ -374,6 +388,7 @@ def routes(orch):
         (r"/ai/api/session/edit", SessionEditHandler),
         (r"/ai/api/sessions", SessionsHandler),
         (r"/ai/api/claude", ClaudeHandler),
+        (r"/ai/api/settings", SettingsHandler),
         (r"/ai/api/upload", UploadHandler),
         (r"/ai/api/uploads", UploadsHandler),
         (r"/ai/api/upload_file", UploadFileHandler),

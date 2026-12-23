@@ -140,6 +140,33 @@
   const title = (t) => `<header class="set-title"><h3>${t}</h3></header>`;
   const sec = (label, inner, right) => `<section class="set-sec"><div class="set-sec-l"><span>${label}</span>${right ? `<span class="r">${right}</span>` : ""}</div><div class="set-group">${inner}</div></section>`;
   const row = (t, d, end) => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
+  // the assistant's approvals (gui/ai/settings.py): which of its actions wait for an OK
+  const APPROVALS = [
+    ["all", "Ask every time", "Arm moves, device changes, deletions, commands and file edits all wait for your approval."],
+    ["careful", "Ask unless it's a file edit", "File edits go ahead. Arm moves, device changes and anything that can't be undone wait for your approval."],
+    ["motion", "Ask only when the arm moves", "Only launching, starting, resuming, parking or stopping a project waits for your approval."],
+    ["none", "Never ask", "Everything runs without approval, arm moves included. Stay at the system."],
+  ];
+  let approvals = null;
+  async function loadApprovals() {
+    try {
+      const r = await fetch("/ai/api/settings", { headers: hdrs(), cache: "no-store" });
+      if (r.ok) approvals = (await r.json()).approvals;
+    } catch (_) {}
+    if (settingsEl && tab === "ai") paintSettings();
+  }
+  async function saveApprovals(v) {
+    const was = approvals;
+    approvals = v;
+    try {
+      const r = await fetch("/ai/api/settings", { method: "POST", headers: hdrs(), body: JSON.stringify({ approvals: v }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.statusText);
+      approvals = j.approvals;
+      toast(`AI approvals: ${APPROVALS.find((x) => x[0] === approvals)[1]}`, "ok");
+    } catch (e) { approvals = was; toast("Couldn't save: " + e.message, "bad"); }
+    if (settingsEl && tab === "ai") paintSettings();
+  }
   const TAB_ICONS = {
     account: SYS_ICON,
     updates: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>`,
@@ -173,6 +200,7 @@
     closeSettings();
     if (which) tab = which;
     cl = null;                                       // the Claude row asks again
+    loadApprovals();
     const ov = document.createElement("div");
     ov.className = "set-overlay";
     ov.innerHTML = `<div class="set-modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
@@ -207,7 +235,7 @@
     // Updates draws itself (and polls during an upgrade): leave it be on a status
     // refresh; the same for AI while a sign-in code or an API key is being typed
     if (tab === "updates" && painted === "updates") return;
-    if (tab === "ai" && painted === "ai" && main.contains(document.activeElement) && document.activeElement.matches("input")) return;
+    if (tab === "ai" && painted === "ai" && main.contains(document.activeElement) && document.activeElement.matches(".set-cl-form input")) return;
     if (painted === "updates") unmountUpdates();
     painted = tab;
     main.scrollTop = 0;
@@ -256,8 +284,13 @@
       mountUpdates(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
       main.innerHTML = title("AI") + sec("Claude", claudeSection())
+        + sec("Approvals", APPROVALS.map(([v, t, d]) => `
+            <label class="set-row set-choice${v === "none" ? " risky" : ""}"><input type="radio" name="setApprovals" value="${v}"${(approvals || "all") === v ? " checked" : ""}/>
+              <span class="set-row-main"><span class="set-row-t">${esc(t)}${v === "all" ? " <em>Default</em>" : ""}</span><span class="set-row-d">${esc(d)}</span></span></label>`).join(""),
+            "Saved on this system")
         + (status && status.usage ? sec("Dorna AI", `<div class="set-row"><div class="set-usage">${usageHtml(status.usage)}</div></div>`) : "");
       wireClaude(main);
+      main.querySelectorAll('input[name="setApprovals"]').forEach((r) => { r.onchange = () => saveApprovals(r.value); });
     } else if (tab === "look") {
       const cur = document.documentElement.getAttribute("data-theme") || "light";
       main.innerHTML = title("Appearance") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">

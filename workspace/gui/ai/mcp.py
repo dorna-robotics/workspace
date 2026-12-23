@@ -163,7 +163,11 @@ async def _chat_call(s, name, args):
     item = {"kind": "tool", "id": bid, "name": name, "label": label, "ok": None, "at": agent._now()}
     reply["blocks"].append(item)
     await emit({"t": "tool", "id": bid, "name": name, "label": label})
+    from . import settings
     ask = None if s.cancel else approval(s, name, args)
+    if ask and not settings.asks(s.owner, approval_kind(name, args)):
+        ask = None                        # Settings, AI, Approvals lets this kind go ahead
+        item["auto"] = True
     res, events, shown, ok = None, [], [], False
     if s.cancel:
         text = "cancelled by the user"

@@ -38,7 +38,7 @@ from gui.account import account
 from gui.account.client import server_url
 from gui.data_home import data_path
 
-from . import images, uploads
+from . import images, settings, uploads
 from .images import Shot
 from .prompts import system_blocks
 from .show import Excerpt
@@ -550,6 +550,9 @@ async def run_turn(session, user_text, emit, context=None, attachments=None):
                 events, shown = [], []
                 ask = None if session.cancel or response.stop_reason == "max_tokens" else approval(session, block.name, args)
                 kind = approval_kind(block.name, args) if ask else None
+                if ask and not settings.asks(session.owner, kind):
+                    ask = None                    # the approvals setting lets this kind go ahead
+                    item["auto"] = True
                 if session.cancel:
                     text, ok = "cancelled by the user", False
                 elif response.stop_reason == "max_tokens":
