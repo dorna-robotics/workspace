@@ -10,8 +10,8 @@ class CameraFrame:
 
     A gantry of 30 mm extrusion over the bench's centre line: two posts
     at the table's two ends, a top bar between them with the blue RGB LED
-    strip on its -y face and the camera on a mount under the middle of
-    the bar, looking down. Each post stands on a foot whose inner end
+    strip on its -y face. The frame only: a camera is its own component
+    (e.g. ``inspection_oak_w``) attached under the bar at ``mount``. Each post stands on a foot whose inner end
     bolts into the fixture plates' outermost hole row (two M5 holes 25 mm
     apart, across the bar); the outer end overhangs the plate edge onto
     the table, with the post on it.
@@ -23,7 +23,9 @@ class CameraFrame:
 
         hole_0..3   the feet's plate holes: back foot (-x) +y / -y,
                     front foot (+x) +y / -y
-        camera      the camera lens, looking down (-z); later integration
+        mount       the bar's underside, middle: where a camera attaches
+                    (by its hole_0); more cameras on one bar = the same
+                    anchor with an x offset in the scene
         top         top of the bar
     """
     HALF_HOLES = 487.5      # foot plate holes, +/- along x
@@ -33,7 +35,6 @@ class CameraFrame:
     Z_POST = 12.0           # post bottom (foot top)
     Z_BAR = 926.0           # top bar bottom = post top
     Z_TOP = 956.5           # top bar top
-    Z_LENS = 898.0
 
     def __init__(self, name: str, cfg: dict, workspace, **kwargs):
         h, p, b = self.HALF_HOLES, self.HALF_POSTS, self.HALF_BAR
@@ -44,12 +45,11 @@ class CameraFrame:
                 "center": [0, 0, 0, 0, 0, 0], "place": [0, 0, 0, 0, 0, 0], "top": [0, 0, zt, 0, 0, 0],
                 "hole_0": [-h, 12.5, 0, 0, 0, 0], "hole_1": [-h, -12.5, 0, 0, 0, 0],
                 "hole_2": [h, 12.5, 0, 0, 0, 0], "hole_3": [h, -12.5, 0, 0, 0, 0],
-                "camera": [0, 0, self.Z_LENS, 0, 0, 0]}},
+                "mount": [0, 0, zb, 0, 0, 0]}},
             collision_box={"body": [
                 {"pose": [-p, 0, (zp + zb) / 2, 0, 0, 0], "scale": [30, 30, zb - zp], "padding_enabled": True},     # back post
                 {"pose": [p, 0, (zp + zb) / 2, 0, 0, 0], "scale": [30, 30, zb - zp], "padding_enabled": True},      # front post
                 {"pose": [0, 0, (zb + zt) / 2, 0, 0, 0], "scale": [2 * b, 30, zt - zb], "padding_enabled": True},   # top bar + LED
-                {"pose": [0, 2.5, (self.Z_LENS - 5 + zb) / 2, 0, 0, 0], "scale": [40, 56, zb - self.Z_LENS + 5], "padding_enabled": True},  # camera
                 {"pose": [-(f0 + f1) / 2, 0, zp / 2, 0, 0, 0], "scale": [f1 - f0, fw, zp], "padding_enabled": True},  # back foot
                 {"pose": [(f0 + f1) / 2, 0, zp / 2, 0, 0, 0], "scale": [f1 - f0, fw, zp], "padding_enabled": True},   # front foot
             ]},
