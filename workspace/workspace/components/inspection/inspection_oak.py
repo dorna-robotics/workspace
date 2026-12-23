@@ -20,9 +20,10 @@ class InspectionOakW(Inspection):
 
         hole_0   the clamp's seat on the bar (attach point)
         center   the body's centre
-        lens     the lens, looking down (its z axis = -z); the frame's
-                 drawing value — where the lens really is comes from the
-                 camera fit
+        lens     the lens, looking down: 180 deg about y, so its z axis
+                 = -z and the image's x axis = -x (as the camera fit
+                 finds it on the bench). The drawing value — where the
+                 lens really is comes from the camera fit
 
     The driver type is the component's fact (the scene authors only
     server / serial_number): "oak", colour only (mode "bgr"), no stream
@@ -31,7 +32,7 @@ class InspectionOakW(Inspection):
     """
     DEFAULTS = dict(
         anchors={"body": {"center": [-0.7, 5.15, -18.5, 0, 0, 0],
-                          "lens": [0, 0, -28, 180, 0, 0],
+                          "lens": [0, 0, -28, 0, 180, 0],
                           "hole_0": [0, 0, 0, 0, 0, 0]}},
         collision_box={"body": [
             {"pose": [0, 2.5, -16.5, 0, 0, 0], "scale": [40, 56, 33], "padding_enabled": True},   # body + clamp below the bar
