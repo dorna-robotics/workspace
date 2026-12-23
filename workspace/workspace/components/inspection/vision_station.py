@@ -259,6 +259,12 @@ class VisionStation:
                               f"{type(ex).__name__}: {ex}")
             raise
 
+    @property
+    def detections(self) -> list:
+        """Names of the detections registered on the server (the ones
+        ``add_detection`` got accepted)."""
+        return list(self._detections)
+
     def add_detection(self, name: str, **detection_preset: Any) -> bool:
         """Register a detection on the server. Returns False in
         simulation, True once the server accepted it.

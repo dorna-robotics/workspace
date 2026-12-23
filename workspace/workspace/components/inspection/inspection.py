@@ -210,8 +210,13 @@ class Inspection:
         """No-arg ``detect`` for the Operator Actions UI — runs the
         default detection (the last one registered, or "default"). In
         sim this returns the canned ``sim_return``; against a real vision
-        server the detection result, or None when it failed. Inherited by
-        every inspection component (module, horizontal, …)."""
+        server the detection result, or None when it failed. A camera with
+        no detection registered says so and leaves the server alone (a
+        run on a missing detection would put the server down). Inherited
+        by every inspection component (module, horizontal, …)."""
+        if not self.vision.simulation and self._default_detection not in self.vision.detections:
+            return (f"no detection registered on {self.name} - the project adds one with "
+                    f"add_detection(name, ...); Detect runs the last one added")
         return self.detect(self._default_detection)
 
     def operator_actions(self) -> list[dict]:
