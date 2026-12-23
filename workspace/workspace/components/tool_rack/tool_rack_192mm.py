@@ -13,7 +13,9 @@ class ToolRack192mm(ToolRack):
             "clb_0": [0, 15, 202, 0, 0, 0]}}, 
         collision_box = 
             {"body":[
-                {"pose":[0, 13.75, (158+48+600)/2, 0.0, 0.0, 0.0], "scale":[65, 92.5+40, 158+48+600], "padding_enabled": True},#[xyzabc] , [lx,ly,lz]
+                # 20 mm margin behind the rack (-y), none on its tool side (+y, where the
+                # arm comes from): a margin there put the arm's unfolded pose in the box
+                {"pose":[0, 3.75, (158+48+600)/2, 0.0, 0.0, 0.0], "scale":[65, 92.5+20, 158+48+600], "padding_enabled": True},#[xyzabc] , [lx,ly,lz]
         ]}
     )
 
