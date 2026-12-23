@@ -5966,6 +5966,36 @@ function nudgeSelectedAnchor(axis, sign) {
     const score = along + lateral * 4;                            // nearest in-line
     if (bestScore === null || score < bestScore) { bestScore = score; bestKey = k; }
   }
+  // Off the edge of a fixture plate: carry on onto the next fixture plate in
+  // that direction (its nearest in-line hole), so a part can walk across the
+  // bench plate by plate.
+  let bestParent = meta.attach.parent_name;
+  if (!bestKey && ai < 2 && window.builderState.components[bestParent]?.type === "fixture_plate") {
+    const qP = new THREE.Quaternion(); parentObj.getWorldQuaternion(qP);
+    const dir = new THREE.Vector3(ai === 0 ? sign : 0, ai === 1 ? sign : 0, 0).applyQuaternion(qP);
+    const curW = parentObj.localToWorld(new THREE.Vector3(cur[0], cur[1], cur[2]));
+    for (const [pn, pm] of Object.entries(window.builderState.components || {})) {
+      if (pn === bestParent || pm?.type !== "fixture_plate") continue;
+      const po = objectsByName.get(pn);
+      const pud = po?.userData || {};
+      const pab = (pud.anchorsBySolid && typeof pud.anchorsBySolid === "object") ? pud.anchorsBySolid : null;
+      const pa = (pab && solidKey && pab[solidKey]) ? pab[solidKey]
+               : (pud.anchors && Object.keys(pud.anchors).length) ? pud.anchors
+               : (pab ? Object.values(pab)[0] : null);
+      if (!po || !pa) continue;
+      for (const [k, arr] of Object.entries(pa)) {
+        if (!Array.isArray(arr) || arr.length < 3) continue;
+        if (pat && !pat.test(k)) continue;
+        const d = po.localToWorld(new THREE.Vector3(arr[0], arr[1], arr[2])).sub(curW);
+        const along = d.dot(dir);
+        if (along < 1e-6) continue;
+        const lateral = d.clone().addScaledVector(dir, -along).length();
+        if (lateral > along * 0.35 + 1e-6) continue;
+        const score = along + lateral * 4;
+        if (bestScore === null || score < bestScore) { bestScore = score; bestKey = k; bestParent = pn; }
+      }
+    }
+  }
   if (!bestKey) {
     showToast(`Move: no anchor ${axis.toUpperCase()}${sign > 0 ? "+" : "−"} of ${curName}`);
     return;
@@ -5980,6 +6010,8 @@ function nudgeSelectedAnchor(axis, sign) {
     } catch (e) { return null; }
   })();
 
+  const __prevParent = meta.attach.parent_name;
+  meta.attach.parent_name = bestParent;
   meta.attach.parent_anchor = bestKey;
   try {
     __snapChildToParentAnchor(
@@ -6007,7 +6039,7 @@ function nudgeSelectedAnchor(axis, sign) {
   } catch (e) {}
 
   try { if (window.__updateConfigPreview) window.__updateConfigPreview(); } catch (e) {}
-  showToast(`${name}: ${curName} → ${bestKey}`);
+  showToast(bestParent !== __prevParent ? `${name}: ${__prevParent} ${curName} → ${bestParent} ${bestKey}` : `${name}: ${curName} → ${bestKey}`);
 }
 
 
