@@ -13,13 +13,14 @@ class CameraFrame:
     strip on its -y face. The frame only: a camera is its own component
     (e.g. ``inspection_oak_w``) attached under the bar at ``mount``. Each post stands on a foot whose inner end
     bolts into the fixture plates' outermost hole row (two M5 holes 25 mm
-    apart, across the bar); the outer end overhangs the plate edge onto
-    the table, with the post on it.
+    apart, across the bar); the outer end steps down one plate thickness
+    (7 mm) past the plate edge onto the table, with the post on it.
 
     Frame (mm), measured off the STEP models: origin at the bench centre
-    line midway between the feet, z = 0 at the foot bottom (the plate's
-    top face), +x along the bar (the -x end carries the wiring box),
-    LED strip on the -y side.
+    line midway between the feet, z = 0 at the table (the outer foot's
+    bottom; the knuckle over the holes sits Z_KNUCKLE higher, on the
+    plate), +x along the bar (the -x end carries the wiring box), LED
+    strip on the -y side.
 
         hole_0..3   the feet's plate holes: back foot (-x) +y / -y,
                     front foot (+x) +y / -y
@@ -32,6 +33,7 @@ class CameraFrame:
     HALF_POSTS = 595.75     # post centres, +/- along x
     HALF_BAR = 610.0        # top bar ends
     FOOT = (481.0, 610.0, 40.0)   # foot from x (abs) .. x, width
+    Z_KNUCKLE = 7.0         # knuckle bottom over the holes = plate top (plate 7 mm thick)
     Z_POST = 12.0           # post bottom (foot top)
     Z_BAR = 926.0           # top bar bottom = post top
     Z_TOP = 956.5           # top bar top
@@ -39,19 +41,19 @@ class CameraFrame:
     def __init__(self, name: str, cfg: dict, workspace, **kwargs):
         h, p, b = self.HALF_HOLES, self.HALF_POSTS, self.HALF_BAR
         f0, f1, fw = self.FOOT
-        zp, zb, zt = self.Z_POST, self.Z_BAR, self.Z_TOP
+        zp, zb, zt, zk = self.Z_POST, self.Z_BAR, self.Z_TOP, self.Z_KNUCKLE
         defaults = dict(
             anchors={"body": {
                 "center": [0, 0, 0, 0, 0, 0], "place": [0, 0, 0, 0, 0, 0], "top": [0, 0, zt, 0, 0, 0],
-                "hole_0": [-h, 12.5, 0, 0, 0, 0], "hole_1": [-h, -12.5, 0, 0, 0, 0],
-                "hole_2": [h, 12.5, 0, 0, 0, 0], "hole_3": [h, -12.5, 0, 0, 0, 0],
+                "hole_0": [-h, 12.5, zk, 0, 0, 0], "hole_1": [-h, -12.5, zk, 0, 0, 0],
+                "hole_2": [h, 12.5, zk, 0, 0, 0], "hole_3": [h, -12.5, zk, 0, 0, 0],
                 "mount": [0, 0, zb, 0, 0, 0]}},
             collision_box={"body": [
                 {"pose": [-p, 0, (zp + zb) / 2, 0, 0, 0], "scale": [30, 30, zb - zp], "padding_enabled": True},     # back post
                 {"pose": [p, 0, (zp + zb) / 2, 0, 0, 0], "scale": [30, 30, zb - zp], "padding_enabled": True},      # front post
                 {"pose": [0, 0, (zb + zt) / 2, 0, 0, 0], "scale": [2 * b, 30, zt - zb], "padding_enabled": True},   # top bar + LED
-                {"pose": [-(f0 + f1) / 2, 0, zp / 2, 0, 0, 0], "scale": [f1 - f0, fw, zp], "padding_enabled": True},  # back foot
-                {"pose": [(f0 + f1) / 2, 0, zp / 2, 0, 0, 0], "scale": [f1 - f0, fw, zp], "padding_enabled": True},   # front foot
+                {"pose": [-(f0 + f1) / 2, 0, (zk + zp) / 2, 0, 0, 0], "scale": [f1 - f0, fw, zp - zk], "padding_enabled": True},  # back foot (from the plate top up; below it is the plate / table)
+                {"pose": [(f0 + f1) / 2, 0, (zk + zp) / 2, 0, 0, 0], "scale": [f1 - f0, fw, zp - zk], "padding_enabled": True},   # front foot
             ]},
         )
         prm = deepcopy(defaults)

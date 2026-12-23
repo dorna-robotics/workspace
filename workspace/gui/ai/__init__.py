@@ -1,1 +1,1 @@
-"""The on-device AI assistant (chat on every page once the unit is logged in)."""
+"""The in-app AI assistant (chat on every page; it runs on Claude Code, claude_cli.py)."""

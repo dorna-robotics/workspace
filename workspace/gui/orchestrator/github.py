@@ -147,7 +147,8 @@ def _repo(name: str, d: str = "", repo: str = "") -> dict:
     from gui.account.client import _http
     tok = account.token()
     if not tok:
-        raise GitError("Log in to use GitHub.")
+        account.register_soon()
+        raise GitError("This system isn't connected to Dorna yet — it connects by itself once it's online.")
     try:
         code, j = _http("POST", "/s/device/api/github/token",
                         {"project": name, **({"repo": repo} if repo else {})}, token=tok,
@@ -156,7 +157,8 @@ def _repo(name: str, d: str = "", repo: str = "") -> dict:
         raise GitError("The Dorna account server can't be reached — check this system's network.")
     if code == 401:
         account.invalidate()
-        raise GitError("This system isn't logged in any more — log in again.")
+        account.register_soon()
+        raise GitError("This system's connection to Dorna was reset — it reconnects by itself; try again in a minute.")
     if code != 200 or not isinstance(j, dict) or not j.get("token"):
         raise GitError((j or {}).get("error") if isinstance(j, dict) else f"the account server answered {code}")
     if repo:                                 # the repository it keeps, whatever the server named
@@ -266,15 +268,19 @@ DORNA_AUTHOR = ("Dorna Robotics", "support@dorna.ai")
 
 
 def _who(email: str) -> List[str]:
-    """The version's author: the logged-in person's own Dorna account — or, when that
-    is a Dorna team account (support on a customer's robot), Dorna Robotics, so no
-    staff member's own name or address lands in a customer's history."""
+    """The version's author: this system (its name, else its ID — the system is the
+    account) — or, on a Dorna system, Dorna Robotics. A person's email given by an
+    older caller is used only when the system isn't known yet."""
     from gui.account import account
     if (account.status() or {}).get("is_admin"):
         name, email = DORNA_AUTHOR
     else:
-        email = email or "workspace@dorna.ai"
-        name = email.split("@")[0]
+        sy = account.system()
+        if sy.get("id"):
+            name, email = sy["label"], f"{sy['id']}@systems.dorna.ai"
+        else:
+            email = email if email and "@" in email else "workspace@dorna.ai"
+            name = email.split("@")[0]
     return ["-c", f"user.name={name}", "-c", f"user.email={email}"]
 
 
@@ -669,7 +675,7 @@ def _first_pass(orch) -> None:
             said = first_version(P.project_dir(ws), name, email)
         except GitError as e:
             msg = str(e)
-            if any(w in msg for w in ("Log in", "logged in", "can't be reached", "isn't connected")):
+            if any(w in msg for w in ("isn't connected", "was reset", "can't be reached")):
                 print(f"[github] first versions paused: {msg}")
                 return                           # the next kick tries again
             said = f"skipped: {msg}"

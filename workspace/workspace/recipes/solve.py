@@ -66,6 +66,28 @@ PLANNER_PADDING = 10.0
 
 BD_CANDIDATES = (50, 75, 100, 125, 150, 175, 200, 250, 300, 350)
 
+# A "normal" arm pose at a station: the elbow (j2) neither stretched near
+# the arm's full reach nor folded tight. Measured on falcon_50ml_test, a
+# bench that runs well: |j2| from ~50 (syringe, cap holder: reaching out)
+# to ~121 (barcode reader: folded in), most stations 90-105. Reach alone
+# is not enough: the first base_distance that reaches can leave the arm
+# cramped (a 50 mm cap bin) or at full stretch, slow and imprecise.
+ELBOW_BAND = (50.0, 125.0)      # |j2| inside this is a normal pose
+ELBOW_AIM = 90.0                # the sweep picks the pose nearest this
+
+
+def _elbow(robj):
+    J = getattr(robj, "ref_joints", None)
+    return abs(float(J[2])) if J is not None and len(J) > 2 else None
+
+
+def _posture(elbow):
+    if elbow is None:
+        return "pose ?"
+    lo, hi = ELBOW_BAND
+    word = "stretched" if elbow < lo else "folded" if elbow > hi else "normal"
+    return f"elbow {elbow:.0f} deg ({word})"
+
 
 def _load_yaml_j2(path):
     text = open(path).read()
@@ -356,22 +378,34 @@ def solve(project_dir, skeleton_path=None, port=5999):
         # ── kinematics: declared values first, then the sweep ──
         la0 = kw.get("left_approach", True)
         bd0 = kw.get("base_distance")
+        # The declared values stand when they reach AND leave the arm in a
+        # normal pose (ELBOW_BAND). Otherwise every (la, bd) that reaches
+        # is tried and the one nearest ELBOW_AIM wins: the declared
+        # approach first, a smaller move from the declared distance next.
         hit, robj = None, _try_boot(cls, ws, core, comp, kw)
-        if robj is not None:
+        e0 = _elbow(robj) if robj is not None else None
+        if robj is not None and (e0 is None or ELBOW_BAND[0] <= e0 <= ELBOW_BAND[1]):
             hit = (la0, bd0, "declared")
         else:
             probe = dict(kw)
             probe.setdefault("rail_step", 25)
             probe["rail_span"] = kw.get("rail_span", 1)
+            best = None
             for la in (la0, not la0):
                 for bd in BD_CANDIDATES:
                     probe["left_approach"], probe["base_distance"] = la, bd
-                    robj = _try_boot(cls, ws, core, comp, probe)
-                    if robj is not None:
-                        hit = (la, bd, "swept")
-                        break
-                if hit:
-                    break
+                    r_ = _try_boot(cls, ws, core, comp, probe)
+                    el = _elbow(r_) if r_ is not None else None
+                    if r_ is None or el is None:
+                        continue
+                    key = (abs(el - ELBOW_AIM), la != la0, abs(bd - (bd0 or bd)))
+                    if best is None or key < best[0]:
+                        best = (key, la, bd, r_)
+            if best is not None and (robj is None or best[0][0] < abs(e0 - ELBOW_AIM)):
+                _, la, bd, robj = best
+                hit = (la, bd, "swept" if e0 is None else f"was {bd0}, {_posture(e0)}")
+            elif robj is not None:
+                hit = (la0, bd0, "declared")
         if hit is None:
             sol = comp.assembly.get("body") or next(iter(comp.assembly.values()))
             anchor = "place" if "place" in sol.anchors else "center"
@@ -382,7 +416,7 @@ def solve(project_dir, skeleton_path=None, port=5999):
 
         la, bd, how = hit
         kw["left_approach"], kw["base_distance"] = la, bd if bd is not None else kw.get("base_distance")
-        if how == "swept":
+        if how != "declared":
             # the sweep succeeded WITH these rail params — they are part
             # of the answer, not incidental
             kw["rail_step"] = kw.get("rail_step", 25)
@@ -393,7 +427,7 @@ def solve(project_dir, skeleton_path=None, port=5999):
         try:
             solid, anchors = _probe_anchors(robj, comp)
         except Exception as ex:
-            print(f"{name:22s} la={str(la):5s} bd={kw['base_distance']!s:>4s} ({how})   "
+            print(f"{name:22s} la={str(la):5s} bd={kw['base_distance']!s:>4s} ({how}) {_posture(_elbow(robj))}   "
                   f"geometry probe failed: {type(ex).__name__}")
             solved[name] = {"class": e["class"], "kwargs": kw}
             continue
@@ -426,7 +460,7 @@ def solve(project_dir, skeleton_path=None, port=5999):
                         f"({note}; incl {MARGIN:.0f} margin)")
         else:
             geom = f"ray clear (incl {MARGIN:.0f} margin)"
-        print(f"{name:22s} la={str(la):5s} bd={kw['base_distance']!s:>4s} ({how})   {geom}")
+        print(f"{name:22s} la={str(la):5s} bd={kw['base_distance']!s:>4s} ({how}) {_posture(_elbow(robj))}   {geom}")
         solved[name] = {"class": e["class"], "kwargs": kw}
 
     print(f"\nGeometry notes (all numbers include the {MARGIN:.0f} mm margin):")

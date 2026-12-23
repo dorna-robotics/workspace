@@ -1,5 +1,6 @@
 """The assistant's per-person settings on this system: which actions it asks
-the user to approve first (the account menu's "AI approvals").
+the user to approve first (Settings, AI, Approvals). The chat (Claude Code,
+through mcp.py) and Dorna AI (agent.py) both follow it.
 
     all      ask before every action that needs it (the default)
     careful  ask before the robot moves, a device changes, or anything that

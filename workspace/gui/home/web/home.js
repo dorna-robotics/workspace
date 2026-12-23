@@ -3,9 +3,8 @@
 // A card opens the project's HMI (the pendant) — the card or its Open
 // button; launching and running happen there. The name renames on double-click; the ⋯ button and
 // a right-click open the card menu: Make a copy, Rename, Delete. GitHub is the card's own button.
-// Logged in (/account/api/status — gui/account) adds New project, Import
-// and the Developer button; logged out is the offline mode: run the
-// projects that are here.
+// New project, Import and the Developer button are always there: there is
+// no sign-in (the system is the account), and they work offline too.
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isWaiting, fmtUptime, esc,
          connectStatusWS, getToken } from "/orchestrator/api.js";
 import { toast } from "/vendor/messages.js";
@@ -42,17 +41,12 @@ async function home(path, opts = {}) {
   return j;
 }
 
-// ---- account: logged in or the offline mode ----
+// ---- account: none to log in to (the system is the account) ----
 async function refreshAccount() {
-  let next = false;
-  try {
-    const r = await fetch("/account/api/status", { cache: "no-store" });
-    if (r.ok) next = !!(await r.json()).logged_in;
-  } catch { /* no account module, or offline: logged out */ }
+  const next = true;                     // project management works offline too
   if (next === loggedIn && document.body.dataset.account) return;
   loggedIn = next;
   document.body.dataset.account = loggedIn ? "in" : "out";
-  // Offline: run existing projects only — no new, import, copy, rename, delete.
   $("btnNew").hidden = !loggedIn;
   $("btnImport").hidden = !loggedIn;
   cardHtml.clear();
@@ -160,12 +154,9 @@ function render() {
   $("projCount").textContent = projects.length ? String(projects.length) : "";
   if (!projects.length) {
     if (!listed) return;                 // not "No projects yet" before the first listing is in
-    grid.innerHTML = loggedIn
-      ? `<div class="home-empty"><h3>No projects yet</h3>
+    grid.innerHTML = `<div class="home-empty"><h3>No projects yet</h3>
       <p>Start one for a Core 500 or Core 1000, or bring one in from GitHub, a zip or a folder with Import (top right).</p>
-      <button class="btn btn-primary" id="emptyNew">New project</button></div>`
-      : `<div class="home-empty"><h3>No projects yet</h3>
-      <p>Log in (top right) to create or import a project. Without logging in, this system runs the projects it already has.</p></div>`;
+      <button class="btn btn-primary" id="emptyNew">New project</button></div>`;
     $("emptyNew")?.addEventListener("click", openNew);
     cardHtml.clear();
     return;

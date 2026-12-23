@@ -191,6 +191,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 
 .side .panel { padding: var(--space-4); }
 .side .section-label { margin-bottom: var(--space-3); }
+#jogPanel .jog-btns { grid-template-columns: minmax(0, 1fr); }
+#jogPanel #jogNote { margin-top: var(--space-3); font-size: var(--text-sm); }
 .kill { width: 100%; min-height: 52px; justify-content: center; font-size: var(--text-lg); font-weight: 700; }
 .kill-hint { font-size: var(--text-xs); color: var(--muted); margin-top: var(--space-2); text-align: center; }
 .modeline { display: flex; align-items: center; gap: var(--space-3); justify-content: space-between; }
@@ -334,6 +336,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
           </div>
           <svg class="trace" data-in7-trace viewBox="0 0 300 28" preserveAspectRatio="none"><line class="base" x1="0" y1="24" x2="300" y2="24"/><path d=""/></svg>
         </div>
+        <div class="panel" id="jogPanel" hidden></div>
         <div class="panel">
           <div class="section-label">Log</div>
           <div class="log" id="log"></div>
@@ -887,7 +890,7 @@ function pointTodo(s, pt, i) {
   } else {
     items.push(`Mount the calibration block ${by} on the point marked in the picture (${plate}).`);
   }
-  items.push(`Step back. The arm touches the calibration block with the ${PROBE[pt.probe]} and measures it.`);
+  items.push(`The arm touches the calibration block with the ${PROBE[pt.probe]} and measures it.`);
   return items;
 }
 
@@ -962,9 +965,6 @@ function renderCard() {
       <div class="btn-pair"><button class="btn" id="btnStepRelease" title="Unlock the tool changer: whatever is on it comes free, hold it">Release tool</button>
       <button class="btn" id="btnStepAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button></div></div>
       <div class="row" id="stepToolNote" hidden></div></div>` : ""}
-    ${runOpen && !halted ? `<div class="tool-row jog-row"><div class="card-foot"><div class="muted card-foot-lbl">Move the arm · ${JOG_MM} mm steps</div>
-      <div class="jog-btns">${JOG_AXES.map(([a, t]) => `<div class="btn-pair"><button class="btn" data-jog="${a}" data-dir="-1" title="${t} −${JOG_MM} mm">${t} −</button><button class="btn" data-jog="${a}" data-dir="1" title="${t} +${JOG_MM} mm">${t} +</button></div>`).join("")}</div></div>
-      <div class="row muted" id="jogNote">X, Y and Z move the tool in a straight line. Rail moves the whole arm. The next step starts from wherever the arm is.</div></div>` : ""}
     <div class="statusline ${r?.state === "failed" ? "failed" : ""}">${stline}</div>
     <div class="actions">
       <button class="btn btn-primary btn-lg" id="btnPrimary">${busy ? `<span class="spin on-fill"></span>Working…` : esc(r?.state === "failed" ? "Retry" : primary)}</button>
@@ -984,7 +984,12 @@ function renderCard() {
   pb.onclick = onPrimary;
   $("#btnSkip") && ($("#btnSkip").onclick = () => finish({ state: "skipped" }, true));
   $("#btnSkipSt") && ($("#btnSkipSt").onclick = skipStation);
-  $$("[data-jog]", card).forEach(b => b.onclick = () => jog(b.dataset.jog, Number(b.dataset.dir)));
+  const jp = $("#jogPanel");
+  jp.hidden = !(runOpen && !halted);
+  jp.innerHTML = jp.hidden ? "" : `<div class="section-label">Move the arm · ${JOG_MM} mm steps</div>
+    <div class="jog-btns">${JOG_AXES.map(([a, t]) => `<div class="btn-pair"><button class="btn" data-jog="${a}" data-dir="-1" title="${t} −${JOG_MM} mm">${t} −</button><button class="btn" data-jog="${a}" data-dir="1" title="${t} +${JOG_MM} mm">${t} +</button></div>`).join("")}</div>
+    <div class="row muted" id="jogNote">X, Y and Z move the tool in a straight line. Rail moves the whole arm. The next step starts from wherever the arm is.</div>`;
+  $$("[data-jog]", jp).forEach(b => { b.onclick = () => jog(b.dataset.jog, Number(b.dataset.dir)); if (busy || jogging) { b.disabled = true; b.title = "Working…"; } });
   if (toolStep) {
     const ta = $("#btnStepAttach"), tr = $("#btnStepRelease"), tn = $("#stepToolNote");
     ta.onclick = () => toolIO("attach", ta, tr, tn);

@@ -1,0 +1,322 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.4.0",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2508
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 838,
+      "max": [
+        4.099999904632568,
+        1.600000023841858,
+        4.099999904632568
+      ],
+      "min": [
+        -4.099999904632568,
+        0,
+        -4.099999904632568
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 838
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 8154
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2171,
+      "max": [
+        1.924193024635315,
+        2.009999990463257,
+        2.749798059463501
+      ],
+      "min": [
+        -1.9249999523162842,
+        0.5099999904632568,
+        -2.749798059463501
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2171
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2346
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 886,
+      "max": [
+        1.9249999523162842,
+        1,
+        2.7925429344177246
+      ],
+      "min": [
+        -1.9249999523162842,
+        0.6000000238418579,
+        -2.7925429344177246
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 886
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2772
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1024,
+      "max": [
+        5,
+        3.450000047683716,
+        7.099999904632568
+      ],
+      "min": [
+        -5,
+        1.2000000476837158,
+        -7.099999904632568
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1024
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 2380
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 2380,
+      "byteLength": 7383
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 9763,
+      "byteLength": 2173
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 11936,
+      "byteLength": 2930
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "vortex_genie_top_sbs_rot90.glb.bin",
+      "byteLength": 14866
+    }
+  ],
+  "materials": [
+    {
+      "name": "Powder_Coat_-_Rough_(Black)",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.09803921568627451,
+          0.09803921568627451,
+          0.09803921568627451,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Paint_-_Enamel_Glossy_(Black)",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.09803921568627451,
+          0.09803921568627451,
+          0.09803921568627451,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Steel_-_Satin",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.6274509803921569,
+          0.6274509803921569,
+          0.6274509803921569,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Plastic_-_Matte_(White)",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.9647058823529412,
+          0.9647058823529412,
+          0.9529411764705882,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "SBS Plate Adapter - Vortexer 90",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 0,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 4,
+            "NORMAL": 5
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 3,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 1,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 7,
+            "NORMAL": 8
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 6,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 2,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 10,
+            "NORMAL": 11
+          },
+          "mode": 4,
+          "material": 3,
+          "indices": 9,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 3,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "SBS Plate Adapter - Vortexer 90",
+      "rotation": [
+        0.7071068286895752,
+        0,
+        0,
+        0.7071068286895752
+      ],
+      "scale": [
+        10,
+        10,
+        10
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_draco_mesh_compression",
+    "KHR_materials_specular"
+  ],
+  "extensionsRequired": [
+    "KHR_draco_mesh_compression"
+  ]
+}

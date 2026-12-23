@@ -187,7 +187,7 @@ def import_project(orch, link: str, name: str = "", label: str = "", github: boo
     dorna = owner.lower() == DORNA_ORG and bool(prefix)
     if owner.lower() == DORNA_ORG and not dorna:
         raise ValueError("That repository is in Dorna's organization but not this system's account — "
-                         "log in to the account it belongs to.")
+                         "import it on the system it belongs to.")
     project = repo[len(prefix):] if dorna else repo
     if dorna:
         # the name IS the repository (<account>_<name>): every system that has
