@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 575088
+      "count": 575262
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 174686,
+      "count": 174834,
       "max": [
         3.5,
         7.559999942779541,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 174686
+      "count": 174834
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 558960
+      "byteLength": 559113
     }
   ],
   "buffers": [
     {
       "uri": "decapper_vacutainer.glb.bin",
-      "byteLength": 558960
+      "byteLength": 559113
     }
   ],
   "materials": [

@@ -11,20 +11,26 @@ class DecapperVacutainer(Decapper):
     new decapper base (the adapter of decapper_two_slot_falcon_50ml).
 
     A McMaster 6220K102 parallel air gripper on the 40 x 68 mm adapter
-    plate; each jaw (23 x 25 x 11.25 block) carries two 8 mm posts
-    (35 mm tall), and the four posts close around one tube slot. Fusion:
-    "Vacutainer single decapper" (Decapping Station 1 on "decapper adapter").
+    plate; each jaw (31 x 25 x 11.25 block) reaches 9 mm past the gripper
+    finger toward the slot, like the 2 mL autosampler jaws: the 8 mm gap
+    between the jaws is a floor for the 12 mm tube, and the jaws meeting
+    limits how far the posts can close. Each jaw carries two 8 mm posts
+    (35 mm tall); the four posts close around one tube slot and grip the
+    tube body (not the cap). Fusion: "Vacutainer single decapper"
+    (Decapping Station 1 on "decapper adapter").
 
     Measured off decapper_vacutainer.glb (mm, origin at the mounting
     face = adapter bottom, centered in XY):
 
         body    82.8 x 40.0, x -47.8..35 (air fittings on -x), z 0..75.6
         base    adapter z 0..7.8, gripper from z 5.5
-        jaws    x +/-(12..35), y +/-12.5, z 29.25..40.5 (jaw top)
-        posts   dia 8 at (+/-18.5, +/-6), z 40.5..75.5, each over an
+        jaws    x +/-(4..35), y +/-12.5, z 29.25..40.5 (jaw top);
+                8 mm gap between them (tube floor)
+        posts   dia 8 at (+/-10.5, +/-6), z 40.5..75.5, each over an
                 91290A196 socket head screw whose tip stands to z=75.6
-        slot    one, centered on (0, 0): 15.45 mm from center to the
-                posts as modelled (jaws open)
+        slot    one, centered on (0, 0): 8.1 mm from center to the posts
+                as modelled (jaws open, dia 16.2 opening); the jaws meet
+                at a dia 8.2 opening, so a 12 mm tube body is gripped
         holes   dia 5 at (0, +/-12.5), z=0 — on the 25 mm fixture grid,
                 same as the Falcon two-slot decapper
 
