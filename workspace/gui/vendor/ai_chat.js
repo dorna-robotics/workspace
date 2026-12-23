@@ -138,7 +138,7 @@
         <button class="ai-iconbtn ai-mic" type="button" aria-label="Talk" aria-pressed="false">${MIC_ICON}</button>
         <button class="btn btn-primary btn-sm ai-send" type="button" title="Send (Enter)" aria-label="Send">Send</button>
       </div>
-      <div class="ai-bar"><button class="ai-iconbtn ai-speak" type="button" aria-pressed="false">${SPEAKER_ICON}<span>Read aloud</span></button>
+      <div class="ai-bar">
         <select class="ai-sel ai-model" title="Model" aria-label="Model"></select>
         <select class="ai-sel ai-effort" title="Effort: how hard it thinks before answering" aria-label="Effort"></select>
         <button class="ai-iconbtn ai-ultra" type="button" aria-pressed="false" title="Ultracode: runs many agents at once for big jobs. Slower and uses more of your Claude plan.">Ultracode</button>
@@ -892,8 +892,8 @@
   // The mic dictates into the box (the words show as they are heard) and
   // sends when you stop talking; an answer to a spoken question is read
   // aloud, then the mic listens again — a conversation, until you press the
-  // mic or Stop, or type. "Read aloud" reads every answer.
-  const micBtn = $(".ai-mic"), speakBtn = $(".ai-speak"), SPEAK_KEY = "ws_ai_speak";
+  // mic or Stop, or type. (A "Read aloud" button for every answer is off for now.)
+  const micBtn = $(".ai-mic");
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const tts = window.speechSynthesis;
   let rec = null, listening = false, talking = false;   // talking: in a spoken back-and-forth
@@ -902,10 +902,6 @@
     micBtn.title = !Rec ? "Talking needs a browser with speech recognition (Chrome, Edge or Safari)"
       : "The microphone only works over https or on this system itself (localhost)";
   } else micBtn.title = "Talk — sends when you stop";
-  speakBtn.hidden = !tts;
-  const setSpeak = (on) => { speakBtn.setAttribute("aria-pressed", String(on)); speakBtn.title = on ? "Stop reading answers aloud" : "Read answers aloud"; ls.set(SPEAK_KEY, on ? "1" : "0"); };
-  setSpeak(ls.get(SPEAK_KEY) === "1");
-  speakBtn.onclick = () => { const on = speakBtn.getAttribute("aria-pressed") !== "true"; setSpeak(on); if (!on) tts?.cancel(); };
   function setListening(on) {
     listening = on;
     micBtn.setAttribute("aria-pressed", String(on));
@@ -951,7 +947,7 @@
   }
   function speakAnswer(el) {
     const again = talking;
-    if (!tts || !el || !(again || speakBtn.getAttribute("aria-pressed") === "true")) { talking = false; return; }
+    if (!tts || !el || !again) { talking = false; return; }
     const text = spoken(el);
     if (!text) { if (again) listen(); return; }
     tts.cancel();
