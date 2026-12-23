@@ -10,16 +10,17 @@ class gripperSBSTop(Gripper):
     plate from above, along y.
 
     Measured off gripper_sbs_top.glb (mm, origin at the mounting plate
-    bottom = tool changer face, centered in XY): 64 x 114 x 86.
-        mounting plate + adapter  z 0..36 (same base as gripper_sbs_width)
-        jaws    y +/-(50.5..57), x +/-32, z 37..86 (jaw tips)
-        pads    z 80.5..85.5 (tcp at their middle, z 83)
+    bottom = tool changer face, centered in XY): 64 x 114 x 88.5.
+        mounting plate  z 0..9 (9 mm robot mounting plate; gripper_sbs_width has 6.5)
+        adapter         z 9..16.8, gripper above it
+        jaws    y +/-(50.5..57), x +/-32, z 39.5..88.5 (jaw tips)
+        pads    z 83..88 (tcp at their middle, z 85.5)
     """
     DEFAULTS = dict(
-        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp":[0, 0, 83+2.5, 0, 0, 0], "tip": [0, 0, 86+2.5, 0, 0, 0]}},
+        anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "tcp":[0, 0, 85.5+2.5, 0, 0, 0], "tip": [0, 0, 88.5+2.5, 0, 0, 0]}},
         collision_box = 
             {"body":[
-                {"pose":[0, 0, (86+2.5)/2, 0.0, 0.0, 0.0], "scale":[64, 114, 86+2.5]},#[xyzabc] , [lx,ly,lz]
+                {"pose":[0, 0, (88.5+2.5)/2, 0.0, 0.0, 0.0], "scale":[64, 114, 88.5+2.5]},#[xyzabc] , [lx,ly,lz]
         ]},
         #cfg
         has_tool_changer = False,

@@ -7,40 +7,40 @@
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 494508
+      "count": 497466
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 155031,
+      "count": 155701,
       "max": [
         3.200042963027954,
         5.699757099151611,
-        8.599928855895996
+        8.849928855895996
       ],
       "min": [
         -3.200366973876953,
         -5.699703216552734,
-        -0.00007100000220816582
+        -0.00009999999747378752
       ]
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 155031
+      "count": 155701
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 478647
+      "byteLength": 481961
     }
   ],
   "buffers": [
     {
       "uri": "gripper_sbs_top.glb.bin",
-      "byteLength": 478647
+      "byteLength": 481961
     }
   ],
   "materials": [
