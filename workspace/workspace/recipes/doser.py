@@ -6,7 +6,11 @@ import time
 
 class DosingSite(DipSite):
     """A dip site over a HOLDER (an adapter plate): the verbs act on
-    whatever sits at its ``place`` — see ``recipes/dip.py``."""
+    whatever sits at its ``place`` — see ``recipes/dip.py``.
+
+    ``holder=False``: the component is itself the target, for a part
+    that stands straight on the table with no adapter under it (a tip
+    waste bag on the fixture plate)."""
     DEFAULTS = dict(
         # ref joints
         target_offset=[0, 0, 150, 0, 180, 0],
@@ -15,7 +19,8 @@ class DosingSite(DipSite):
         rail_span=5, # 10        
     )
 
-    def __init__(self, workspace, core, component, **kwargs):
+    def __init__(self, workspace, core, component, holder=True, **kwargs):
+        self.holder = holder
         # prm
         prm = deepcopy(Recipe.DEFAULTS) # default
         merge(prm, self.DEFAULTS) # self
@@ -43,7 +48,7 @@ class DosingSite(DipSite):
         stop sits 4 mm above the tip so the press-on leg is a longer,
         gentler slow segment.
         """
-        component, solid_name = self._resolve_attached_component()
+        component, solid_name = self._dip_target()
 
         # motion
         if not self.pick(anchor=anchor, solid_name=solid_name, component=component, padding=padding, gap=gap, trigger_io=False, soft_approach=True, **kwargs):
@@ -61,7 +66,7 @@ class DosingSite(DipSite):
         ends homed either way.
         """
         self._wire_verb("eject_tip", anchor)
-        component, solid_name = self._resolve_attached_component()
+        component, solid_name = self._dip_target()
 
         # find the pipette
         pipette = self.core.current_tool()
@@ -91,7 +96,7 @@ class DosingSite(DipSite):
 
 
     def _dip_target(self):
-        return self._resolve_attached_component()
+        return self._resolve_attached_component() if self.holder else (self.component, "body")
 
     def aspirate(self, vol, speed=200, **kwargs):
         """Aspirate ``vol`` µL at ``speed`` µL/s.
