@@ -1,0 +1,317 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.4.0",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 60750
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 19527,
+      "max": [
+        4.300000190734863,
+        9.300000190734863,
+        20.80500030517578
+      ],
+      "min": [
+        -4.300000190734863,
+        -1.2000000476837158,
+        0.6000000238418579
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 19527
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 159966
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 51011,
+      "max": [
+        4.049837112426758,
+        9.049347877502441,
+        20.7549991607666
+      ],
+      "min": [
+        -4.049837112426758,
+        -1.2000000476837158,
+        0.019999999552965164
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 51011
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 4200
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1420,
+      "max": [
+        3.25,
+        3.25,
+        0.6000000238418579
+      ],
+      "min": [
+        -3.25,
+        -3.25,
+        0
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1420
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1476
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 502,
+      "max": [
+        4.851043224334717,
+        9.839734077453613,
+        20.30500030517578
+      ],
+      "min": [
+        -4.851043224334717,
+        0.1602659970521927,
+        1.3310420513153076
+      ]
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 502
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 56028
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 56028,
+      "byteLength": 151144
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 207172,
+      "byteLength": 3775
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 210947,
+      "byteLength": 1472
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "rack_tip_waste_bag_192.glb.bin",
+      "byteLength": 212419
+    }
+  ],
+  "materials": [
+    {
+      "name": "Steel_-_Satin",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.6274509803921569,
+          0.6274509803921569,
+          0.6274509803921569,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Opaque(192,192,192)",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.7529411764705882,
+          0.7529411764705882,
+          0.7529411764705882,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Opaque(160,160,160)",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.6274509803921569,
+          0.6274509803921569,
+          0.6274509803921569,
+          1
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    },
+    {
+      "name": "Glass_(Clear)",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.85,
+          0.92,
+          1,
+          0.3
+        ],
+        "metallicFactor": 0
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "wastetipholder",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 0,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 4,
+            "NORMAL": 5
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 3,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 1,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 7,
+            "NORMAL": 8
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 6,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 2,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 10,
+            "NORMAL": 11
+          },
+          "mode": 4,
+          "material": 3,
+          "indices": 9,
+          "extensions": {
+            "KHR_draco_mesh_compression": {
+              "bufferView": 3,
+              "attributes": {
+                "POSITION": 0,
+                "NORMAL": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "wastetipholder",
+      "scale": [
+        10,
+        10,
+        10
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_draco_mesh_compression",
+    "KHR_materials_specular"
+  ],
+  "extensionsRequired": [
+    "KHR_draco_mesh_compression"
+  ]
+}
