@@ -31,9 +31,19 @@ import py_trees
 # ReplanRequested propagates from apply_effects when an Action with
 # non-deterministic eff picks a non-default branch — see dsl._DSLActionLeaf.
 from workspace.bt.engine import ReplanRequested
+from workspace.runtime import ErrTrip, RobotFault
 
 
 log = logging.getLogger(__name__)
+
+
+def back_out(fault: RobotFault) -> None:
+    """The default fault recovery (Action.on_fault): an ErrTrip that
+    carries a back-out (Recipe.touch fills it) is driven out along its
+    commanded waypoints by its recipe (Recipe.back_out); anything else
+    moves nothing."""
+    if isinstance(fault, ErrTrip) and fault.back_out:
+        fault.back_out["recipe"].back_out(fault)
 
 
 @dataclass
@@ -143,6 +153,56 @@ class RecipeAction(WorkspaceBehaviour):
         self._exc: Optional[BaseException] = None
         self._started_at: float = 0.0
         self._held: bool = False
+
+    def _pause_on_raise(self, ex: BaseException) -> None:
+        """Trigger 5 of project-guide "What triggers Pause": the error,
+        with the action's name, on the timeline at level error — and
+        the pause. ``pause()`` is a no-op on a killed runtime."""
+        rt = getattr(self.ctx, "runtime", None)
+        step = getattr(rt, "step", None)
+        pause = getattr(rt, "pause", None)
+        if callable(step):
+            step(
+                f"{self.name}: {type(ex).__name__}: {ex} — fix the cause, then "
+                f"Resume (replans from here), or Park / Kill",
+                level="error",
+            )
+        if callable(pause):
+            pause()
+
+    def _robot_fault(self, fault: RobotFault, on_fault: Callable[[RobotFault], None]) -> bool:
+        """The one rule for a RobotFault (workspace.runtime) out of a
+        leaf — a robot command that did not finish (Runtime.call raises
+        it on a BT action's thread):
+
+          1. the held motion tail is DROPPED, never run — it starts
+             where the robot no longer is;
+          2. ``on_fault(fault)`` recovers — the action's own
+             (Action.on_fault; default ``back_out``). A fault in the
+             recovery stops it: the robot stays where it halted;
+          3. the run pauses with the fault on the timeline. Resume
+             replans from the observed state; nothing is sent again.
+
+        Returns False (the leaf failed)."""
+        log.warning("BT leaf FAULT: %s — %s: %s", self.name, type(fault).__name__, fault)
+        try:
+            core = self.ctx.workspace.components.get("core")
+            if core is not None:
+                core.tail_consume()
+        except Exception:
+            log.warning("BT leaf: motion-tail drop failed", exc_info=True)
+        try:
+            on_fault(fault)
+        except RobotFault as again:
+            log.warning("BT leaf FAULT: %s — recovery stopped: %s: %s",
+                        self.name, type(again).__name__, again)
+            step = getattr(getattr(self.ctx, "runtime", None), "step", None)
+            if callable(step):
+                step(f"{self.name}: recovery stopped — {type(again).__name__}: {again}", level="error")
+        except Exception:
+            log.warning("BT leaf FAULT: %s — recovery raised", self.name, exc_info=True)
+        self._pause_on_raise(fault)
+        return False
 
     def uses_robot(self) -> bool:
         """Does this leaf move the robot? The engine's Park path waits

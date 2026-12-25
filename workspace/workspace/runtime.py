@@ -46,6 +46,54 @@ class ParkRequested(Exception):
     """Raised to gracefully park the workflow — finish current action, run trigger:park handler, then exit."""
 
 
+class RobotFault(BaseException):
+    """A robot command came back negative on a BT action's thread
+    (Runtime.call): the motion did not finish. BaseException, like
+    ActionCancelled: a recipe's ``except Exception`` must not swallow
+    it — it unwinds to the action framework, which owns the recovery
+    (RecipeAction._robot_fault): drop the held motion tail, the
+    action's ``on_fault`` or the default back-out, then pause.
+
+    ``code`` the controller's stat, ``cmd`` the command. The recipe that
+    ran the motion fills the rest where it knows them (Recipe.touch):
+    ``owner`` (recipe class), ``phase`` ("approach" / "exit"),
+    ``group`` (index), and for an ErrTrip ``back_out`` — the commanded
+    waypoints to drive, in order, with the recipe that drives them
+    (Recipe.back_out)."""
+
+    def __init__(self, code, cmd=""):
+        self.code = int(code)
+        self.cmd = str(cmd)
+        self.owner = None
+        self.phase = None
+        self.group = None
+        self.back_out = None      # {"recipe", "points", "tool_pose"} — ErrTrip only
+        super().__init__(code, cmd)
+
+    def __str__(self):
+        where = " ".join(str(v) for v in (self.owner, self.phase,
+                                          None if self.group is None else f"group {self.group}") if v)
+        return f"{self.cmd} returned {self.code}" + (f" ({where})" if where else "")
+
+
+class ErrTrip(RobotFault):
+    """Stat ERR_HALT_STAT: the motion's err limits (``err=``) halted it
+    — the joint lagged its setpoint (a collision, a jam). The robot is
+    healthy and stopped on the path; the back-out drives it out along
+    the commanded waypoints."""
+    CODE = -700
+
+
+class RobotAlarm(RobotFault):
+    """Any other negative stat (-600 halted / alarm, refusals): the
+    robot is not moved by the framework."""
+
+
+def robot_fault(code, cmd="") -> RobotFault:
+    """The fault for a negative stat — the one mapping."""
+    return (ErrTrip if int(code) == ErrTrip.CODE else RobotAlarm)(code, cmd)
+
+
 @dataclass
 class RTStatus:
     state: RTState = RTState.IDLE
@@ -1720,6 +1768,14 @@ class Runtime:
             # block here.
             if not self._is_workflow_thread():
                 return result
+            # On a BT action's thread the fault RAISES: the action
+            # framework owns the recovery (RecipeAction._robot_fault —
+            # drop the held tail, back out, pause; Resume replans from
+            # the observed state). Nothing is sent again.
+            if getattr(threading.current_thread(), "_bt_leaf", None) is not None:
+                raise robot_fault(result, getattr(fn, "__name__", "robot command"))
+            # No action around this call (a script on the workflow
+            # thread): pause, wait for the operator, send it again.
             # Alarm — pause and wait for user to clear and resume.
             # Logged at ``info`` (timeline only, no banner / no audio /
             # no desktop notification). The Devices panel owns the

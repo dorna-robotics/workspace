@@ -101,7 +101,9 @@ from workspace.bt.behaviours import (
     PredicateCondition,
     RecipeAction,
     WorkspaceContext,
+    back_out,
 )
+from workspace.runtime import RobotFault
 from workspace.planner.route import State
 
 
@@ -1265,6 +1267,20 @@ class Action:
         # {"none": None}; matching that for the no-op case.
         return "none"
 
+    def on_fault(self, fault: RobotFault) -> None:
+        """The recovery when a robot command of this action did not
+        finish (``fault``: workspace.runtime.RobotFault — ErrTrip for an
+        err halt, RobotAlarm for the rest; ``code``, ``cmd``, ``owner``,
+        ``phase``, ``group``). Called by the framework after it dropped
+        the held motion tail and before it pauses the run; Resume then
+        replans from the observed state.
+
+        Default: an ErrTrip backs out along its commanded waypoints
+        (Recipe.back_out); a RobotAlarm moves nothing. Override to
+        recover differently — ``super().on_fault(fault)`` keeps the
+        back-out."""
+        back_out(fault)
+
     def param_iter(self, state: State) -> Iterable[Tuple[Any, ...]]:
         """Yield candidate parameter tuples for the planner.
 
@@ -1629,9 +1645,16 @@ class _DSLActionLeaf(RecipeAction):
         replan, no pause: bt-framework-guide "execute() returns False");
         ``RecipeUnavailable`` stays fatal; ``KillRequested`` and
         ``ActionCancelled`` are control flow and pass through.
+
+        A ``RobotFault`` — a robot command that did not finish — is the
+        one other rule (RecipeAction._robot_fault): the held tail is
+        dropped, not run, the action's ``on_fault`` recovers (default:
+        an ErrTrip backs out), then the same pause.
         """
         try:
             return self._execute_steps()
+        except RobotFault as fault:
+            return self._robot_fault(fault, self._instance.on_fault)
         except RecipeUnavailable as ex:
             # FATAL, NOT REPLANNABLE — see RecipeUnavailable. Same exit
             # as a "killed" return: stop the run and state the cause,
@@ -1655,22 +1678,6 @@ class _DSLActionLeaf(RecipeAction):
             self._settle_motion_tail()
             self._pause_on_raise(ex)
             return False
-
-    def _pause_on_raise(self, ex: BaseException) -> None:
-        """Trigger 5 of project-guide "What triggers Pause": the error,
-        with the action's name, on the timeline at level error — and
-        the pause. ``pause()`` is a no-op on a killed runtime."""
-        rt = getattr(self.ctx, "runtime", None)
-        step = getattr(rt, "step", None)
-        pause = getattr(rt, "pause", None)
-        if callable(step):
-            step(
-                f"{self.name}: {type(ex).__name__}: {ex} — fix the cause, then "
-                f"Resume (replans from here), or Park / Kill",
-                level="error",
-            )
-        if callable(pause):
-            pause()
 
     def _execute_steps(self) -> bool:
         # 0. The declared pre() against the live facts. The schedule is

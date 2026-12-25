@@ -89,6 +89,7 @@ class RobotStation:
     ):
         self._client = Dorna()
         self._fw = None   # firmware version, read once per connection (_firmware)
+        self._err_warned = False   # the one "firmware has no err limits" warning, per connection
         self.ip = ip
         self.port = port
         self.connect_timeout = connect_timeout
@@ -313,6 +314,7 @@ class RobotStation:
             except Exception:
                 pass
             self._fw = None
+            self._err_warned = False
             ok = self._client.connect(self.ip, timeout=self.connect_timeout)
             if not ok:
                 self._set_state("down", "connect failed")
@@ -543,6 +545,53 @@ class RobotStation:
             return rtn["union"].get("stat", False)
         return self._wrap_call(send, "tmove")()
 
+    # err limits (``err0``..``err7`` on a motion) need firmware 313.
+    ERR_FIRMWARE = 313
+    ERR_KEYS = tuple(f"err{i}" for i in range(8))
+
+    def _err_keys(self, err):
+        """The wire keys for one motion's err limits: ``err`` = {"err0":
+        0.3, ...} (deg / mm per joint, ERR_KEYS names; a None value =
+        that joint unchecked), or None = no limits. Firmware older than
+        ERR_FIRMWARE has no err limits: nothing is sent and ONE warning
+        per connection says the motion runs unchecked."""
+        if not err:
+            return {}
+        bad = [k for k in err if k not in self.ERR_KEYS]
+        if bad:
+            raise ValueError(f"err: unknown keys {bad} — the keys are {list(self.ERR_KEYS)}")
+        keys = {k: float(v) for k, v in err.items() if v is not None}
+        low = [k for k, v in keys.items() if not v > 0]
+        if low:
+            raise ValueError(f"err: {low} must be > 0 (None = unchecked)")
+        fw = self._firmware()
+        if not isinstance(fw, (int, float)) or fw < self.ERR_FIRMWARE:
+            if not self._err_warned:
+                self._err_warned = True
+                log.warning("RobotStation[%s]: controller firmware %s has no err limits (needs %d) — "
+                            "motions run without them", self.label, fw, self.ERR_FIRMWARE)
+            return {}
+        return keys
+
+    def lmove(self, *args, err=None, **kwargs):
+        """dorna2 lmove, plus ``err`` — this motion's err limits (_err_keys)."""
+        return self._wrap_call(self._client.lmove, "lmove")(*args, **kwargs, **self._err_keys(err))
+
+    def jmove(self, *args, err=None, **kwargs):
+        """dorna2 jmove, plus ``err`` (_err_keys)."""
+        return self._wrap_call(self._client.jmove, "jmove")(*args, **kwargs, **self._err_keys(err))
+
+    def clmove(self, joints, vajs, corners, err=None, **kwargs):
+        """dorna2 clmove, plus ``err``: every section carries the limits;
+        a trip cancels the rest and the chain returns ERR_HALT_STAT."""
+        return self._wrap_call(self._client.clmove, "clmove")(joints, vajs, corners, **kwargs,
+                                                             **self._err_keys(err))
+
+    def cjmove(self, joints, vajs, corners, err=None, **kwargs):
+        """dorna2 cjmove, plus ``err`` (see clmove)."""
+        return self._wrap_call(self._client.cjmove, "cjmove")(joints, vajs, corners, **kwargs,
+                                                             **self._err_keys(err))
+
     def raw_output(self, index, val):
         """Track-free, QUEUE-BYPASSING single digital output.
 
@@ -659,4 +708,5 @@ class RobotStation:
                 station._set_state("ok", "")
             return result
 
+        wrapper.__name__ = name
         return wrapper

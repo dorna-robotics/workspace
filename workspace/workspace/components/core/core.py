@@ -6167,10 +6167,14 @@ class SimulationAPI:
             say("sim", f"{verb}: {st['n']} late tick(s), worst {st['worst']*1000:.0f} ms — a freeze, then the "
                        f"catch-up jump; the motion took {wall:.2f} s for a {t_total:.2f} s profile")
 
-    def jmove(self, joint, vel=100, accel=1000, jerk=4000, **kwargs):
+    def jmove(self, joint, vel=100, accel=1000, jerk=4000, err=None, **kwargs):
         """
         Move from current joint vector to `joint` using an S-curve distance profile.
         Interpolates joint updates at `interp_freq` Hz (default 120).
+
+        ``err`` (the motion's err limits, RobotStation._err_keys) is
+        accepted and not simulated: the sim has no following error, so
+        it never trips (lmove, cjmove and clmove alike).
 
         Extra kwargs (``cont``, ``timeout``, ``rel`` …) are accepted for
         real-SDK call compatibility and ignored: the sim executes every
@@ -6334,7 +6338,7 @@ class SimulationAPI:
         return 2
 
 
-    def lmove(self, joint, vel=100, accel=1000, jerk=4000, tool_pose=[0, 0, 0, 0, 0, 0], **kwargs):
+    def lmove(self, joint, vel=100, accel=1000, jerk=4000, tool_pose=[0, 0, 0, 0, 0, 0], err=None, **kwargs):
         """
         Move from current joint vector to `joint` using an S-curve distance profile.
         Interpolates joint updates at `interp_freq` Hz (default 120).
@@ -6613,7 +6617,7 @@ class SimulationAPI:
             v_final, a_final = 0.0, 0.0
         return {"ticks": ticks, "jerks": jerks, "vFinal": v_final, "aFinal": a_final}
 
-    def cjmove(self, joints, vajs, corners, **kwargs):
+    def cjmove(self, joints, vajs, corners, err=None, **kwargs):
         """Sim twin of Dorna.cjmove with FIRMWARE fidelity (ports of
         server/motion.cpp): corner curves cut inside every intermediate
         target — the commanded midpoint is never touched — one
@@ -6627,7 +6631,7 @@ class SimulationAPI:
         return self._fw_chain_exec(list(self.joints), targets, vajs, corners,
                                    lambda pose, cur: [float(v) for v in pose])
 
-    def clmove(self, joints, vajs, corners, tool_pose=[0, 0, 0, 0, 0, 0], **kwargs):
+    def clmove(self, joints, vajs, corners, tool_pose=[0, 0, 0, 0, 0, 0], err=None, **kwargs):
         """Sim twin of Dorna.clmove with FIRMWARE fidelity: the chain
         runs in xyzj space ([x, y, z, j3, j4, j5, aux…] — the
         controller's lmove space, straight TCP lines) with corner

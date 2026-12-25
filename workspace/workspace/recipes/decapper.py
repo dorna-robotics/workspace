@@ -8,6 +8,10 @@ class Decapper(Recipe):
     DEFAULTS = dict(
         # IK
         base_distance=50,
+        # The screw (decap / loosen / cap) — merged over ``err``: the
+        # twist drags j5 through the thread (falcon run 2026-12-24:
+        # 1.46 deg normal peak on j5).
+        err_twist={"err5": 3.0},
     )
 
     def __init__(self, workspace, core, component, **kwargs):
@@ -21,6 +25,9 @@ class Decapper(Recipe):
             component=component,
             **prm,
         )
+        # The screw's err limits: ``err`` with ``err_twist`` over it;
+        # none when the recipe checks nothing (err: null).
+        self.err_twist = {**self.err, **prm["err_twist"]} if self.err else None
 
     def _keep_wrist(self, kwargs):
         """On the infinite wrist, everything this station grips is round
@@ -169,6 +176,7 @@ class Decapper(Recipe):
             jmove_vaj=jmove_vaj,
             j5_start=j5_start,
             rebite=not one_shot,
+            err=self.err_twist,
             first_turn=first_turn,
             first_turn_scale=first_turn_scale,
         )
@@ -213,7 +221,8 @@ class Decapper(Recipe):
                 # every run; only the remaining free-air lift may
                 # deposit. soft_exit=False restores the single lift.
                 J_gap[5] = last_J[5]
-                rt.lmove(joint=J_gap, vel=vaj[0], accel=vaj[1], jerk=vaj[2])
+                rt.lmove(joint=J_gap, vel=vaj[0], accel=vaj[1], jerk=vaj[2],
+                         **({"err": self.err} if self.err else {}))
             if one_shot and self.fuse:
                 # The remaining lift fuses with the next verb's travel
                 # (the ride to the cap rack) — held, not executed.
@@ -221,7 +230,8 @@ class Decapper(Recipe):
                 # needs the lift done).
                 self._tail_deposit_lift(rt, J, vaj, owner="Decapper.decap lift")
             else:
-                rt.lmove(joint=J, vel=vaj[0], accel=vaj[1], jerk=vaj[2])
+                rt.lmove(joint=J, vel=vaj[0], accel=vaj[1], jerk=vaj[2],
+                         **({"err": self.err} if self.err else {}))
 
             # Limited wrist: unwind the screw turns — normalize j5 into
             # ±180 (same tool pose mod 360, the free cap just spins in
@@ -345,6 +355,7 @@ class Decapper(Recipe):
             jmove_vaj=jmove_vaj,
             j5_start=j5_start,
             rebite=not one_shot,
+            err=self.err_twist,
         )
 
         # The end — cap's own: release, or carry the capped tube out.
@@ -458,13 +469,15 @@ class Decapper(Recipe):
             if _soft:
                 if one_shot:
                     J_gap[5] = last_J[5]
-                rt.lmove(joint=J_gap, vel=vaj[0], accel=vaj[1], jerk=vaj[2])
+                rt.lmove(joint=J_gap, vel=vaj[0], accel=vaj[1], jerk=vaj[2],
+                         **({"err": self.err} if self.err else {}))
             if one_shot and self.fuse:
                 # Same as decap: the post-tighten lift rides into the
                 # next verb's travel as a held tail.
                 self._tail_deposit_lift(rt, J, vaj, owner=owner)
             else:
-                rt.lmove(joint=J, vel=vaj[0], accel=vaj[1], jerk=vaj[2])
+                rt.lmove(joint=J, vel=vaj[0], accel=vaj[1], jerk=vaj[2],
+                         **({"err": self.err} if self.err else {}))
 
             # Limited wrist: unwind the screw turns — normalize j5 into
             # ±180 (same tool pose mod 360, the gripper is already
@@ -606,6 +619,7 @@ class Decapper(Recipe):
             jmove_vaj=jmove_vaj,
             j5_start=j5_start,
             rebite=not one_shot,
+            err=self.err_twist,
         )
 
         # attach cap to body — the screw seated it; the model follows
