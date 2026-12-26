@@ -1289,8 +1289,10 @@ class Core:
         IK_CACHE_TOOL_TOL of ``tw`` serves (newest first). The row
         stores arm (j0..j5) + rail only; all passthrough joints come
         from the LIVE ``cur`` — identical to what a fresh solve does.
-        Validation re-checks collision against the live scene (stricter
-        than the solver's own last-pushed-scene check)."""
+        Validation re-checks the robot against ITSELF only (arm, tool and
+        held item) — the same rule the solver uses, see check_collision.
+        The bench is left out on purpose: at a station the gripper works
+        inside the station's collision box."""
         rows = self._ik_cache.get(key) if self._ik_cache else None
         if not rows:
             return None
@@ -1304,7 +1306,7 @@ class Core:
                 if entry.get("rail") is not None:
                     J[aux] = float(entry["rail"])
                 if len(self.check_collision([float(v) for v in J[:6]])) > 0:
-                    return None  # world changed — fall through to a full solve
+                    return None  # hits itself with this tool / item — full solve
                 self._cache_touch(self._ik_cache, key)
                 return J
             except Exception:
@@ -4806,6 +4808,16 @@ class Core:
             return None
 
     def check_collision(self, j, internal=True):
+        """Collisions at joints ``j``; an empty list means none.
+
+        ``internal=True`` (default): the robot against ITSELF only (arm,
+        tool, held item). The bench is NOT checked. IK uses this on
+        purpose: a pick / place pose is inside the station's collision
+        box, so a bench check would refuse every one of them. The travel
+        to the station is checked against the bench by the path planner.
+
+        ``internal=False``: the bench too. Use this to ask "is this pose
+        free?" for a pose out in the open."""
         scene = []
         tool = []
         link_boxes = []
