@@ -11,20 +11,26 @@ Proves:
     other negatives; nothing is sent again
   - touch(): the travel group is unchecked, every later approach group and every exit
     group carries the recipe's err (DEFAULTS), a per-call err wins, err={} = none
-  - an approach trip backs out along the commanded waypoints to the first point of
-    the first group; an exit trip goes on to the last exit point
-  - the action handler (RecipeAction._robot_fault): drops the held tail without
-    running it, runs the action's on_fault (default: the back-out), pauses
-  - a RobotAlarm moves nothing; a trip in the back-out stops the back-out
+  - touch recovers its own faults, one Resume each, the steps on the pendant card:
+    approach err trip -> backs out to the first point of the first group at once,
+    pauses; Resume -> the approach again (no travel), the touch finishes
+    approach alarm -> pauses first (the robot cannot move); Resume -> back-out, approach again
+    exit err trip / alarm -> on out to the last exit point; the touch finishes, the
+    exit is not run again
+    the way out blocked -> pauses; Resume -> the back-out goes on from where it stopped
+    Park during a recovery -> the back-out, then the action ends without another pause
+  - an alarm on the travel (nothing to back out of) leaves touch: the leaf handler
+    drops the held tail, pauses with the steps (Disable Alarm, move it clear by hand),
+    the robot does not move; a resolved fault does not pause
 """
-import os, tempfile, threading, types
+import os, tempfile, threading, time, types
 import numpy as np, yaml
 from workspace.workspace import Workspace
 from workspace.j2 import render_file
 from workspace.components.core.robot_station import RobotStation
-from workspace.runtime import ErrTrip, RobotAlarm, RobotFault
+from workspace.runtime import ErrTrip, RobotAlarm
 from workspace.recipes.recipe import Recipe
-from workspace.bt.behaviours import RecipeAction, back_out
+from workspace.bt.behaviours import RecipeAction
 
 EX = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "examples", "base")
 S = tempfile.mkdtemp(prefix="errhalt_")
@@ -98,14 +104,15 @@ IK = lambda o: [float(v) for v in rec._solve_ik(T, A, o, TOOL, None)]
 
 sends = []
 real = {n: getattr(SIM, n) for n in ("lmove", "jmove", "clmove", "cjmove")}
-trip = {"on": None}   # (verb, n-th checked send) -> fake -700 there
+trips = []   # queued fakes: {"verb": name or None, "checked": bool, "n": nth match, "code": stat}
 def spy(name):
     def f(*a, **k):
         sends.append((name, k.get("err")))
-        if trip["on"] and k.get("err") and trip["on"][0] == name:
-            trip["on"][1] -= 1
-            if trip["on"][1] == 0:
-                trip["on"] = None
+        t = trips[0] if trips else None
+        if t and t["verb"] in (None, name) and bool(k.get("err")) == t["checked"]:
+            t["n"] -= 1
+            if t["n"] == 0:
+                trips.pop(0)
                 if name in ("clmove", "cjmove"):   # play the first section, halt there
                     real[name](a[0][:1] if a else k["joints"][:1], (a[1] if len(a) > 1 else k["vajs"])[:1],
                                [0.0], **{kk: v for kk, v in k.items() if kk not in ("joints", "vajs", "corners")})
@@ -113,16 +120,52 @@ def spy(name):
                     J = k.get("joint") or a[0]
                     mid = [(p + q) / 2 for p, q in zip(SIM.joints, J)]
                     real[name](**{**k, "joint": mid})
-                return -700
+                return t["code"]
         return real[name](*a, **k)
     return f
 for n in real: setattr(SIM, n, spy(n))
+def trip(verb, n=1, code=-700, checked=True):
+    trips.append(dict(verb=verb, n=n, code=code, checked=checked))
 
+notes = []
+_notice = rt.notice
+rt.notice = lambda title, text="", **k: (notes.append((title, text)), _notice(title, text, **k))[1]
+
+TOUCH = lambda **kw: rec.touch(T, A, approach=APP, exit=EXT, approach_tool=TOOL, exit_tool=TOOL,
+                               has_motion_plan=False, fuse=False, blend=0, **kw)
 def run_touch(**kw):
-    SIM.joints = list(HOME)
-    sends.clear()
-    return on_leaf(lambda: rec.touch(T, A, approach=APP, exit=EXT, approach_tool=TOOL, exit_tool=TOOL,
-                                     has_motion_plan=False, fuse=False, blend=0, **kw))
+    SIM.joints = list(HOME); sends.clear()
+    return on_leaf(lambda: TOUCH(**kw))
+
+class Run:
+    """touch() on an action thread that pauses for the operator: wait, look, Resume."""
+    def __init__(s, **kw):
+        SIM.joints = list(HOME); sends.clear(); notes.clear()
+        s.box = {}
+        def go():
+            try: s.box["r"] = TOUCH(**kw)
+            except BaseException as ex: s.box["e"] = ex
+        s.t = threading.Thread(target=go); s.t._bt_leaf = types.SimpleNamespace(); s.t.start()
+    def paused(s, timeout=60):
+        """Wait until the run pauses (True) or the touch ends (False)."""
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if rt.paused and rt._paused_threads: return True
+            if not s.t.is_alive(): return False
+            time.sleep(0.02)
+        return False
+    def resume(s):
+        rt.resume()
+    def end(s, timeout=60):
+        s.t.join(timeout); return s.box.get("r"), s.box.get("e")
+KIN = core.dorna.kinematic
+def tcp(J):
+    """Where the tool is: flange xyz + the rail (a point can be reached on two
+    elbow branches — a chain keeps the robot's own, a fresh IK may pick the other)."""
+    KIN.set_tcp_xyzabc([0] * 6)
+    return [float(v) for v in KIN.fw([float(x) for x in J[:6]])[:3]] + [float(J[6])]
+at = lambda o: np.allclose(tcp(SIM.joints), tcp(IK(o)), atol=0.05)
+last = lambda: notes[-1][0] if notes else ""
 
 r, e = run_touch()
 ok("clean touch: no fault", e is None and r is True, repr(e))
@@ -134,51 +177,70 @@ ok("per-call err wins", all(x[1] == {"err1": 2.0} for x in sends[-3:]), sends[-3
 r, e = run_touch(err={})
 ok("err={}: nothing checked", all(x[1] is None for x in sends), sends)
 
-# approach trip: group 1 (a clmove chain) halts on its first section
-trip["on"] = ["clmove", 1]
-r, e = run_touch()
-ok("approach trip -> ErrTrip, owner/phase/group set", isinstance(e, ErrTrip) and (e.owner, e.phase, e.group) == ("Recipe", "approach", 1), repr(e))
-want = [IK(o) for o in reversed([APP[0][0], APP[0][1], APP[0][2]])]
-pts = (e.back_out or {}).get("points", [])
-ok("approach back-out = commanded waypoints back to approach[0][0]",
-   len(pts) == 3 and np.allclose(pts, want, atol=1e-6), (len(pts), pts))
+# approach err trip: group 1 (a clmove chain) halts on its first section
+trip("clmove")
+run = Run()
+ok("approach trip: backed out to approach[0][0] at once, paused with the card",
+   run.paused() and at(APP[0][0]) and "hit something" in last(), (last(), SIM.joints))
+n0 = len(sends); run.resume(); r, e = run.end()
+ok("approach trip: Resume -> the approach again, the touch finishes", r is True and e is None and at(EXT[-1][-1]), repr(e))
+ok("approach retry: no travel flown again — every motion after the trip checked",
+   all(x[1] is not None for x in sends[n0:]) and len(sends) > n0, sends[n0:])
 
-# the handler: tail dropped, back-out driven, paused
+# approach alarm: the robot waits for the operator before it moves
+trip("clmove", code=-600)
+run = Run()
+ok("approach alarm: paused first, the robot has not moved out", run.paused() and not at(APP[0][0])
+   and "Robot alarm (code -600)" in last() and "Disable Alarm" in notes[-1][1], notes[-1:])
+run.resume(); r, e = run.end()
+ok("approach alarm: one Resume -> back-out, the approach again, the touch finishes", r is True and e is None and at(EXT[-1][-1]), repr(e))
+
+# exit err trip: the single-point exit group 0 halts halfway
+trip("lmove")
+run = Run()
+ok("exit trip: on out to the last exit point, paused with the card", run.paused() and at(EXT[-1][-1]) and "hit something" in last(), last())
+n0 = len(sends); run.resume(); r, e = run.end()
+ok("exit trip: Resume -> the touch finishes, the exit is not run again", r is True and e is None and len(sends) == n0, sends[n0:])
+
+# exit alarm
+trip("lmove", code=-600)
+run = Run()
+ok("exit alarm: paused first, the robot not yet out", run.paused() and not at(EXT[-1][-1]) and "Robot alarm" in last())
+run.resume(); r, e = run.end()
+ok("exit alarm: Resume -> on out to the last point, the touch finishes", r is True and at(EXT[-1][-1]), repr(e))
+
+# the way out blocked: the 2nd back-out move trips too
+trip("clmove"); trip("lmove", n=2)
+run = Run()
+ok("blocked: paused with the robot short of approach[0][0]", run.paused() and "blocked" in last() and not at(APP[0][0]), last())
+run.resume()
+ok("blocked: Resume -> the back-out goes on, then the 'hit something' card", run.paused() and at(APP[0][0]) and "hit something" in last(), last())
+run.resume(); r, e = run.end()
+ok("blocked: Resume -> the touch finishes", r is True and at(EXT[-1][-1]), repr(e))
+
+# an alarm on the travel: nothing to back out of — it leaves touch
+trip(None, code=-600, checked=False)
+r, e = run_touch()
+ok("travel alarm leaves touch as a RobotAlarm with no back-out points", isinstance(e, RobotAlarm) and not e.back_out["points"], repr(e))
 dropped = []
 core.tail_consume = (lambda f: (lambda: (dropped.append(1), f())[1]))(core.tail_consume)
 leaf = RecipeAction.__new__(RecipeAction)
-leaf.name, leaf.ctx = "test-leaf", types.SimpleNamespace(workspace=ws, runtime=rt)
-r2, e2 = on_leaf(lambda: leaf._robot_fault(e, back_out))
-ok("handler: returns False, tail dropped, paused", r2 is False and dropped and rt.paused, (r2, e2, dropped, rt.paused))
-ok("handler: the robot backed out to approach[0][0]", np.allclose(SIM.joints, IK(APP[0][0]), atol=1e-3), SIM.joints)
-ok("back-out moves carried the err limits", all(x[1] == rec.err for x in sends[-3:]), sends[-3:])
+leaf.name, leaf.ctx = "PickItem(1)", types.SimpleNamespace(workspace=ws, runtime=rt)
+here = list(SIM.joints); notes.clear()
+r2, _ = on_leaf(lambda: leaf._robot_fault(e))
+ok("leaf handler: tail dropped, paused, the robot not moved", r2 is False and dropped and rt.paused and np.allclose(SIM.joints, here))
+ok("leaf handler: the card names the step and the steps (Disable Alarm, by hand, Resume)",
+   notes and "PickItem(1)" in notes[-1][0] and all(w in notes[-1][1] for w in ("Disable Alarm", "Disable Motors", "Resume")), notes[-1:])
 rt.resume()
+f = RobotAlarm(-600, "lmove"); f.resolved = True
+r2, _ = on_leaf(lambda: leaf._robot_fault(f))
+ok("a resolved fault: no pause", r2 is False and not rt.paused)
 
-# exit trip: the single-point exit group 0 halts halfway
-trip["on"] = ["lmove", 1]   # the first checked lmove: exit group 0 (approach group 1 is a clmove chain)
-r, e = run_touch()
-ok("exit trip -> ErrTrip in exit group 0", isinstance(e, ErrTrip) and (e.phase, e.group) == ("exit", 0), repr(e))
-pts = (e.back_out or {}).get("points", [])
-ok("exit back-out = on through every remaining exit waypoint to the last",
-   len(pts) == 3 and np.allclose(pts, [IK(EXT[0][0]), IK(EXT[1][0]), IK(EXT[1][1])], atol=1e-6), (len(pts),))
-r2, _ = on_leaf(lambda: leaf._robot_fault(e, back_out))
-ok("exit handler: robot at the last exit point", np.allclose(SIM.joints, IK(EXT[-1][-1]), atol=1e-3), SIM.joints)
-rt.resume()
-
-# a trip in the back-out itself stops it there
-trip["on"] = ["clmove", 1]
-r, e = run_touch()
-trip["on"] = ["lmove", 2]
-before = list(SIM.joints)
-r2, e2 = on_leaf(lambda: leaf._robot_fault(e, back_out))
-ok("back-out trip: recovery stops, handler still pauses", r2 is False and rt.paused and not np.allclose(SIM.joints, IK(APP[0][0]), atol=1e-3))
-rt.resume(); trip["on"] = None
-
-# alarm: nothing moves
-a = RobotAlarm(-600, "lmove"); here = list(SIM.joints)
-r2, _ = on_leaf(lambda: leaf._robot_fault(a, back_out))
-ok("RobotAlarm: the robot does not move", np.allclose(SIM.joints, here))
-rt.resume()
+# Park during a recovery: the back-out runs, the action ends, no second pause (last: leaves PARKING)
+trip("clmove", code=-600)
+run = Run()
+run.paused(); rt.park(); r, e = run.end()
+ok("Park during a recovery: backed out, the fault leaves resolved", isinstance(e, RobotAlarm) and e.resolved and at(APP[0][0]), repr(e))
 
 print(f"\n{'ALL PASS' if not FAILS else str(len(FAILS)) + ' FAILED: ' + ', '.join(FAILS)}")
 import sys; sys.stdout.flush(); os._exit(1 if FAILS else 0)

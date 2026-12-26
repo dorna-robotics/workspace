@@ -13,7 +13,7 @@ from workspace.recipes.gated import gated
 from dorna2 import Pose
 from workspace.components.probe_calibration import ProbeCalibration
 from workspace.components.core.core import _xyzj_to_joints
-from workspace.runtime import RobotFault, ErrTrip
+from workspace.runtime import ErrTrip, RobotAlarm, RobotFault
 
 
 
@@ -217,7 +217,8 @@ class Recipe:
         # recipe sending its own motions passes ``err=`` itself.
         err={"err0": 0.3, "err1": 1.0, "err2": 1.5, "err3": 0.5,
              "err4": 1.5, "err5": 0.5, "err6": 1.5},
-        # The back-out after an ErrTrip: one discrete move per commanded
+        # The back-out after a robot fault in touch (an err halt, an
+        # alarm once cleared): one discrete move per commanded
         # waypoint (motion_type), at this [vel, accel, jerk] (sf on
         # top), err limits on, no IO, no collision check.
         back_out_vaj={"lmove": [50, 500, 2000], "jmove": [20, 200, 1000]},
@@ -1838,25 +1839,26 @@ class Recipe:
         return [0, 0, 0, 0, 0, 0]
 
     def _fault_note(self, fault, phase, gi, groups, start, target_solid, target_anchor,
-                    tool_dict, j5_override, err):
-        """Label a RobotFault raised in touch()'s group ``gi`` of
-        ``phase`` ("approach" / "exit"), and for an ErrTrip attach its
-        back-out: the commanded waypoints to drive, in order.
+                    tool_dict, j5_override, err, travel=False):
+        """Label a RobotFault (an err halt or an alarm) raised in
+        touch()'s group ``gi`` of ``phase`` ("approach" / "exit"), and
+        attach its back-out: the commanded waypoints that take the robot
+        out of the station, in order.
 
-        W = ``start`` (when given) + every target of ``groups``, solved
-        as the motion solved them. The robot halted on one segment of
-        group ``gi`` — the one nearest its pose (joint space). Approach:
-        back along W to W[0] — the first point of the first group, or
-        the touch's start pose when nothing travelled. Exit: on along W
-        to its last point, the end of the last exit group (out of the
-        station's collision box)."""
-        fault.owner = type(self).__name__
+        W = ``start`` (where the approach / the exit began) + every
+        target of ``groups``, solved as the motion solved them. The
+        robot stopped on one segment of group ``gi`` — the one nearest
+        its pose (joint space). Approach: back along W to the first
+        point of the first group (``travel``), or to the start pose when
+        nothing travelled; stopped on the travel itself (W[0] → first
+        point) there is nothing to back out of — no points. Exit: on
+        along W to its last point, the end of the last exit group (out
+        of the station's collision box)."""
+        fault.owner = getattr(self.component, "name", None) or type(self).__name__
         fault.phase = phase
         fault.group = gi
-        if not isinstance(fault, ErrTrip):
-            return
         try:
-            W = [list(start)] if start is not None else []
+            W = [list(start)]
             ends = []
             for g in groups:
                 for offset in g:
@@ -1867,36 +1869,108 @@ class Recipe:
             # segment k: W[k-1] -> W[k]
             lo, hi = (ends[gi - 1] if gi > 0 else 1), ends[gi]
             k = min(range(max(lo, 1), hi), key=lambda k: _seg_dist(H, W[k - 1], W[k]))
-            points = W[k:] if phase == "exit" else W[k - 1::-1]
-            fault.back_out = {"recipe": self, "points": points,
+            if phase == "exit":
+                points = W[k:]
+            else:
+                first = 1 if travel else 0      # approach[0][0], or the start pose
+                points = W[first:k][::-1]
+            fault.back_out = {"recipe": self, "points": points, "next": 0,
                               "tool_pose": self._tool_pose(tool_dict), "err": err}
         except Exception as ex:   # the fault itself must still reach the action
             print(f"[fault] {type(self).__name__}: no back-out for the {phase} "
                   f"group {gi} trip — {type(ex).__name__}: {ex}")
 
-    def back_out(self, fault):
-        """Drive an ErrTrip's back-out (_fault_note): one discrete
-        ``motion_type`` move per commanded waypoint, at ``back_out_vaj``,
-        with the tripped motion's err limits, no IO, no collision check
-        — the robot starts inside the station's box, on a path it was
-        commanded along. A trip here raises ErrTrip again and the robot
-        stays where it stopped. Returns the waypoint count driven."""
+    def _wait_operator(self, title, text):
+        """Pause the run with the operator's steps (rt.notice — the
+        pendant's card, taken down by Resume / Park / Kill) and wait
+        for Resume."""
+        rt = self.rt
+        rt.notice(title, text, level="warning")
+        rt.step(f"{title}: {text}", level="error")
+        rt.pause()
+        rt.checkpoint()
+
+    def _recover(self, fault):
+        """The operator's way out of a robot fault in touch() — no AI
+        needed, every step on the pendant card:
+
+          * alarm: the robot cannot move until it is cleared — fix the
+            cause, Disable Alarm, Resume; then the back-out;
+          * err halt: the back-out at once (the robot is healthy), then
+            check the station, Resume;
+          * the back-out itself faults: clear it / Disable Alarm,
+            Resume — it goes on from the point it had not reached.
+
+        Approach: back along the path it came in on; the caller runs
+        the approach again. Exit: on out along the exit path; the
+        caller's touch goes on. No back-out (stopped on the travel,
+        out in free space): the fault raises to the action — its leaf
+        pauses with the steps and replans."""
         bo = fault.back_out
         if not bo or not bo["points"]:
+            raise fault
+        where = f"{fault.owner}, {fault.phase}"
+        if fault.phase == "approach":
+            way, done, then = ("back out slowly along the path it came in on",
+                               "backed out along the path it came in on",
+                               "the robot tries the approach again")
+        else:
+            way, done, then = ("move slowly on out of the station along its exit path",
+                               "moved on out of the station",
+                               "the step carries on")
+        if isinstance(fault, RobotAlarm):
+            self._wait_operator(
+                f"Robot alarm (code {fault.code}) — {where}",
+                f"The robot stopped inside the station.\n"
+                f"1. Look at the robot and fix the cause.\n"
+                f"2. Press Disable Alarm (Operator Controls).\n"
+                f"3. Press Resume: the robot will {way}, then {then}.")
+        while True:
+            try:
+                self.back_out(fault)
+                break
+            except RobotAlarm as again:
+                self._wait_operator(
+                    f"Robot alarm (code {again.code}) while moving out — {where}",
+                    "1. Fix the cause.\n2. Press Disable Alarm (Operator Controls).\n"
+                    "3. Press Resume: the robot carries on moving out.")
+            except ErrTrip:
+                self._wait_operator(
+                    f"The way out is blocked — {where}",
+                    "The robot hit something while moving out and stopped.\n"
+                    "1. Clear what is in the way.\n2. Press Resume: the robot carries on moving out.")
+        if isinstance(fault, ErrTrip):
+            self._wait_operator(
+                f"The robot hit something — {where}",
+                f"It stopped and {done}.\n"
+                f"1. Check the station and the item.\n2. Press Resume: {then}.")
+
+    def back_out(self, fault):
+        """Drive a fault's back-out (_fault_note): one discrete
+        ``motion_type`` move per commanded waypoint, at ``back_out_vaj``,
+        with the faulted motion's err limits, no IO, no collision check
+        — the robot starts inside the station's box, on a path it was
+        commanded along. A fault here raises again with the robot where
+        it stopped; the next call goes on from the first waypoint not
+        reached (``back_out["next"]``). Returns the waypoints left."""
+        bo = fault.back_out
+        pts = bo["points"] if bo else []
+        if not bo or bo["next"] >= len(pts):
             return 0
         rt = self.rt
         mt = self.motion_type
         vel, accel, jerk = self.scaled_vaj(self.back_out_vaj[mt])
         ek = {"err": bo["err"]} if bo["err"] else {}
-        rt.step(f"{fault.owner}: err halt in {fault.phase} group {fault.group} — "
-                f"backing out through {len(bo['points'])} commanded waypoints", level="warning")
-        for J in bo["points"]:
+        rt.step(f"{fault.owner}: backing out of the {fault.phase} along its path "
+                f"({len(pts) - bo['next']} points)", level="warning")
+        while bo["next"] < len(pts):
+            J = list(pts[bo["next"]])
             if mt == "lmove":
-                rt.lmove(joint=list(J), vel=vel, accel=accel, jerk=jerk,
-                         tool_pose=bo["tool_pose"], **ek)
+                rt.lmove(joint=J, vel=vel, accel=accel, jerk=jerk, tool_pose=bo["tool_pose"], **ek)
             else:
-                rt.jmove(joint=list(J), vel=vel, accel=accel, jerk=jerk, **ek)
-        return len(bo["points"])
+                rt.jmove(joint=J, vel=vel, accel=accel, jerk=jerk, **ek)
+            bo["next"] += 1
+        return 0
 
     def _do_motion(self, rt, J, tool_dict, vaj_map, motion_type=None, err=None):
         """Dispatch a single motion step based on ``motion_type`` (or
@@ -2536,11 +2610,13 @@ class Recipe:
                 DEFAULTS ``err``). None → the recipe's; ``{}`` → none.
                 Checked: every approach group but the travel (group 0
                 when ``travel``), every exit group run here — not a
-                group held as a fusion tail. A trip raises ErrTrip
-                carrying its back-out: approach → back along the
+                group held as a fusion tail. A trip raises ErrTrip.
+                Every RobotFault out of a group (an err trip, an alarm)
+                carries its back-out: approach → back along the
                 commanded waypoints to the first point of the first
-                group (the start pose when ``travel=False``); exit →
-                on through the remaining exit waypoints to the last.
+                group (the start pose when ``travel=False``; none when
+                it stopped on the travel itself); exit → on through the
+                remaining exit waypoints to the last.
             **kwargs: Absorbs unused keys from pick_setting/place_setting output dicts.
 
         Returns:
@@ -2612,33 +2688,55 @@ class Recipe:
             else:
                 self._output_join(self._output_async(output_approach,
                                                      phase="approach-sync"))
-        # The back-out's first waypoint when nothing travels: the pose
-        # the touch starts from.
-        start_pose = None if travel else [float(v) for v in rt.joint()]
+        # Where the touch starts: the first waypoint of a fault's
+        # back-out (_fault_note) — its target when nothing travels.
+        start_pose = [float(v) for v in rt.joint()]
+        # A robot fault in a group (an err halt, an alarm) is recovered
+        # HERE (_recover — the operator's steps, then the back-out) and
+        # the approach runs again from where the back-out left the
+        # robot: the first point of the first group (the travel is not
+        # flown again) or the start pose. Nothing of the touch has
+        # happened yet. A fault with no way out raises to the action.
+        retry = False
         try:
-            for gi, group in enumerate(approach):
+            gi = 0
+            while gi < len(approach):
                 first = gi == 0
-                checked = not (first and travel)
+                travels = first and travel and not retry
+                path = approach[gi][1:] if (first and travel and retry) else approach[gi]
                 try:
-                    self._move_along_path(
-                        rt, group, target_solid, target_anchor,
-                        tool_dict=approach_tool,
-                        j5_override=approach_j5,
-                        vaj_map=vaj_map,
-                        has_motion_plan=has_motion_plan,
-                        first_approach=first and travel,
-                        motion_plan_kwargs=motion_plan_kwargs,
-                        blend=blend,
-                        err=err if checked else None,
-                    )
+                    if path:
+                        self._move_along_path(
+                            rt, path, target_solid, target_anchor,
+                            tool_dict=approach_tool,
+                            j5_override=approach_j5,
+                            vaj_map=vaj_map,
+                            has_motion_plan=has_motion_plan,
+                            first_approach=travels,
+                            motion_plan_kwargs=motion_plan_kwargs,
+                            blend=blend,
+                            err=None if travels else err,
+                        )
                 except RobotFault as fault:
                     self._fault_note(fault, "approach", gi, approach, start_pose,
                                      target_solid, target_anchor, approach_tool,
-                                     approach_j5, err)
-                    raise
+                                     approach_j5, err, travel=travel)
+                    self._recover(fault)
+                    if rt.parking:
+                        # Park pressed during the recovery: the robot is
+                        # out of the station — the action ends, Park runs.
+                        fault.resolved = True
+                        raise fault
+                    if io_handle is not None:
+                        # contact never starts on an unverified chain
+                        self._output_join(io_handle)
+                        io_handle = None
+                    retry, gi = True, 0
+                    continue
                 if first and io_handle is not None:
                     self._output_join(io_handle)
                     io_handle = None
+                gi += 1
         finally:
             # An IO chain must NEVER outlive its touch. If the approach
             # failed (planner/IK error, abort, pause-kill), the side
@@ -2704,10 +2802,13 @@ class Recipe:
                     err=err,
                 )
             except RobotFault as fault:
+                # Recovered here: the back-out drives on through every
+                # exit point left — the exit is done, the touch goes on.
                 self._fault_note(fault, "exit", gi, exit, exit_start,
                                  target_solid, target_anchor, exit_tool,
                                  exit_j5, err)
-                raise
+                self._recover(fault)
+                break
             if arm_key:
                 self.core.book_arm(arm_key)
 

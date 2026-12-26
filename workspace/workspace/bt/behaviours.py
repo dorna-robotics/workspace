@@ -37,13 +37,24 @@ from workspace.runtime import ErrTrip, RobotFault
 log = logging.getLogger(__name__)
 
 
-def back_out(fault: RobotFault) -> None:
-    """The default fault recovery (Action.on_fault): an ErrTrip that
-    carries a back-out (Recipe.touch fills it) is driven out along its
-    commanded waypoints by its recipe (Recipe.back_out); anything else
-    moves nothing."""
-    if isinstance(fault, ErrTrip) and fault.back_out:
-        fault.back_out["recipe"].back_out(fault)
+# The operator's way out of a robot that stopped inside a station
+# with no path to back out along: by hand.
+_BY_HAND = ("If the robot is inside a station: hold the arm, press Disable Motors "
+            "(Operator Controls) and move it clear by hand — Resume turns the motors back on.")
+
+
+def fault_steps(fault: RobotFault, step_name: str):
+    """The pendant card for a robot fault the leaf pauses on: (title,
+    text) — what happened and the operator's numbered steps."""
+    where = step_name + (f" ({fault.owner}, {fault.phase})" if fault.phase else "")
+    if isinstance(fault, ErrTrip):
+        return (f"The robot hit something — {where}",
+                "It stopped.\n1. Clear what it hit.\n2. " + _BY_HAND
+                + "\n3. Press Resume: the step starts again.")
+    return (f"Robot alarm (code {fault.code}) — {where}",
+            "1. Look at the robot and fix the cause.\n"
+            "2. Press Disable Alarm (Operator Controls).\n3. " + _BY_HAND
+            + "\n4. Press Resume: the step starts again.")
 
 
 @dataclass
@@ -170,18 +181,20 @@ class RecipeAction(WorkspaceBehaviour):
         if callable(pause):
             pause()
 
-    def _robot_fault(self, fault: RobotFault, on_fault: Callable[[RobotFault], None]) -> bool:
-        """The one rule for a RobotFault (workspace.runtime) out of a
-        leaf — a robot command that did not finish (Runtime.call raises
-        it on a BT action's thread):
+    def _robot_fault(self, fault: RobotFault,
+                     on_fault: Optional[Callable[[RobotFault], None]] = None) -> bool:
+        """The one rule for a RobotFault (workspace.runtime) that leaves
+        a leaf — a robot command that did not finish and that touch()
+        could not recover itself (stopped on the travel, a motion
+        outside touch, Park pressed during a recovery):
 
           1. the held motion tail is DROPPED, never run — it starts
              where the robot no longer is;
-          2. ``on_fault(fault)`` recovers — the action's own
-             (Action.on_fault; default ``back_out``). A fault in the
-             recovery stops it: the robot stays where it halted;
-          3. the run pauses with the fault on the timeline. Resume
-             replans from the observed state; nothing is sent again.
+          2. ``on_fault(fault)`` — the action's hook (Action.on_fault);
+          3. unless the fault is ``resolved``, the run pauses with the
+             operator's steps on the pendant (rt.notice) and the
+             timeline. Resume replans from the observed state: the
+             step starts again. Nothing is sent again.
 
         Returns False (the leaf failed)."""
         log.warning("BT leaf FAULT: %s — %s: %s", self.name, type(fault).__name__, fault)
@@ -191,17 +204,22 @@ class RecipeAction(WorkspaceBehaviour):
                 core.tail_consume()
         except Exception:
             log.warning("BT leaf: motion-tail drop failed", exc_info=True)
-        try:
-            on_fault(fault)
-        except RobotFault as again:
-            log.warning("BT leaf FAULT: %s — recovery stopped: %s: %s",
-                        self.name, type(again).__name__, again)
-            step = getattr(getattr(self.ctx, "runtime", None), "step", None)
-            if callable(step):
-                step(f"{self.name}: recovery stopped — {type(again).__name__}: {again}", level="error")
-        except Exception:
-            log.warning("BT leaf FAULT: %s — recovery raised", self.name, exc_info=True)
-        self._pause_on_raise(fault)
+        if on_fault is not None:
+            try:
+                on_fault(fault)
+            except RobotFault as again:
+                log.warning("BT leaf FAULT: %s — on_fault stopped: %s: %s",
+                            self.name, type(again).__name__, again)
+            except Exception:
+                log.warning("BT leaf FAULT: %s — on_fault raised", self.name, exc_info=True)
+        if fault.resolved:
+            return False
+        rt = getattr(self.ctx, "runtime", None)
+        if rt is not None:
+            title, text = fault_steps(fault, self.name)
+            rt.notice(title, text, level="warning")
+            rt.step(f"{title}: {text}", level="error")
+            rt.pause()
         return False
 
     def uses_robot(self) -> bool:

@@ -101,7 +101,6 @@ from workspace.bt.behaviours import (
     PredicateCondition,
     RecipeAction,
     WorkspaceContext,
-    back_out,
 )
 from workspace.runtime import RobotFault
 from workspace.planner.route import State
@@ -1268,18 +1267,16 @@ class Action:
         return "none"
 
     def on_fault(self, fault: RobotFault) -> None:
-        """The recovery when a robot command of this action did not
-        finish (``fault``: workspace.runtime.RobotFault — ErrTrip for an
-        err halt, RobotAlarm for the rest; ``code``, ``cmd``, ``owner``,
-        ``phase``, ``group``). Called by the framework after it dropped
-        the held motion tail and before it pauses the run; Resume then
-        replans from the observed state.
+        """Called when a robot command of this action did not finish and
+        touch() could not recover it (``fault``: workspace.runtime.
+        RobotFault — ErrTrip for an err halt, RobotAlarm for the rest;
+        ``code``, ``cmd``, ``owner``, ``phase``, ``group``) — after the
+        framework dropped the held motion tail, before it pauses with
+        the operator's steps.
 
-        Default: an ErrTrip backs out along its commanded waypoints
-        (Recipe.back_out); a RobotAlarm moves nothing. Override to
-        recover differently — ``super().on_fault(fault)`` keeps the
-        back-out."""
-        back_out(fault)
+        Default: nothing — the operator's steps follow. An override that
+        deals with the fault itself sets ``fault.resolved = True``: the
+        leaf then replans without pausing."""
 
     def param_iter(self, state: State) -> Iterable[Tuple[Any, ...]]:
         """Yield candidate parameter tuples for the planner.
@@ -1647,9 +1644,10 @@ class _DSLActionLeaf(RecipeAction):
         ``ActionCancelled`` are control flow and pass through.
 
         A ``RobotFault`` — a robot command that did not finish — is the
-        one other rule (RecipeAction._robot_fault): the held tail is
-        dropped, not run, the action's ``on_fault`` recovers (default:
-        an ErrTrip backs out), then the same pause.
+        one other rule (RecipeAction._robot_fault) — one that touch()
+        could not recover itself: the held tail is dropped, not run, the
+        action's ``on_fault`` hook runs, then the pause with the
+        operator's steps.
         """
         try:
             return self._execute_steps()

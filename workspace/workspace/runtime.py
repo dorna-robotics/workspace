@@ -50,16 +50,19 @@ class RobotFault(BaseException):
     """A robot command came back negative on a BT action's thread
     (Runtime.call): the motion did not finish. BaseException, like
     ActionCancelled: a recipe's ``except Exception`` must not swallow
-    it — it unwinds to the action framework, which owns the recovery
-    (RecipeAction._robot_fault): drop the held motion tail, the
-    action's ``on_fault`` or the default back-out, then pause.
+    it. Recipe.touch recovers its own (Recipe._recover: the operator's
+    steps on the pendant, the back-out, then the approach again or the
+    exit finished); anything else unwinds to the action framework
+    (RecipeAction._robot_fault): drop the held motion tail, the action's
+    ``on_fault``, then pause with the operator's steps.
 
     ``code`` the controller's stat, ``cmd`` the command. The recipe that
     ran the motion fills the rest where it knows them (Recipe.touch):
     ``owner`` (recipe class), ``phase`` ("approach" / "exit"),
-    ``group`` (index), and for an ErrTrip ``back_out`` — the commanded
-    waypoints to drive, in order, with the recipe that drives them
-    (Recipe.back_out)."""
+    ``group`` (index), ``back_out`` — the commanded waypoints out of the
+    station, in order, with the recipe that drives them (Recipe.back_out).
+    ``resolved``: the robot is already out and the operator has answered
+    — the leaf does not pause again."""
 
     def __init__(self, code, cmd=""):
         self.code = int(code)
@@ -67,7 +70,8 @@ class RobotFault(BaseException):
         self.owner = None
         self.phase = None
         self.group = None
-        self.back_out = None      # {"recipe", "points", "tool_pose"} — ErrTrip only
+        self.back_out = None      # {"recipe", "points", "next", "tool_pose", "err"}
+        self.resolved = False
         super().__init__(code, cmd)
 
     def __str__(self):
@@ -79,14 +83,14 @@ class RobotFault(BaseException):
 class ErrTrip(RobotFault):
     """Stat ERR_HALT_STAT: the motion's err limits (``err=``) halted it
     — the joint lagged its setpoint (a collision, a jam). The robot is
-    healthy and stopped on the path; the back-out drives it out along
-    the commanded waypoints."""
+    healthy and stopped on the path; touch backs it out along the
+    commanded waypoints at once."""
     CODE = -700
 
 
 class RobotAlarm(RobotFault):
     """Any other negative stat (-600 halted / alarm, refusals): the
-    robot is not moved by the framework."""
+    robot cannot move until the operator clears the alarm."""
 
 
 def robot_fault(code, cmd="") -> RobotFault:
