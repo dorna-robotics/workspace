@@ -27,7 +27,7 @@ class InspectionOakW(Inspection):
 
     The driver type is the component's fact (the scene authors only
     server / serial_number): "oak", colour only (mode "bgr"), no stream
-    dict = the full 4056 x 3040 frame; exposure and white balance stay
+    dict = the full picture (4000 x 3000 JPEG, 30 fps); exposure and white balance stay
     on the camera's auto.
     """
     DEFAULTS = dict(
