@@ -55,6 +55,10 @@ import numpy as np
 import dorna2.pose as dorna_pose
 
 
+class RobotStopped(RuntimeError):
+    """A calibration move did not finish (ProbeCalibration._jmove)."""
+
+
 class ProbeCalibration:
     # ── pocket geometry ────────────────────────────────────────────────
     POCKET_DIAMETER        = 20.0   # mm
@@ -310,6 +314,15 @@ class ProbeCalibration:
             left_approach = self.left_approach,
         )
 
+    def _jmove(self, J, vel, accel, jerk):
+        """One move of the calibration. On an operator call rt.jmove
+        RETURNS a robot fault: stop there — measuring on from a place the
+        robot never reached would save a wrong calibration."""
+        stat = self.rt.jmove(joint=J, vel=vel, accel=accel, jerk=jerk)
+        if isinstance(stat, (int, float)) and stat < 0:
+            raise RobotStopped(f"The robot stopped (code {int(stat)}) during the calibration: nothing is saved. "
+                               "Clear the alarm, move the probe out by hand and calibrate again.")
+
     def _jmove_to(self, world_xyz, clb_anchor, vel=None):
         """IK + jmove to a world XYZ via the runtime (pause/stop aware)."""
         if vel is None:
@@ -318,7 +331,7 @@ class ProbeCalibration:
         if C != 2 or J is None:
             print(f"    IK failed (C={C}) for jmove to {[round(v, 3) for v in world_xyz]}")
             return False
-        self.rt.jmove(joint=J, vel=vel, accel=self.MOVE_ACCEL, jerk=self.MOVE_JERK)
+        self._jmove(J, vel, self.MOVE_ACCEL, self.MOVE_JERK)
         return True
 
     def _relative_move(self, world_delta, clb_anchor, vel=None):
@@ -349,7 +362,7 @@ class ProbeCalibration:
                   f"by {[round(float(v), 3) for v in world_delta]}")
             return False
         # the FINE profile keeps the short retract/backoff smooth.
-        self.rt.jmove(joint=J, vel=vel, accel=self.FINE_ACCEL, jerk=self.FINE_JERK)
+        self._jmove(J, vel, self.FINE_ACCEL, self.FINE_JERK)
         return True
 
     def _tcp_world(self):
@@ -880,6 +893,8 @@ class ProbeCalibration:
                     continue
                 try:
                     m = self._measure_precise(clb_anchor)
+                except RobotStopped:
+                    raise                  # not a yaw to skip: the probe still stands in the pocket
                 except Exception as ex:
                     if ta == prod:
                         raise

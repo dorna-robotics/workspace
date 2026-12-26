@@ -3,7 +3,8 @@ import time as _time
 from copy import deepcopy
 from mergedeep import merge
 from workspace.recipes.recipe import Recipe
-from workspace import simclock
+from workspace import recovery, simclock
+from workspace.runtime import RobotFault
 from workspace.components.barcode_reader.ds457_driver import ALL_SYMBOLOGIES
 
 
@@ -149,29 +150,18 @@ class BarcodeReader(Recipe):
                                  sim_return=sim_return)
                 rt.halt()
                 return code
-            cur = [float(v) for v in self._cur_joints()]   # where it was sent, not the encoder reading
-            tgt = cur[:]
-            tgt[5] += float(sweep)
-            # Launch the turn and return immediately (dorna2 play
-            # timeout=0); the read loop below owns the clock.
-            rt.jmove(joint=tgt, vel=sweep_vaj[0], accel=sweep_vaj[1],
-                     jerk=sweep_vaj[2], timeout=0)
-            deadline = simclock.now() + abs(sweep) / max(sweep_vaj[0], 1) + 3.0
-            code = None
-            try:
-                while simclock.now() < deadline:
-                    code = self.code(allowed=allowed,
-                                     timeout=trigger_timeout,
-                                     sim_return=sim_return)
-                    if code:
-                        break
-            finally:
-                # Stop where we are (first read), or acknowledge the
-                # already-finished turn — either way the queue is clean
-                # and the next verb starts from live joints.
-                rt.halt()
-                rt.delay(0.1)
-            return code
+            while True:
+                start = [float(v) for v in self._cur_joints()]   # where it was sent, not the encoder reading
+                tgt = start[:]
+                tgt[5] += float(sweep)
+                try:
+                    with rt.raising():
+                        return self._sweep_read(tgt, sweep, sweep_vaj, allowed, trigger_timeout, sim_return)
+                except RobotFault as fault:
+                    # the wrist turns on the spot: after Resume a whole
+                    # new sweep (a part of one could miss the code)
+                    recovery.current().recover(self._stop(
+                        fault, "turn", motion="jmove", free=start, cleared=recovery.AGAIN))
         for attempt in range(max(1, int(angles))):
             if attempt:
                 self.rotate(rotation)
@@ -180,3 +170,33 @@ class BarcodeReader(Recipe):
             if code:
                 return code
         return None
+
+    def _sweep_read(self, tgt, sweep, sweep_vaj, allowed, trigger_timeout, sim_return):
+        """One non-blocking turn to ``tgt`` with the scanner triggering:
+        the code, or None. The move returns before it ends, so a fault on
+        the way has no reply of its own: the controller's alarm is asked
+        for after the turn, and raises like any motion's (RobotFault)."""
+        rt = self.rt
+        # Launch the turn and return immediately (dorna2 play
+        # timeout=0); the read loop below owns the clock.
+        rt.jmove(joint=tgt, vel=sweep_vaj[0], accel=sweep_vaj[1],
+                 jerk=sweep_vaj[2], timeout=0)
+        deadline = simclock.now() + abs(sweep) / max(sweep_vaj[0], 1) + 3.0
+        code = None
+        try:
+            while simclock.now() < deadline:
+                code = self.code(allowed=allowed,
+                                 timeout=trigger_timeout,
+                                 sim_return=sim_return)
+                if code:
+                    break
+        finally:
+            # Stop where we are (first read), or acknowledge the
+            # already-finished turn — either way the queue is clean
+            # and the next verb starts from live joints.
+            self.core.robot_api.halt()
+            rt.delay(0.1)
+        alarm = self.core.robot_api.get_alarm()
+        if not isinstance(alarm, bool) and isinstance(alarm, (int, float)) and alarm:
+            rt.call(lambda: -abs(int(alarm)), checkpoint=False)    # as the turn's own reply
+        return code

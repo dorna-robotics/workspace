@@ -27,7 +27,6 @@ from typing import Set, Any, Callable, Dict, Iterable, List, Optional, Sequence,
 import py_trees
 
 from workspace.bt.behaviours import RecipeAction, WorkspaceContext
-from workspace.runtime import RobotFault
 from workspace.bt.engine import ReplanRequested
 
 
@@ -86,10 +85,6 @@ class SwapLeaf(RecipeAction):
         })
         try:
             return self._execute_body()
-        except RobotFault as fault:
-            # A tool place / pick that did not finish: the shared rule
-            # (RecipeAction._robot_fault): pause with the operator's steps.
-            return self._robot_fault(fault)
         finally:
             self._publish({
                 "type": "swap_end", "name": self.name,

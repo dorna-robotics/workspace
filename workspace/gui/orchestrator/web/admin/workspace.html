@@ -866,12 +866,12 @@
     </aside>
   </div>
 
-  <!-- Bottom bar: the four run controls. Start holds its slot always —
+  <!-- Bottom bar: the run controls. Start holds its slot always —
        disabled like every other control until the workspace is up,
        rather than being swapped out for a Launch button that appears
        and vanishes. Launching is the Main tab's job (Set & Launch).
        Kill stands apart on the right; a hairline divider separates the
-       run pair from the ending pair. All five start disabled in the
+       run pair from the ending pair. All start disabled in the
        markup: until workspace.js knows the state (updatePendantUI sets
        each one), nothing on the first paint looks pressable. -->
   <div class="pendant-bar">
@@ -882,6 +882,10 @@
     <button class="pendant-btn pendant-pause" id="pendantPause" data-cmd="pause" disabled>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
       <span>Pause</span>
+    </button>
+    <button class="pendant-btn pendant-clear" id="pendantClear" data-cmd="clear" disabled>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 14v5h14v-5"/><line x1="12" y1="15" x2="12" y2="4"/><polyline points="7 9 12 4 17 9"/></svg>
+      <span>Clear</span>
     </button>
     <div class="pendant-bar-div"></div>
     <button class="pendant-btn pendant-park" id="pendantPark" data-cmd="park" disabled>

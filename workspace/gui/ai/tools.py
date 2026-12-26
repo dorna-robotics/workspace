@@ -114,11 +114,12 @@ TOOLS = [
           {"project": _P, "tail": {"type": "integer", "description": "Lines (default 200, max 2000)."},
            "grep": {"type": "string", "description": "Only lines matching this regular expression."}}),
     _tool("runtime_command", "Control the project's run. launch = start the project's runtime process; start = begin a run "
-          "(with the run parameters); pause / resume; park = finish safely and send the robot home; kill = stop the "
+          "(with the run parameters); pause / resume; clear = move the robot out of the station it stopped in (only when "
+          "runtime_status shows clear_ok), then resume finishes the step; park = finish safely and send the robot home; kill = stop the "
           "runtime process at once; relaunch = restart the runtime (after scene or HMI edits); replan / replan_cancel; "
-          "speed (simulation only). launch, start, resume, park, kill and relaunch move or stop real hardware: the user "
+          "speed (simulation only). launch, start, resume, clear, park, kill and relaunch move or stop real hardware: the user "
           "approves them in the chat before they run (pause, replan and speed need no approval).",
-          {"project": _P, "cmd": {"type": "string", "enum": ["launch", "start", "pause", "resume", "park", "kill",
+          {"project": _P, "cmd": {"type": "string", "enum": ["launch", "start", "pause", "resume", "clear", "park", "kill",
                                                              "relaunch", "replan", "replan_cancel", "speed"]},
            "kwargs": {"type": "object", "description": "start only: run parameters for this run (default: the saved ones)."},
            "speed": {"type": "number", "description": "speed only: 0.25–16."}}, ["cmd"]),
@@ -1471,7 +1472,7 @@ LABELS = {
     "runtime_status": lambda a: "Reading the run status",
     "runtime_logs": lambda a: "Reading the log",
     "runtime_command": lambda a: {"launch": "Launching the project", "start": "Starting a run", "pause": "Pausing",
-                                  "resume": "Resuming", "park": "Parking the robot", "kill": "Stopping the project",
+                                  "resume": "Resuming", "clear": "Moving the robot out", "park": "Parking the robot", "kill": "Stopping the project",
                                   "relaunch": "Relaunching the project", "replan": "Replanning",
                                   "replan_cancel": "Cancelling the replan",
                                   "speed": f"Setting the speed to {a.get('speed')}x"}.get(a.get("cmd"), "Run command"),
@@ -1514,6 +1515,7 @@ def tool_label(name, args):
 HARDWARE_CMDS = {"launch": "Launch the project (its devices connect; a real robot powers its motors)",
                  "start": "Start a run — the robot moves",
                  "resume": "Resume the run — the robot moves",
+                 "clear": "Clear — the robot moves out of the station it stopped in",
                  "park": "Park — finish safely and send the robot home",
                  "kill": "Kill the project's runtime at once (motion stops where it is)",
                  "relaunch": "Relaunch the project (stops its runtime and starts it again)"}
@@ -1554,6 +1556,7 @@ def approval(session, name, args):
 MOTION_OUTCOME = {"launch": "The project starts and its robot powers on",
                   "start": "The robot starts moving",
                   "resume": "The robot carries on moving",
+                  "clear": "The robot moves out of the station",
                   "park": "The robot finishes safely and goes home",
                   "kill": "The project stops at once, mid-motion",
                   "relaunch": "The project restarts"}

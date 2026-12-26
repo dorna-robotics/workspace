@@ -13,7 +13,9 @@ from workspace.recipes.gated import gated
 from dorna2 import Pose
 from workspace.components.probe_calibration import ProbeCalibration
 from workspace.components.core.core import _xyzj_to_joints
-from workspace.runtime import ErrTrip, RobotAlarm, RobotFault
+from workspace.components.core.core import TmoveOffPath
+from workspace import recovery
+from workspace.runtime import RobotFault
 
 
 
@@ -43,6 +45,10 @@ def _seg_dist(p, a, b):
 class RecipeError(Exception):
     """Raised when a recipe step fails (bad IK, missing tool, etc.)."""
     pass
+
+
+class NoPathError(RecipeError):
+    """The planner found no collision-free path."""
 
 
 class Recipe:
@@ -206,8 +212,8 @@ class Recipe:
         # ERR LIMITS (controller firmware 313): how far each joint may
         # lag its setpoint during a CHECKED motion before the controller
         # halts it — err0..err5 the arm joints (deg), err6 the rail
-        # (mm), err7 aux. A trip raises ErrTrip and the action backs out
-        # (back_out). Checked in touch(): every approach group except
+        # (mm), err7 aux. A trip stops the robot and asks the operator
+        # (workspace.recovery). Checked in touch(): every approach group except
         # the travel (group 0 when travel=True: the fold / tmove), and
         # every exit group that runs there — never the travel, never an
         # exit group held as a fusion tail. Values: the 20-tube falcon
@@ -217,10 +223,9 @@ class Recipe:
         # recipe sending its own motions passes ``err=`` itself.
         err={"err0": 0.3, "err1": 1.0, "err2": 1.5, "err3": 0.5,
              "err4": 1.5, "err5": 0.5, "err6": 1.5},
-        # The back-out after a robot fault in touch (an err halt, an
-        # alarm once cleared): one discrete move per commanded
-        # waypoint (motion_type), at this [vel, accel, jerk] (sf on
-        # top), err limits on, no IO, no collision check.
+        # The robot's moves after a fault (workspace.recovery: Clear, on
+        # in / out, the way back after a hand move): one discrete move
+        # per waypoint, at this [vel, accel, jerk] (sf on top), no IO.
         back_out_vaj={"lmove": [50, 500, 2000], "jmove": [20, 200, 1000]},
         # calibration
         calibration_name=None,
@@ -302,6 +307,7 @@ class Recipe:
         self.tmove_vaj_joint = [[float(x) for x in row] for row in prm["tmove_vaj_joint"]]
         self.tmove_vaj_tcp = [float(x) for x in prm["tmove_vaj_tcp"]]
         self.err = dict(prm["err"]) if prm["err"] else None
+        self._flight = None        # the travel in flight (_fly)
         self.back_out_vaj = {k: [float(x) for x in v] for k, v in prm["back_out_vaj"].items()}
 
         # calibration
@@ -842,9 +848,9 @@ class Recipe:
 
         def _flush():
             io_h = exit_io() if exit_io else None
-            self._move_along_path(rt, group, target_solid, target_anchor,
-                                  tool_dict=tool_dict, j5_override=j5_override,
-                                  vaj_map=vaj_map)
+            self._run_exit(lambda: self._move_along_path(
+                rt, group, target_solid, target_anchor, tool_dict=tool_dict,
+                j5_override=j5_override, vaj_map=vaj_map), lambda: pts, 1, tp)
             if io_h is not None:
                 self._output_join(io_h)
 
@@ -893,15 +899,13 @@ class Recipe:
         key = self.core.book_key(who, [])
         sig = self.core.book_lookup(key)
         if sig is None:
-            rt.lmove(joint=list(J), vel=vel, accel=accel, jerk=jerk,
-                     tool_pose=list(tp))
+            self._move(rt, "lmove", J, "lift", (vel, accel, jerk), tool_pose=tp)
             self.core.book_candidate(key, pts)   # for run 1's pre-warm
             self.core.book_arm(key)
             return
 
         def _flush():
-            rt.lmove(joint=list(J), vel=vel, accel=accel, jerk=jerk,
-                     tool_pose=list(tp))
+            self._move(rt, "lmove", J, "lift", (vel, accel, jerk), tool_pose=tp)
 
         self.core.tail_deposit({
             "points": pts,
@@ -939,11 +943,9 @@ class Recipe:
             return False, key
 
         def _flush():
-            io_h = io[0]() if io else None
-            self._run_path_motion(rt, pts, vaj_map["jmove"], primitive,
-                                  padding=motion_plan_kwargs.get("padding"))
-            if io:
-                io[1](io_h)
+            self._hop(lambda: self._fly(rt, pts, vaj_map["jmove"], primitive, io=io,
+                                        padding=motion_plan_kwargs.get("padding")),
+                      pts[-1], motion_plan_kwargs)
 
         tail = {
             "points": pts,
@@ -1396,6 +1398,7 @@ class Recipe:
             self.core.book_note(planned, [float(v) for v in J])
 
         fuse_tail = None
+        merged = None                           # the tail this hop carries (its recovery needs it)
         if use_planning and planned in ("smove", "tmove", "cjmove", "clmove"):
             fuse_tail = self.core.tail_peek()   # peek + claim — frontier stays armed
         if fuse_tail is None:
@@ -1412,7 +1415,7 @@ class Recipe:
                 rt.step("motion constraints unsatisfiable for this hop — replanning unconstrained")
                 points = self.core.motion_plan(joint=J)
             if not points:
-                raise RecipeError("no proper path was found")
+                raise NoPathError("no proper path was found")
             # j5_override pins the goal already (it came through
             # _solve_ik); the planner's intermediate waypoints are
             # pinned here so a locked wrist stays locked for the whole
@@ -1430,7 +1433,7 @@ class Recipe:
                 fuse_tail = None
             if fuse_tail is not None:
                 points = self._fuse_tail_points(fuse_tail, points, planned)
-                self.core.tail_consume()
+                merged = self.core.tail_consume()
                 print(f"[fusion] merge: {fuse_tail.get('owner')} + "
                       f"{type(self).__name__} planned hop -> one {planned} chain")
                 self.core.fusion_journal("merge", owner=fuse_tail.get("owner"),
@@ -1454,11 +1457,8 @@ class Recipe:
                     motion_plan_kwargs, io=merged_io)
                 if held:
                     return
-            io_h = merged_io[0]() if merged_io else None
-            self._run_path_motion(rt, points, vaj_map["jmove"], planned,
-                                  padding=motion_plan_kwargs.get("padding"))
-            if merged_io:
-                merged_io[1](io_h)
+            self._fly(rt, points, vaj_map["jmove"], planned, io=merged_io, tail=merged,
+                      padding=motion_plan_kwargs.get("padding"))
             if arm_key:
                 self.core.book_arm(arm_key)
         else:
@@ -1477,7 +1477,7 @@ class Recipe:
                     rt, J, self.scaled_vaj(vaj_map["lmove"]),
                     owner=f"{type(self).__name__} direct hop", tool_pose=tp)
                 return
-            self._do_motion(rt, J, td, vaj_map, motion_type=unplanned)
+            self._fly(rt, [self._cur_joints(), J], vaj_map[unplanned], unplanned, tool_pose=self._tool_pose(td))
 
     def _move_along_path(self, rt, path, target_solid, target_anchor, tool_dict, j5_override, vaj_map, has_motion_plan=False, first_approach=False, motion_plan_kwargs={}, blend=0.0, err=None):
         """Execute a sequence of IK-solved motions along path offsets.
@@ -1508,6 +1508,7 @@ class Recipe:
         # consume at the successful splice; every other path executes
         # the tail to its normal stop before moving.
         fuse_tail = None
+        merged = None          # the tail this travel carries (its recovery needs it)
         refuse = None
         if first_approach:
             if not self.fuse_in:
@@ -1641,7 +1642,7 @@ class Recipe:
                     _rec = self.core.book_note(planned, hit[-1])
                     if fuse_tail is not None:
                         if self.core.book_check(fuse_tail, planned, hit[-1]):
-                            self.core.tail_consume()
+                            merged = self.core.tail_consume()
                             print(f"[fusion] merge: {fuse_tail.get('owner')} + "
                                   f"{type(self).__name__} travel -> one {planned} chain")
                             self.core.fusion_journal(
@@ -1689,7 +1690,7 @@ class Recipe:
                         rt.step("motion constraints unsatisfiable for this hop — replanning unconstrained")
                         points = self.core.motion_plan(joint=J0)
                     if not points:
-                        raise RecipeError("no proper path was found")
+                        raise NoPathError("no proper path was found")
                     points = [list(p) for p in points]
                     _t_plan = _time.perf_counter() - _t0
                 else:
@@ -1743,7 +1744,7 @@ class Recipe:
                     # path leaves the tail held for a clean flush.
                     _spliced = str(fuse_tail.get("book_key") or "")
                     points = self._fuse_tail_points(fuse_tail, points, planned)
-                    self.core.tail_consume()
+                    merged = self.core.tail_consume()
                     print(f"[fusion] merge: {fuse_tail.get('owner')} + "
                           f"{type(self).__name__} travel -> one {planned} chain")
                     self.core.fusion_journal("merge", owner=fuse_tail.get("owner"),
@@ -1797,12 +1798,9 @@ class Recipe:
                     plan_ms=round(_t_plan * 1000),
                     sample_ms=round(_t_sample * 1000),
                     blend_ms=round(_t_blend * 1000), pts=len(points))
-            io_h = pending_io[0]() if pending_io else None
-            self._run_path_motion(rt, points, vaj_map["jmove"], planned, tool_pose=tool_pose,
-                                  padding=motion_plan_kwargs.get("padding", 10),
-                                  blend=blend)
-            if pending_io:
-                pending_io[1](io_h)
+            self._fly(rt, points, vaj_map["jmove"], planned, tool_pose=tool_pose, io=pending_io,
+                      tail=merged, covers=len(path), blend=blend,
+                      padding=motion_plan_kwargs.get("padding", 10))
             # Pre-warm what the NEXT run will splice: a seam recorded
             # now (book_note) and a held seam that just learned this
             # partner (book_learn) alike — without the second, every
@@ -1838,139 +1836,193 @@ class Recipe:
                                            offset=tool_dict["offset"])
         return [0, 0, 0, 0, 0, 0]
 
-    def _fault_note(self, fault, phase, gi, groups, start, target_solid, target_anchor,
-                    tool_dict, j5_override, err, travel=False):
-        """Label a RobotFault (an err halt or an alarm) raised in
-        touch()'s group ``gi`` of ``phase`` ("approach" / "exit"), and
-        attach its back-out: the commanded waypoints that take the robot
-        out of the station, in order.
+    # ── After a robot fault (workspace.recovery) ─────────────────────
+    # The recipe describes the motion that stopped (recovery.Stop) and
+    # acts on the answer; what happens in between is the action's
+    # FaultRecovery. Every robot motion of the recipe layer is sent
+    # through one of four: touch's groups, _fly (a travel), _run_exit (an
+    # exit group), _move (a single move).
 
-        W = ``start`` (where the approach / the exit began) + every
-        target of ``groups``, solved as the motion solved them. The
-        robot stopped on one segment of group ``gi`` — the one nearest
-        its pose (joint space). Approach: back along W to the first
-        point of the first group (``travel``), or to the start pose when
-        nothing travelled; stopped on the travel itself (W[0] → first
-        point) there is nothing to back out of — no points. Exit: on
-        along W to its last point, the end of the last exit group (out
-        of the station's collision box)."""
-        fault.owner = getattr(self.component, "name", None) or type(self).__name__
-        fault.phase = phase
-        fault.group = gi
-        try:
-            W = [list(start)]
-            ends = []
-            for g in groups:
-                for offset in g:
-                    W.append([float(v) for v in self._solve_ik(
-                        target_solid, target_anchor, offset, tool_dict, j5_override)])
-                ends.append(len(W))
-            H = [float(v) for v in self.rt.joint()]
-            # segment k: W[k-1] -> W[k]
-            lo, hi = (ends[gi - 1] if gi > 0 else 1), ends[gi]
-            k = min(range(max(lo, 1), hi), key=lambda k: _seg_dist(H, W[k - 1], W[k]))
-            if phase == "exit":
-                points = W[k:]
-            else:
-                first = 1 if travel else 0      # approach[0][0], or the start pose
-                points = W[first:k][::-1]
-            fault.back_out = {"recipe": self, "points": points, "next": 0,
-                              "tool_pose": self._tool_pose(tool_dict), "err": err}
-        except Exception as ex:   # the fault itself must still reach the action
-            print(f"[fault] {type(self).__name__}: no back-out for the {phase} "
-                  f"group {gi} trip — {type(ex).__name__}: {ex}")
-
-    def _wait_operator(self, title, text):
-        """Pause the run with the operator's steps (rt.notice — the
-        pendant's card, taken down by Resume / Park / Kill) and wait
-        for Resume."""
+    def _drive_point(self, J, motion, tool_pose=None, err=None):
+        """One recovery move to ``J`` (back_out_vaj); raises RobotFault."""
         rt = self.rt
-        rt.notice(title, text, level="warning")
-        rt.step(f"{title}: {text}", level="error")
-        rt.pause()
-        rt.checkpoint()
+        vel, accel, jerk = self.scaled_vaj(self.back_out_vaj[motion])
+        prm = {"joint": [float(v) for v in J], "vel": vel, "accel": accel, "jerk": jerk}
+        if motion == "lmove":
+            prm["tool_pose"] = [float(v) for v in (tool_pose or [0, 0, 0, 0, 0, 0])]
+        if err:
+            prm["err"] = err
+        with rt.raising():
+            getattr(rt, motion)(**prm)
 
-    def _recover(self, fault):
-        """The operator's way out of a robot fault in touch() — no AI
-        needed, every step on the pendant card:
+    def _plan_to(self, J, motion_plan_kwargs={}):
+        """A planned, collision-checked way to ``J`` from where the robot
+        stands, one jmove per waypoint (the straight joint lines the
+        planner checked). Raises recovery.NoPath / RobotFault."""
+        points = self.core.motion_plan(joint=list(J), **motion_plan_kwargs)
+        if not points and motion_plan_kwargs:
+            points = self.core.motion_plan(joint=list(J))
+        if not points:
+            raise recovery.NoPath()
+        for q in points[1:]:
+            self._drive_point(q, "jmove")
 
-          * alarm: the robot cannot move until it is cleared — fix the
-            cause, Disable Alarm, Resume; then the back-out;
-          * err halt: the back-out at once (the robot is healthy), then
-            check the station, Resume;
-          * the back-out itself faults: clear it / Disable Alarm,
-            Resume — it goes on from the point it had not reached.
+    def _stop(self, fault, kind, *, motion="lmove", tool_pose=None, err=None, motion_plan_kwargs={}, **k):
+        """The interrupted motion for the action's recovery."""
+        return recovery.Stop(self, fault, kind,
+                             drive=lambda J: self._drive_point(J, motion, tool_pose, err),
+                             plan_to=lambda J: self._plan_to(J, motion_plan_kwargs), **k)
 
-        Approach: back along the path it came in on; the caller runs
-        the approach again. Exit: on out along the exit path; the
-        caller's touch goes on. No back-out (stopped on the travel,
-        out in free space): the fault raises to the action — its leaf
-        pauses with the steps and replans."""
-        bo = fault.back_out
-        if not bo or not bo["points"]:
-            raise fault
-        where = f"{fault.owner}, {fault.phase}"
-        if fault.phase == "approach":
-            way, done, then = ("back out slowly along the path it came in on",
-                               "backed out along the path it came in on",
-                               "the robot tries the approach again")
-        else:
-            way, done, then = ("move slowly on out of the station along its exit path",
-                               "moved on out of the station",
-                               "the step carries on")
-        if isinstance(fault, RobotAlarm):
-            self._wait_operator(
-                f"Robot alarm (code {fault.code}) — {where}",
-                f"The robot stopped inside the station.\n"
-                f"1. Look at the robot and fix the cause.\n"
-                f"2. Press Disable Alarm (Operator Controls).\n"
-                f"3. Press Resume: the robot will {way}, then {then}.")
+    @staticmethod
+    def _seg_at(H, W, lo=1, hi=None):
+        """k: the segment W[k-1] -> W[k] nearest the joints ``H``, k in
+        [lo, hi)."""
+        hi = len(W) if hi is None else hi
+        return min(range(lo, hi), key=lambda k: _seg_dist(H, W[k - 1], W[k]))
+
+    def _move(self, rt, verb, J, kind, vaj, tool_pose=None, err=None, **prm):
+        """One single robot move (``verb``: lmove / jmove / cmove) to the
+        absolute target ``J``, recovered on this line. ``kind``: dive /
+        lift / turn / twist (workspace.recovery). Resume sends the same
+        move again — the target is absolute, so it finishes it; a cmove
+        (``J`` = [middle, end]) goes back to its start and draws the
+        circle again."""
+        start = [float(v) for v in self._cur_joints()]
+        prm.update(joint=[list(q) for q in J] if verb == "cmove" else [float(v) for v in J],
+                   vel=vaj[0], accel=vaj[1], jerk=vaj[2])
+        if verb != "jmove":
+            prm["tool_pose"] = [float(v) for v in (tool_pose or [0, 0, 0, 0, 0, 0])]
+        if err:
+            prm["err"] = err
+        while True:
+            rt.checkpoint()
+            try:
+                with rt.raising():
+                    getattr(rt, verb)(**prm)
+                return
+            except RobotFault as fault:
+                way = {"dive": dict(out=[start], free=start, cleared=recovery.AGAIN),
+                       "turn": dict(out=[], free=start, cleared=recovery.AGAIN),
+                       "twist": dict(out=None)}.get(kind)
+                if way is None:        # lift: the way out is the move itself
+                    out = [prm["joint"]]
+                    way = dict(out=out, on=out, free=prm["joint"], cleared=recovery.DONE)
+                motion = "jmove" if verb == "cmove" else verb
+                if recovery.current().recover(self._stop(
+                        fault, kind, motion=motion, tool_pose=prm.get("tool_pose"), err=err, **way)) == recovery.DONE:
+                    return
+                if verb == "cmove":
+                    self._move(rt, "jmove", start, "turn", vaj)
+
+    def _run_exit(self, run, W, lo, tool_pose, err=None, hi=None, motion_plan_kwargs={}):
+        """Run an exit group (``run``), recovered: ``W()`` = the exit's
+        commanded waypoints from where it began, asked for only when a
+        fault needs them; the group's own segments are [lo, hi). -> True when it ran, False when the recovery drove the
+        robot out through every waypoint left."""
+        try:
+            with self.rt.raising():
+                run()
+            return True
+        except RobotFault as fault:
+            W = W()
+            out = W[self._seg_at([float(v) for v in self.rt.joint()], W, lo, hi):]
+            recovery.current().recover(self._stop(
+                fault, "exit", out=out, on=out, free=W[-1], cleared=recovery.DONE,
+                motion=self.motion_type, tool_pose=tool_pose, err=err, motion_plan_kwargs=motion_plan_kwargs))
+            return False
+
+    def _waypoints(self, groups, target_solid, target_anchor, tool_dict, j5_override):
+        """Every target of ``groups``, solved as the motion solves them."""
+        return [[float(v) for v in self._solve_ik(target_solid, target_anchor, o, tool_dict, j5_override)]
+                for g in groups for o in g]
+
+    def _run_exit_group(self, rt, exit, gi, start, target_solid, target_anchor, tool_dict, j5_override,
+                        vaj_map, has_motion_plan, err, motion_plan_kwargs):
+        """touch's exit group ``gi``, recovered (_run_exit)."""
+        W = lambda: [start] + self._waypoints(exit, target_solid, target_anchor, tool_dict, j5_override)
+        lo = 1 + sum(len(g) for g in exit[:gi])
+        return self._run_exit(lambda: self._move_along_path(
+            rt, exit[gi], target_solid, target_anchor, tool_dict=tool_dict, j5_override=j5_override,
+            vaj_map=vaj_map, has_motion_plan=has_motion_plan, err=err),
+            W, lo, self._tool_pose(tool_dict), err=err, hi=lo + len(exit[gi]),
+            motion_plan_kwargs=motion_plan_kwargs)
+
+    def _fly(self, rt, points, vaj, primitive, *, tool_pose=None, padding=None, blend=0.0,
+             io=None, tail=None, covers=1):
+        """Send a TRAVEL (_run_path_motion) with what its recovery needs:
+        ``tail`` the held exit it carries, ``io`` that exit's outputs
+        (start, join, ...), ``covers`` how many approach points it runs
+        through. A fault leaves ``self._flight`` set: _fly_rest finishes
+        it, _land closes it."""
+        self._flight = {"rt": rt, "points": [list(p) for p in points], "full": [list(p) for p in points],
+                        "vaj": vaj, "primitive": primitive, "sent": [], "tail": tail, "covers": covers,
+                        "io": (io[1], io[0]()) if io else None,
+                        "prm": {"tool_pose": tool_pose, "padding": padding, "blend": blend}}
+        self._fly_rest()
+
+    def _fly_rest(self):
+        """(What is left of) the travel in ``self._flight``."""
+        f = self._flight
+        if f["primitive"] != "tmove" and f["sent"]:
+            # the waypoints still ahead (a tmove keeps its own curve: core.tmove_rest)
+            H = [float(v) for v in self.rt.joint()]
+            f["points"] = [H] + f["points"][self._seg_at(H, f["points"]):]
+        self._run_path_motion(f["rt"], f["points"], f["vaj"], f["primitive"], sent=f["sent"], **f["prm"])
+        self._land()
+
+    def _land(self):
+        """The travel is over (flown, or given up for a new one): the
+        outputs of the exit it carried are finished exactly once."""
+        f, self._flight = self._flight, None
+        if f and f["io"]:
+            join, h = f["io"]
+            join(h)
+
+    def _travel_stop(self, fault, W=None, motion_plan_kwargs={}):
+        """The interrupted travel for the recovery -> (stop, back): Clear
+        leads out of the station the robot is still in — on through the
+        exit this travel carries, or back to the first approach point
+        (``back`` True: the robot then stands there). ``W`` = the
+        waypoints of the approach group it runs into, W[0] = its start."""
+        f = self._flight
+        H, X, tail = [float(v) for v in self.rt.joint()], f["full"], f["tail"]
+        k = self._seg_at(H, X)
+        near = lambda q: min(range(len(X)), key=lambda i: math.dist(X[i], q))
+        if tail is not None and k <= near(tail["points"][-1]):
+            P = tail["points"]
+            return self._stop(fault, "travel", out=P[self._seg_at(H, P):], motion=tail["motion_class"],
+                              tool_pose=tail["tool_pose"], motion_plan_kwargs=motion_plan_kwargs), False
+        if W is not None and f["covers"] > 1 and k > near(W[1]):
+            return self._stop(fault, "travel", out=W[1:self._seg_at(H, W, 2)][::-1], free=W[1],
+                              motion=self.motion_type, tool_pose=f["prm"]["tool_pose"],
+                              motion_plan_kwargs=motion_plan_kwargs), True
+        return self._stop(fault, "travel", motion_plan_kwargs=motion_plan_kwargs), False
+
+    def _hop(self, run, target, motion_plan_kwargs={}):
+        """A travel outside touch (park, a held hop), recovered; planned
+        again it is a discrete way to ``target`` (_plan_to)."""
+        stop = None
         while True:
             try:
-                self.back_out(fault)
-                break
-            except RobotAlarm as again:
-                self._wait_operator(
-                    f"Robot alarm (code {again.code}) while moving out — {where}",
-                    "1. Fix the cause.\n2. Press Disable Alarm (Operator Controls).\n"
-                    "3. Press Resume: the robot carries on moving out.")
-            except ErrTrip:
-                self._wait_operator(
-                    f"The way out is blocked — {where}",
-                    "The robot hit something while moving out and stopped.\n"
-                    "1. Clear what is in the way.\n2. Press Resume: the robot carries on moving out.")
-        if isinstance(fault, ErrTrip):
-            self._wait_operator(
-                f"The robot hit something — {where}",
-                f"It stopped and {done}.\n"
-                f"1. Check the station and the item.\n2. Press Resume: {then}.")
-
-    def back_out(self, fault):
-        """Drive a fault's back-out (_fault_note): one discrete
-        ``motion_type`` move per commanded waypoint, at ``back_out_vaj``,
-        with the faulted motion's err limits, no IO, no collision check
-        — the robot starts inside the station's box, on a path it was
-        commanded along. A fault here raises again with the robot where
-        it stopped; the next call goes on from the first waypoint not
-        reached (``back_out["next"]``). Returns the waypoints left."""
-        bo = fault.back_out
-        pts = bo["points"] if bo else []
-        if not bo or bo["next"] >= len(pts):
-            return 0
-        rt = self.rt
-        mt = self.motion_type
-        vel, accel, jerk = self.scaled_vaj(self.back_out_vaj[mt])
-        ek = {"err": bo["err"]} if bo["err"] else {}
-        rt.step(f"{fault.owner}: backing out of the {fault.phase} along its path "
-                f"({len(pts) - bo['next']} points)", level="warning")
-        while bo["next"] < len(pts):
-            J = list(pts[bo["next"]])
-            if mt == "lmove":
-                rt.lmove(joint=J, vel=vel, accel=accel, jerk=jerk, tool_pose=bo["tool_pose"], **ek)
-            else:
-                rt.jmove(joint=J, vel=vel, accel=accel, jerk=jerk, **ek)
-            bo["next"] += 1
-        return 0
+                with self.rt.raising():
+                    run()
+                return
+            except RobotFault as fault:
+                if self._flight is None:                       # a fault on the new way
+                    stop = self._stop(fault, "travel", motion_plan_kwargs=motion_plan_kwargs)
+                    recovery.current().recover(stop)
+                    continue
+                stop, _ = self._travel_stop(fault, motion_plan_kwargs=motion_plan_kwargs)
+                if recovery.current().recover(stop) == recovery.REST:
+                    run = self._fly_rest
+                    continue
+            except TmoveOffPath:
+                pass                                           # too far from the path to finish it
+            except recovery.NoPath:
+                recovery.current().no_way(stop)
+                continue
+            self._land()
+            run = lambda: self._plan_to(target, motion_plan_kwargs)
 
     def _do_motion(self, rt, J, tool_dict, vaj_map, motion_type=None, err=None):
         """Dispatch a single motion step based on ``motion_type`` (or
@@ -1997,7 +2049,7 @@ class Recipe:
             vel, accel, jerk = self.scaled_vaj(vaj_map["jmove"])
             getattr(rt, motion_type)(joint=J, vel=vel, accel=accel, jerk=jerk)
 
-    def _run_path_motion(self, rt, points, vaj, primitive="smove", tool_pose=None, padding=None, blend=0.0, err=None):
+    def _run_path_motion(self, rt, points, vaj, primitive="smove", tool_pose=None, padding=None, blend=0.0, err=None, sent=None):
         """Execute a planned/fused waypoint path (first point = current
         pose) — the ONE chokepoint for every planned path a recipe
         sends. ``primitive`` comes from the has_motion_plan grammar:
@@ -2008,9 +2060,10 @@ class Recipe:
                       commanded position: core.tmove_plan rounds the
                       corners (radius ``blend`` — the fold passes its
                       own, as it blends smove; 0 = bare knots) and
-                      times the path inside both tmove limit sets. Sent again by rt.call
-                      after an alarm or a halt, it is what is left
-                      of the same curve (core.tmove_rest)
+                      times the path inside both tmove limit sets.
+                      ``sent`` (the travel's list, _fly) not empty: it
+                      was interrupted — what is left of the same curve
+                      is sent (core.tmove_rest)
             cjmove  → cont-jmove chain, per-section (vel, accel) from
                       the TOPP-RA profile, firmware corner blends
             clmove  → cont-lmove chain (straight TCP lines), same
@@ -2029,30 +2082,20 @@ class Recipe:
         tp = tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0]
         if primitive == "tmove":
             caps, tcp_limits = self.scaled_tmove_limits()
-            pts = [self.core.tmove_start(points[0])] + [list(p) for p in points[1:]]
-            samples, dt = self.core.tmove_plan(
-                pts, caps, tcp_limits, blend, tool_pose=tp, padding=padding)
+            if sent:
+                samples, dt = self.core.tmove_rest(sent[-1], self.core.TMOVE_DT, caps, tcp_limits, tool_pose=tp)
+            else:
+                pts = [self.core.tmove_start(points[0])] + [list(p) for p in points[1:]]
+                samples, dt = self.core.tmove_plan(
+                    pts, caps, tcp_limits, blend, tool_pose=tp, padding=padding)
             if not samples:
                 return
-            sent = []
-
-            def send():
-                # rt.call sends a motion AGAIN when it came back with an
-                # alarm or a halt and the operator pressed Resume. A
-                # trajectory cannot be sent twice — it starts where the
-                # robot was, not where it stopped — so from the second
-                # time on this sends what is LEFT of the one before,
-                # re-timed from the stop (core.tmove_rest).
-                if sent:
-                    rest, _ = self.core.tmove_rest(sent[-1], dt, caps, tcp_limits, tool_pose=tp)
-                    if not rest:
-                        return 2
-                    sent.append(rest)
-                else:
-                    sent.append(samples)
-                return self.core.robot_api.tmove(sent[-1], dt=dt, stop_t=self.core.TMOVE_STOP_T)
-            rt.call(send)
+            if sent is not None:
+                sent.append(samples)
+            rt.tmove(samples, dt=dt, stop_t=self.core.TMOVE_STOP_T)
             return
+        if sent is not None:
+            sent.append(True)
         if primitive == "cjmove":
             # Chain parameters derived from the firmware's own execution
             # model and certified against it — see core.chain_prm.
@@ -2501,9 +2544,7 @@ class Recipe:
                 rt.output(config=tool.output_enable)
                 tool.output_state(1)
 
-            rt.checkpoint()
-            rt.lmove(joint=joint_list[i], vel=vels[i], accel=lmove_vaj[1], jerk=lmove_vaj[2],
-                     **({"err": err} if err else {}))
+            self._move(rt, "lmove", joint_list[i], "twist", (vels[i], lmove_vaj[1], lmove_vaj[2]), err=err)
 
             if rebite and i < len(joint_list) - 1:
                 if tool.output_state() != 0:
@@ -2513,9 +2554,7 @@ class Recipe:
 
                 J_start = joint_list[i][:]
                 J_start[5] = j5_start
-                rt.checkpoint()
-                rt.jmove(joint=J_start, vel=jmove_vaj[0], accel=jmove_vaj[1], jerk=jmove_vaj[2],
-                         **({"err": err} if err else {}))
+                self._move(rt, "jmove", J_start, "twist", jmove_vaj, err=err)
 
         return joint_list[-1][:] if joint_list else None
 
@@ -2610,13 +2649,9 @@ class Recipe:
                 DEFAULTS ``err``). None → the recipe's; ``{}`` → none.
                 Checked: every approach group but the travel (group 0
                 when ``travel``), every exit group run here — not a
-                group held as a fusion tail. A trip raises ErrTrip.
-                Every RobotFault out of a group (an err trip, an alarm)
-                carries its back-out: approach → back along the
-                commanded waypoints to the first point of the first
-                group (the start pose when ``travel=False``; none when
-                it stopped on the travel itself); exit → on through the
-                remaining exit waypoints to the last.
+                group held as a fusion tail. A trip, like an alarm in
+                any motion, stops on that line and asks the operator
+                (workspace.recovery).
             **kwargs: Absorbs unused keys from pick_setting/place_setting output dicts.
 
         Returns:
@@ -2688,16 +2723,19 @@ class Recipe:
             else:
                 self._output_join(self._output_async(output_approach,
                                                      phase="approach-sync"))
-        # Where the touch starts: the first waypoint of a fault's
-        # back-out (_fault_note) — its target when nothing travels.
+        # The approach's commanded waypoints for the recovery: W[0] =
+        # where the touch starts, then every approach point, solved only
+        # when a fault needs them.
         start_pose = [float(v) for v in rt.joint()]
-        # A robot fault in a group (an err halt, an alarm) is recovered
-        # HERE (_recover — the operator's steps, then the back-out) and
-        # the approach runs again from where the back-out left the
-        # robot: the first point of the first group (the travel is not
-        # flown again) or the start pose. Nothing of the touch has
-        # happened yet. A fault with no way out raises to the action.
-        retry = False
+        W = lambda: [start_pose] + self._waypoints(approach, target_solid, target_anchor, approach_tool, approach_j5)
+        # A robot fault is recovered on the line where it stopped
+        # (workspace.recovery). ``retry``: the robot stands on the first
+        # approach point (the start pose when nothing travels) and the
+        # approach runs again without the travel. ``rest``: what is left
+        # of the interrupted travel. Nothing of the touch has happened
+        # yet, so doing an approach again repeats nothing.
+        retry = rest = False
+        stop = None
         try:
             gi = 0
             while gi < len(approach):
@@ -2705,33 +2743,64 @@ class Recipe:
                 travels = first and travel and not retry
                 path = approach[gi][1:] if (first and travel and retry) else approach[gi]
                 try:
-                    if path:
-                        self._move_along_path(
-                            rt, path, target_solid, target_anchor,
-                            tool_dict=approach_tool,
-                            j5_override=approach_j5,
-                            vaj_map=vaj_map,
-                            has_motion_plan=has_motion_plan,
-                            first_approach=travels,
-                            motion_plan_kwargs=motion_plan_kwargs,
-                            blend=blend,
-                            err=None if travels else err,
-                        )
-                except RobotFault as fault:
-                    self._fault_note(fault, "approach", gi, approach, start_pose,
-                                     target_solid, target_anchor, approach_tool,
-                                     approach_j5, err, travel=travel)
-                    self._recover(fault)
-                    if rt.parking:
-                        # Park pressed during the recovery: the robot is
-                        # out of the station — the action ends, Park runs.
-                        fault.resolved = True
-                        raise fault
+                    with rt.raising():
+                        if rest:
+                            covers = self._flight["covers"]
+                            self._fly_rest()
+                            path, travels = path[covers:], False
+                        if path:
+                            self._move_along_path(
+                                rt, path, target_solid, target_anchor,
+                                tool_dict=approach_tool,
+                                j5_override=approach_j5,
+                                vaj_map=vaj_map,
+                                has_motion_plan=has_motion_plan,
+                                first_approach=travels,
+                                motion_plan_kwargs=motion_plan_kwargs,
+                                blend=blend,
+                                err=None if (first and travel and not retry) else err,
+                            )
+                    rest = False
+                except (RobotFault, NoPathError, TmoveOffPath) as fault:
+                    rest = False
+                    if isinstance(fault, NoPathError):
+                        if stop is None:
+                            raise               # planned for the first time: not a recovery
+                        recovery.current().no_way(stop)
+                    elif isinstance(fault, TmoveOffPath):
+                        self._land()            # too far from the path to finish it: planned again
+                    elif self._flight is not None:
+                        w = W()
+                        stop, back = self._travel_stop(fault, w[:len(approach[0]) + 1], motion_plan_kwargs)
+                        if recovery.current().recover(stop) == recovery.REST:
+                            rest = True
+                            continue
+                        self._land()
+                        retry = back
+                    else:
+                        w = W()
+                        ends = [1]
+                        for g in approach:
+                            ends.append(ends[-1] + len(g))
+                        lo = max(ends[gi], 2) if travel and ends[gi + 1] > 2 else ends[gi]
+                        k = self._seg_at([float(v) for v in rt.joint()], w, lo, ends[gi + 1])
+                        free = 1 if travel else 0
+                        stop = self._stop(fault, "approach", out=w[free:k][::-1], free=w[free],
+                                          on=w[k:ends[gi + 1]], motion=self.motion_type, err=err,
+                                          tool_pose=self._tool_pose(approach_tool),
+                                          motion_plan_kwargs=motion_plan_kwargs)
+                        if recovery.current().recover(stop) == recovery.DONE:
+                            if first and io_handle is not None:
+                                self._output_join(io_handle)
+                                io_handle = None
+                            gi += 1
+                            continue
+                        retry = True
                     if io_handle is not None:
                         # contact never starts on an unverified chain
                         self._output_join(io_handle)
                         io_handle = None
-                    retry, gi = True, 0
+                    gi = 0
                     continue
                 if first and io_handle is not None:
                     self._output_join(io_handle)
@@ -2792,23 +2861,10 @@ class Recipe:
                 if arm_key is None:
                     print(f"[fusion] no hold: {type(self).__name__} exit "
                           f"group did not solve — executing normally")
-            try:
-                self._move_along_path(
-                    rt, group, target_solid, target_anchor,
-                    tool_dict=exit_tool,
-                    j5_override=exit_j5,
-                    vaj_map=vaj_map,
-                    has_motion_plan=has_motion_plan,
-                    err=err,
-                )
-            except RobotFault as fault:
-                # Recovered here: the back-out drives on through every
-                # exit point left — the exit is done, the touch goes on.
-                self._fault_note(fault, "exit", gi, exit, exit_start,
-                                 target_solid, target_anchor, exit_tool,
-                                 exit_j5, err)
-                self._recover(fault)
-                break
+            ran = self._run_exit_group(rt, exit, gi, exit_start, target_solid, target_anchor,
+                                       exit_tool, exit_j5, vaj_map, has_motion_plan, err, motion_plan_kwargs)
+            if not ran:
+                break                  # recovered: the robot is out, the touch goes on
             if arm_key:
                 self.core.book_arm(arm_key)
 
@@ -3590,8 +3646,7 @@ class Recipe:
         else:
             new_joint[joint_index] = (new_joint[joint_index] + rotation + limit[1]) % abs(limit[1] - limit[0]) + limit[0]
 
-        rt.checkpoint()
-        rt.jmove(joint=new_joint, vel=vaj[0], accel=vaj[1], jerk=vaj[2])
+        self._move(rt, "jmove", new_joint, "turn", vaj)
         rt.delay(0.1)
         return True
 
@@ -3670,8 +3725,7 @@ class Recipe:
                 J[axis] = r
                 joint_list.append(J)
             for J in cnt * joint_list + [current_joint]:
-                rt.checkpoint()
-                rt.jmove(joint=J, vel=vel, accel=accel, jerk=jerk)
+                self._move(rt, "jmove", J, "turn", (vel, accel, jerk))
             return True
 
         pattern = [
@@ -3719,19 +3773,16 @@ class Recipe:
             # The circle is drawn at the FLANGE: tool frame all zeros,
             # explicitly — the pattern is a flange pattern (user
             # decision, 2026-09-18), nothing is read from the held tool.
-            rt.checkpoint()
-            rt.cmove(joint=[list(joint_list[0]), list(joint_list[1])], turn=int(cnt),
-                     space=1, tool_pose=[0, 0, 0, 0, 0, 0], vel=vel, accel=accel, jerk=jerk)
-            rt.checkpoint()
-            rt.jmove(joint=current_joint, vel=vel, accel=accel, jerk=jerk)
+            self._move(rt, "cmove", [joint_list[0], joint_list[1]], "turn", (vel, accel, jerk),
+                       turn=int(cnt), space=1)
+            self._move(rt, "jmove", current_joint, "turn", (vel, accel, jerk))
             return True
         if primitive != "jmove":
             raise RecipeError(f"vibrate: primitive must be 'jmove', 'cmove' or 'rail', got {primitive!r}")
         joint_list = cnt * joint_list
         joint_list.append(current_joint)
         for J in joint_list:
-            rt.checkpoint()
-            rt.jmove(joint=J, vel=vel, accel=accel, jerk=jerk)
+            self._move(rt, "jmove", J, "turn", (vel, accel, jerk))
         return True
 
     def park(self, joint, has_motion_plan=None, motion_plan_kwargs={}, **kwargs):
@@ -3790,11 +3841,11 @@ class Recipe:
         }
 
         rt.checkpoint()
-        self._execute_motion_planned(
+        self._hop(lambda: self._execute_motion_planned(
             rt, target, vaj_map,
             use_planning=has_motion_plan,
             motion_plan_kwargs=motion_plan_kwargs,
-        )
+        ), target, motion_plan_kwargs)
         return True
 
     def _dip_solve(self, anchor, solid_name, component, tool_z, j5_override,
@@ -3919,10 +3970,7 @@ class Recipe:
                                 height_load - dist, j5, axis_tol,
                                 "immerse", **kwargs)
         vel, accel, jerk = self.scaled_vaj(vaj if vaj is not None else self.lmove_vaj)
-        rt = self.rt
-        rt.checkpoint()
-        rt.lmove(joint=[float(v) for v in J], vel=vel, accel=accel,
-                 jerk=jerk, tool_pose=tp)
+        self._move(self.rt, "lmove", J, "dive", (vel, accel, jerk), tool_pose=tp)
         return True
 
     def retract(self, dist=0, anchor="place", solid_name="body", component=None,
@@ -3968,9 +4016,7 @@ class Recipe:
                 rt, J, (vel, accel, jerk),
                 owner=f"{type(self).__name__} direct hop", tool_pose=tp)
             return True
-        rt.checkpoint()
-        rt.lmove(joint=[float(v) for v in J], vel=vel, accel=accel,
-                 jerk=jerk, tool_pose=tp)
+        self._move(rt, "lmove", J, "lift", (vel, accel, jerk), tool_pose=tp)
         return True
 
     # ── Calibration ─────────────────────────────────────────────────────────

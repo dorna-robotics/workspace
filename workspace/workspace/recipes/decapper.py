@@ -221,8 +221,7 @@ class Decapper(Recipe):
                 # every run; only the remaining free-air lift may
                 # deposit. soft_exit=False restores the single lift.
                 J_gap[5] = last_J[5]
-                rt.lmove(joint=J_gap, vel=vaj[0], accel=vaj[1], jerk=vaj[2],
-                         **({"err": self.err} if self.err else {}))
+                self._move(rt, "lmove", J_gap, "lift", vaj, err=self.err)
             if one_shot and self.fuse:
                 # The remaining lift fuses with the next verb's travel
                 # (the ride to the cap rack) — held, not executed.
@@ -230,8 +229,7 @@ class Decapper(Recipe):
                 # needs the lift done).
                 self._tail_deposit_lift(rt, J, vaj, owner="Decapper.decap lift")
             else:
-                rt.lmove(joint=J, vel=vaj[0], accel=vaj[1], jerk=vaj[2],
-                         **({"err": self.err} if self.err else {}))
+                self._move(rt, "lmove", J, "lift", vaj, err=self.err)
 
             # Limited wrist: unwind the screw turns — normalize j5 into
             # ±180 (same tool pose mod 360, the free cap just spins in
@@ -469,15 +467,13 @@ class Decapper(Recipe):
             if _soft:
                 if one_shot:
                     J_gap[5] = last_J[5]
-                rt.lmove(joint=J_gap, vel=vaj[0], accel=vaj[1], jerk=vaj[2],
-                         **({"err": self.err} if self.err else {}))
+                self._move(rt, "lmove", J_gap, "lift", vaj, err=self.err)
             if one_shot and self.fuse:
                 # Same as decap: the post-tighten lift rides into the
                 # next verb's travel as a held tail.
                 self._tail_deposit_lift(rt, J, vaj, owner=owner)
             else:
-                rt.lmove(joint=J, vel=vaj[0], accel=vaj[1], jerk=vaj[2],
-                         **({"err": self.err} if self.err else {}))
+                self._move(rt, "lmove", J, "lift", vaj, err=self.err)
 
             # Limited wrist: unwind the screw turns — normalize j5 into
             # ±180 (same tool pose mod 360, the gripper is already

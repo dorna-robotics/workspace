@@ -102,7 +102,7 @@ from workspace.bt.behaviours import (
     RecipeAction,
     WorkspaceContext,
 )
-from workspace.runtime import RobotFault
+from workspace.recovery import FaultRecovery
 from workspace.planner.route import State
 
 
@@ -1096,6 +1096,11 @@ class Action:
                             swap happens). Can be a list of names.
         post_check:         Name of a check method to run after the
                             action completes. Same shape as pre_check.
+        recovery:           What happens when the robot stops in the
+                            middle of one of this action's motions
+                            (workspace.recovery.FaultRecovery, the
+                            platform default). Set a subclass's instance
+                            for an action that needs its own.
     Methods to override:
         pre(self, *params)     -> Expr or Fact or bool
         eff(self, *params)     -> tuple of Facts (use +/- for add/remove)
@@ -1143,6 +1148,11 @@ class Action:
     tool_swap_duration:  int = 10      # gap before this action when tool changes
     pre_check:           Any = None    # str | list[str] | None
     post_check:          Any = None
+    # What happens when the robot stops in the middle of one of this
+    # action's motions (an alarm, it hit something): the operator's
+    # Clear / Resume, then on from the same line. A subclass of
+    # FaultRecovery here gives this action its own (workspace.recovery).
+    recovery:            FaultRecovery = FaultRecovery()
 
     # Lifecycle-event hook.
     #
@@ -1265,18 +1275,6 @@ class Action:
         # Default — the base class's default eff() returns
         # {"none": None}; matching that for the no-op case.
         return "none"
-
-    def on_fault(self, fault: RobotFault) -> None:
-        """Called when a robot command of this action did not finish and
-        touch() could not recover it (``fault``: workspace.runtime.
-        RobotFault — ErrTrip for an err halt, RobotAlarm for the rest;
-        ``code``, ``cmd``, ``owner``, ``phase``, ``group``) — after the
-        framework dropped the held motion tail, before it pauses with
-        the operator's steps.
-
-        Default: nothing — the operator's steps follow. An override that
-        deals with the fault itself sets ``fault.resolved = True``: the
-        leaf then replans without pausing."""
 
     def param_iter(self, state: State) -> Iterable[Tuple[Any, ...]]:
         """Yield candidate parameter tuples for the planner.
@@ -1466,6 +1464,11 @@ class _DSLActionLeaf(RecipeAction):
         fn(*self._params())
         return True
 
+    @property
+    def recovery(self):
+        """The action's own (Action.recovery)."""
+        return self._instance.recovery
+
     def uses_robot(self) -> bool:
         """From the action's declared ``resource``, normalised the way
         the launcher does for the scheduler: unset means the robot."""
@@ -1643,16 +1646,11 @@ class _DSLActionLeaf(RecipeAction):
         ``RecipeUnavailable`` stays fatal; ``KillRequested`` and
         ``ActionCancelled`` are control flow and pass through.
 
-        A ``RobotFault`` — a robot command that did not finish — is the
-        one other rule (RecipeAction._robot_fault) — one that touch()
-        could not recover itself: the held tail is dropped, not run, the
-        action's ``on_fault`` hook runs, then the pause with the
-        operator's steps.
+        A robot command that did not finish never gets here: it is
+        recovered on the line where it stopped (``Action.recovery``).
         """
         try:
             return self._execute_steps()
-        except RobotFault as fault:
-            return self._robot_fault(fault, self._instance.on_fault)
         except RecipeUnavailable as ex:
             # FATAL, NOT REPLANNABLE — see RecipeUnavailable. Same exit
             # as a "killed" return: stop the run and state the cause,

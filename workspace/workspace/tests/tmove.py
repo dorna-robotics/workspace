@@ -28,6 +28,7 @@ Uses examples/base in simulation. Proves, in seconds and without a robot:
     twelve robot poses, and with a tool pose that carries 1e-14 of noise, is solved once
   - a tmove that was interrupted (a halt, an alarm) is continued on the same curve
     from where the robot stopped; a robot that is off the curve is refused
+  - a travel of a fraction of a degree can be timed
   - the simulator plays the samples as the controller does: same curve, same time,
     and refuses a first sample that is not where it stands
   - the recipe's tmove primitive runs end to end (Recipe._run_path_motion) and
@@ -40,6 +41,7 @@ import numpy as np, yaml
 from workspace.workspace import Workspace
 from workspace.j2 import render_file
 from workspace.components.core.robot_station import RobotStation
+from workspace.runtime import RobotFault
 from workspace.components.core.tmove import follower, validate, tmj_tool
 
 EX = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "examples", "base")
@@ -298,26 +300,28 @@ r = refused_by(lambda: core.tmove_rest(S1, dt, CAPS, TCP))
 ok("interrupted, 2.3 deg off the curve: not continued (%s)" % r, r is not None and "cannot be continued" in r, r)
 SIM.joints = [float(v) for v in q[-1]]
 ok("interrupted on the last sample: nothing left to send", core.tmove_rest(S1, dt, CAPS, TCP) == ([], dt))
-# the runtime sends a motion again after an alarm the operator cleared: the recipe's second send is the rest
+# a travel (Recipe._fly) that did not finish: the recovery's Resume (_fly_rest) sends the rest
 stand(PTS[0]); wire = []
 def halting(samples, **k):
     wire.append([list(SIM.joints), samples])
     if len(wire) == 1:
         _sim_tmove(samples[:len(samples) * 2 // 5], **k); return -600      # stops 40 % in, as a halt does
     return _sim_tmove(samples, **k)
-SIM.tmove = halting; _call = ws.rt.call
-def call_again(fn, *a, **k):                                                # rt.call's loop, minus the wait for Resume
-    rc = fn(*a, **k)
-    while isinstance(rc, (int, float)) and rc < 0: rc = fn(*a, **k)
-    return rc
-ws.rt.call = call_again
+SIM.tmove = halting
 try:
-    with ws.rt.operator_call(): rec._run_path_motion(ws.rt, PTS, rec.jmove_vaj, "tmove", padding=10, blend=100.0)
+    with ws.rt.raising(): rec._fly(ws.rt, PTS, rec.jmove_vaj, "tmove", padding=10, blend=100.0)
+except RobotFault:
+    rec._fly_rest()
 finally:
-    ws.rt.call = _call; SIM.tmove = _sim_tmove
-ok("recipe: a tmove halted 40 %% in is sent again as the rest of it — it starts where the robot stopped (%.4f from it) and the robot ends on the path's end" % (
+    SIM.tmove = _sim_tmove
+ok("recipe: a tmove halted 40 %% in is finished by _fly_rest as the rest of it — it starts where the robot stopped (%.4f from it) and the robot ends on the path's end" % (
     np.abs(np.array(wire[1][1][0]) - np.array(wire[1][0])).max() if len(wire) == 2 else -1),
    len(wire) == 2 and np.abs(np.array(wire[1][1][0]) - np.array(wire[1][0])).max() <= 0.0005 + 1e-9 and np.abs(np.array(SIM.joints) - np.array(PTS[-1], float)).max() < 1e-9, len(wire))
+# ── a very short travel (the start floor near the ends of the path) ────
+for d in (0.02, 0.1, 0.5, 1.0):
+    Q = [list(PTS[0]), [PTS[0][0] + d] + list(PTS[0][1:])]
+    stand(Q[0]); s, h = core.tmove_plan(Q, CAPS, TCP, 0.0, padding=10)
+    ok(f"a {d} deg travel is timed ({len(s) * h:.2f} s) and ends on its end", np.abs(np.array(s[-1]) - np.array(Q[1])).max() < 1e-6, s[-1:])
 stand(PTS[1])
 r = refused_by(lambda: SIM.tmove(S1, dt=dt, stop_t=0.3))
 ok("simulator: a first sample that is not where the robot stands is refused, as the real sender refuses it (%s)" % r, r is not None and "jump" in r, r)

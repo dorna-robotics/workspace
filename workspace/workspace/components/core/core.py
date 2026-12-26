@@ -29,6 +29,11 @@ import time
 from contextlib import contextmanager, nullcontext
 
 
+class TmoveOffPath(RuntimeError):
+    """tmove_rest: the robot stands too far from the interrupted
+    trajectory to finish it — plan the travel again."""
+
+
 class SplinePath:
     """Natural cubic spline through a list of points in joint space."""
     def __init__(self, points):
@@ -3425,7 +3430,7 @@ class Core:
         checks. No new geometry: nothing the path planner did not
         already answer for. Where the curve passes the same place
         twice, the earlier pass is taken — a stretch may be done again,
-        never skipped. Raises RuntimeError when the robot is more than
+        never skipped. Raises TmoveOffPath when the robot is more than
         TMOVE_REST_TOL from the curve."""
         from .tmove import follower, tmj_lazy
         tp = [round(float(v), 3) + 0.0 for v in (tool_pose if tool_pose is not None else [0, 0, 0, 0, 0, 0])]
@@ -3436,7 +3441,7 @@ class Core:
         X = follower.curve(samples, dt, 0.002)
         d = np.abs(X - cmd).max(axis=1)
         if float(d.min()) > self.TMOVE_REST_TOL:
-            raise RuntimeError(
+            raise TmoveOffPath(
                 f"tmove: the robot stands {float(d.min()):.3f} off the trajectory that was interrupted "
                 f"(limit {self.TMOVE_REST_TOL}) — it cannot be continued from here")
         i0 = int(np.argmax(d <= float(d.min()) + 0.01))

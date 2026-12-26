@@ -601,6 +601,11 @@ class Orchestrator:
             raise RuntimeError(f"Workspace {name} is not launched.")
         return self._send_runtime_cmd_local(ws, "park")
 
+    def clear_runtime(self, name: str):
+        """The operator's Clear: the robot moves out of the station it
+        stopped in (only while the pause offers it: status.clear_ok)."""
+        return self._runtime_cmd(name, "clear")
+
     def replan_runtime(self, name: str):
         """Operator Replan — only while the run is paused."""
         return self._runtime_cmd(name, "replan")

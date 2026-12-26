@@ -601,6 +601,7 @@ function updateStatusUI(st) {
   renderStep(st?.step, running);
   updateProgress(st?.step?.progress, launched);
   _replanAvail = { ok: !!st?.replan_ok, why: st?.replan_why || "" };
+  _clearOk = !!st?.clear_ok;
   _simSpeed = { ok: !!st?.speed_ok, v: Number(st?.speed) || 1 };
   setReplan(st?.replan || null);
   renderControls(state, launched, running);
@@ -1159,11 +1160,12 @@ function _setStepsAttention(warns, faults) {
 // nothing else closes it. The RUNTIME owns its lifetime: set during a
 // pause, unset when the run leaves it — so this draws exactly what the
 // key says, and runs only when the key changes (applyOpState), never on
-// a status tick. Resume is the bar's own command (runPendantCmd, the
+// a status tick. ``clear`` (the robot stopped inside a station) adds
+// Clear: it moves out. Resume is the bar's own command (runPendantCmd, the
 // device-fault gate included); Dismiss hides it until a different one.
 const NOTICE_LEVELS = { warning: "Operator needed", error: "Run stopped", info: "Notice" };
 const NOTICE_MSG_LEVEL = { warning: "warn", error: "bad", info: "info" };
-const _noticeKey = n => JSON.stringify([n.level, n.title, n.text, n.img, n.caption]);
+const _noticeKey = n => JSON.stringify([n.level, n.title, n.text, n.img, n.caption, n.clear]);
 let _noticeAck = null;       // the notice the operator dismissed (its key)
 let _noticeShown = "";       // the notice on screen (its key)
 
@@ -1202,6 +1204,7 @@ function renderNotice() {
     title: n.title, text: n.text, img: n.img ? base + n.img : "", caption: n.caption,
     actions: [
       { label: "Resume", primary: true, wire: (b) => wireCommand(b, "start", () => runPendantCmd("start")) },
+      ...(n.clear ? [{ label: "Clear", wire: (b) => wireCommand(b, "clear", () => runPendantCmd("clear")) }] : []),
       { label: "Dismiss", wire: (b) => b.addEventListener("click", () => { _noticeAck = key; renderNotice(); }) },
     ],
   });
@@ -2647,12 +2650,20 @@ function escHtml(s) {
 // dialog opens on "choose"; the button (always "Replan") reopens it.
 let _replan = null;
 let _simSpeed = { ok: false, v: 1 };          // status.speed_ok / speed: the sim speed menu
+let _clearOk = false;                        // status.clear_ok: the pause offers Clear
 let _replanAvail = { ok: false, why: "" };   // status.replan_ok / replan_why
 let _replanShownFor = null;     // the offer the dialog already opened for
 const _rpSel = new Set();       // JSON keys of the selected items
 let _rpStep = "";               // the current step's key: the view's, or "choose", or "confirm"
 let _rpShown = null;            // the step the view was last told to draw
 const _rpOpen = new Set();      // expanded phase groups
+
+// Clear: the robot stopped inside a station (an alarm, it hit something)
+// and can move out of it. Enabled exactly when the runtime offers it.
+function clearControl() {
+  return { disabled: !_clearOk, title: _clearOk ? "Move the robot out of the station, then ask again"
+                                                : "Clear: only when the robot stopped inside a station" };
+}
 
 function replanControl() {
   // Enabled exactly when the runtime says a Replan can be opened
@@ -3388,7 +3399,7 @@ function renderControls(state, launched, running) {
   // changed, neither has the button set — short-circuit before
   // tearing down the DOM and reattaching listeners.
   const s = (state || "").toUpperCase();
-  const key = `${s}|${_replan?.phase || ""}|${_replanAvail.ok}|${_simSpeed.ok ? _simSpeed.v : ""}`;
+  const key = `${s}|${_replan?.phase || ""}|${_replanAvail.ok}|${_clearOk}|${_simSpeed.ok ? _simSpeed.v : ""}`;
   if (key === _lastControlsState) return;
   _lastControlsState = key;
   controls.innerHTML = "";
@@ -3409,8 +3420,8 @@ function renderControls(state, launched, running) {
       // the project card: fetch fresh status, prompt with the list
       // of blocking device ids if any, abort if operator cancels. See
       // deviceFaultGate in api.js.
-      if (cmd === "start") {
-        const action = (s === "PAUSED") ? "Resume" : "Start";
+      if (cmd === "start" || cmd === "clear") {
+        const action = cmd === "clear" ? "Clear" : (s === "PAUSED") ? "Resume" : "Start";
         if (!await deviceFaultGate(wsName, action)) return false;
       }
       const kwargs = (cmd === "start" && Object.keys(_wsKwargsValues).length) ? _wsKwargsValues : undefined;
@@ -3473,6 +3484,7 @@ function renderControls(state, launched, running) {
     addBtn(startLabel, "start", { primary: true, disabled: !canStart(s) })
       .classList.toggle("start-hint", _startHint);
     addBtn("Pause",    "pause", { disabled: !active });
+    addBtn("Clear",    "clear", clearControl());
     // Park only makes sense when the workflow is actually in flight.
     // Before Start the runtime is IDLE — clicking Park there would
     // trigger the cleanup subtree against a non-running workflow and
@@ -4304,6 +4316,9 @@ function updatePendantUI() {
     ? "Not launched. Set the run parameters on Parameters, then Set & Launch."
     : isBooting(state) ? "Starting…" : "";
   $("pendantPause").disabled   = !active;
+  const cb = clearControl();
+  $("pendantClear").disabled   = cb.disabled;
+  $("pendantClear").title      = cb.title;
   // Park needs an in-flight workflow — see the sidebar comment above.
   $("pendantPark").disabled    = !active || parking;
   const rb = replanControl();
@@ -4332,8 +4347,8 @@ async function runPendantCmd(cmd) {
   if (cmd === "replan" && _replan) { openReplanModal(); return false; }
   // Device-fault gate also covers the pendant Start/Resume — same
   // contract as the sidebar button.
-  if (cmd === "start") {
-    const action = ((_lastState || "").toUpperCase() === "PAUSED") ? "Resume" : "Start";
+  if (cmd === "start" || cmd === "clear") {
+    const action = cmd === "clear" ? "Clear" : ((_lastState || "").toUpperCase() === "PAUSED") ? "Resume" : "Start";
     if (!await deviceFaultGate(wsName, action)) { updatePendantUI(); return false; }
   }
   try {

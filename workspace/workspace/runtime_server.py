@@ -487,7 +487,11 @@ class CmdHandler(tornado.web.RequestHandler):
         # Start and Resume are the operator's "the robot may move now":
         # its motors come on first, then the drives settle (Runtime.
         # motors_on — off the IOLoop, it waits on the robot and 0.5 s).
-        if cmd in ("start", "resume"):
+        if cmd == "clear" and not self.rt.clear_offered:
+            self.set_status(409)
+            self.write({"error": "Clear is not available: the robot is not stopped inside a station."})
+            return
+        if cmd in ("start", "resume", "clear"):
             await tornado.ioloop.IOLoop.current().run_in_executor(None, self.rt.motors_on)
 
         if cmd == "start":
@@ -515,6 +519,15 @@ class CmdHandler(tornado.web.RequestHandler):
             self.rt.pause()
         elif cmd == "resume":
             self.rt.resume()
+        elif cmd == "clear":
+            # Take the robot out of the station it stopped in (workspace.
+            # recovery): only while the pause's question offers it.
+            try:
+                self.rt.clear()
+            except ValueError as ex:
+                self.set_status(409)
+                self.write({"error": str(ex)})
+                return
         elif cmd in ("replan", "remove", "replan_cancel"):
             # Operator Replan — only inside Pause (bt-framework-guide §8.6):
             #   replan         open it; the items appear on status["replan"]
@@ -1334,6 +1347,7 @@ def _status_payload(rt, workspace) -> dict:
     out["light"] = getattr(rt, "_light", None)
     n = (getattr(rt, "_op", None) or {}).get("notice")
     out["notice"] = {"level": n.get("level"), "title": n.get("title")} if isinstance(n, dict) else None
+    out["clear_ok"] = bool(getattr(rt, "clear_offered", False))
     # Always present (None when no Replan is pending): the UI merges
     # pushed status over its last poll, so an absent key would leave a
     # finished Replan showing.

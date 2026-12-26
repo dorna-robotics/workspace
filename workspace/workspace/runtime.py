@@ -47,44 +47,27 @@ class ParkRequested(Exception):
 
 
 class RobotFault(BaseException):
-    """A robot command came back negative on a BT action's thread
-    (Runtime.call): the motion did not finish. BaseException, like
-    ActionCancelled: a recipe's ``except Exception`` must not swallow
-    it. Recipe.touch recovers its own (Recipe._recover: the operator's
-    steps on the pendant, the back-out, then the approach again or the
-    exit finished); anything else unwinds to the action framework
-    (RecipeAction._robot_fault): drop the held motion tail, the action's
-    ``on_fault``, then pause with the operator's steps.
+    """A robot command came back negative inside ``Runtime.raising()``:
+    the motion did not finish. BaseException, like ActionCancelled: a
+    recipe's ``except Exception`` must not swallow it. The recipe that
+    sent the motion catches it and hands it to the action's recovery
+    (workspace.recovery).
 
-    ``code`` the controller's stat, ``cmd`` the command. The recipe that
-    ran the motion fills the rest where it knows them (Recipe.touch):
-    ``owner`` (recipe class), ``phase`` ("approach" / "exit"),
-    ``group`` (index), ``back_out`` — the commanded waypoints out of the
-    station, in order, with the recipe that drives them (Recipe.back_out).
-    ``resolved``: the robot is already out and the operator has answered
-    — the leaf does not pause again."""
+    ``code`` the controller's stat, ``cmd`` the command."""
 
     def __init__(self, code, cmd=""):
         self.code = int(code)
         self.cmd = str(cmd)
-        self.owner = None
-        self.phase = None
-        self.group = None
-        self.back_out = None      # {"recipe", "points", "next", "tool_pose", "err"}
-        self.resolved = False
         super().__init__(code, cmd)
 
     def __str__(self):
-        where = " ".join(str(v) for v in (self.owner, self.phase,
-                                          None if self.group is None else f"group {self.group}") if v)
-        return f"{self.cmd} returned {self.code}" + (f" ({where})" if where else "")
+        return f"{self.cmd} returned {self.code}"
 
 
 class ErrTrip(RobotFault):
     """Stat ERR_HALT_STAT: the motion's err limits (``err=``) halted it
     — the joint lagged its setpoint (a collision, a jam). The robot is
-    healthy and stopped on the path; touch backs it out along the
-    commanded waypoints at once."""
+    healthy and stopped on the path."""
     CODE = -700
 
 
@@ -217,6 +200,9 @@ class Runtime:
         self._replan_engine = False     # a BT run that can apply one (attach_replan)
         # Threads standing in checkpoint()'s pause wait (paused_workers).
         self._paused_threads: set = set()
+        # The question the run is paused on (ask_operator).
+        self._clear_offered = False
+        self._answer = "resume"
 
         # prevent concurrent worker() runs
         self._in_worker = False
@@ -627,7 +613,7 @@ class Runtime:
     NOTICE_LEVELS = ("warning", "error", "info")
 
     def notice(self, title: Optional[str], text: str = "", *, level: str = "warning",
-               img: Optional[bytes] = None, caption: str = "") -> None:
+               img: Optional[bytes] = None, caption: str = "", clear: bool = False) -> None:
         """Ask the operator for something, on the pendant — a modal the
         FRAME draws over the project's screen, with Resume (the bar's
         own command) and Dismiss.
@@ -645,7 +631,9 @@ class Runtime:
         pause replaces the first; ``None`` takes it down early.
         ``level``: warning ("Operator needed") | error ("Run stopped") |
         info ("Notice"). ``img`` is a picture's bytes (a JPEG), held as
-        the ``notice`` rt.asset; ``caption`` is drawn on it.
+        the ``notice`` rt.asset; ``caption`` is drawn on it. ``clear``
+        adds the Clear button (ask_operator's; not for a project's own
+        notice — nothing would answer it).
 
         Observability never blocks (project-guide §8): never pauses,
         never raises — an unknown level is drawn as a warning, with a
@@ -659,7 +647,7 @@ class Runtime:
             level = "warning"
         path = self.asset(NOTICE_KEY, img)          # None removes a previous picture
         self._op_write({NOTICE_KEY: dict(level=level, title=str(title), text=str(text or ""),
-                                         img=path, caption=str(caption or ""))})
+                                         img=path, caption=str(caption or ""), clear=bool(clear))})
 
     # ── The status lights (rt.light) ─────────────────────────────────
     def light(self, color=None, effect: str = "solid", speed: Optional[int] = None) -> None:
@@ -1214,7 +1202,7 @@ class Runtime:
         """The operator pressed Start or Resume: the robot may move now,
         so its motors come on first, then ``MOTOR_SETTLE_S`` for the
         drives before anything continues. Called by the runtime server
-        for those two presses only — never on its own (Replan never
+        for those presses (and Clear, which moves the robot too) only — never on its own (Replan never
         turns the motors on; an operator who switched them off to move
         the arm by hand gets them back with the press that means "go").
 
@@ -1680,6 +1668,19 @@ class Runtime:
         return not getattr(self._op_tl, "operator", False)
 
     @contextmanager
+    def raising(self):
+        """Inside the context a robot command that comes back negative on
+        this thread RAISES RobotFault instead of pausing here: the caller
+        knows the motion and hands the fault to the action's recovery
+        (workspace.recovery)."""
+        prev = getattr(self._op_tl, "raising", False)
+        self._op_tl.raising = True
+        try:
+            yield
+        finally:
+            self._op_tl.raising = prev
+
+    @contextmanager
     def operator_call(self):
         """Context manager marking the current thread as an operator call.
 
@@ -1772,29 +1773,51 @@ class Runtime:
             # block here.
             if not self._is_workflow_thread():
                 return result
-            # On a BT action's thread the fault RAISES: the action
-            # framework owns the recovery (RecipeAction._robot_fault —
-            # drop the held tail, back out, pause; Resume replans from
-            # the observed state). Nothing is sent again.
-            if getattr(threading.current_thread(), "_bt_leaf", None) is not None:
-                raise robot_fault(result, getattr(fn, "__name__", "robot command"))
-            # No action around this call (a script on the workflow
-            # thread): pause, wait for the operator, send it again.
-            # Alarm — pause and wait for user to clear and resume.
-            # Logged at ``info`` (timeline only, no banner / no audio /
-            # no desktop notification). The Devices panel owns the
-            # urgent UX: ``RobotStation._wrap_call`` flips the device
-            # state to "down", the MQTT publish reaches the
-            # orchestrator, the panel renders a persistent red dot
-            # with the alarm code, and one beep + one notification
-            # fire on the rising edge of critical-down. Anything
-            # stronger here would double-fire for the same event.
-            self.step(
-                f"Robot alarm (code {int(result)}). Fix the cause, press Disable Alarm (Operator Controls), then Resume.",
-                level="info",
-            )
-            self.pause()
-            self.checkpoint()  # blocks until user resumes
+            # A recipe's motion (Runtime.raising): the recipe hands the
+            # fault to the action's recovery (workspace.recovery).
+            name = getattr(fn, "__name__", "robot command")
+            if getattr(self._op_tl, "raising", False):
+                raise robot_fault(result, name)
+            # A direct command (a project's own rt.lmove, an output, a
+            # script): it waits here and is sent again — the same rule,
+            # the action goes on from the line it stopped on. A target
+            # is absolute, so sending it again finishes the move.
+            self.ask_operator(
+                f"Robot command {name} did not finish (code {int(result)})",
+                "1. Fix the cause.\n2. Press Disable Alarm (Operator Controls).\n"
+                "3. Check that the way to the end of this move is free: it goes there straight from where the robot stands.\n"
+                "4. Press Resume: the command is sent again.")
+
+    def ask_operator(self, title: str, text: str, *, clear: bool = False) -> str:
+        """Pause the run with a question on the pendant (rt.notice) and
+        wait for the operator -> ``"resume"``, or ``"clear"`` when Clear
+        was offered (``clear=True``) and pressed. Park answers as Resume:
+        the step is finished, then the run parks. Kill raises."""
+        with self._lock:
+            self._clear_offered = bool(clear)
+            self._answer = "resume"
+        self.notice(title, text, level="warning", clear=clear)
+        self.step(f"{title}: {text}", level="error")
+        self.pause()
+        try:
+            self.checkpoint()
+            return self._answer
+        finally:
+            self._clear_offered = False
+
+    @property
+    def clear_offered(self) -> bool:
+        """True while the run is paused on a question Clear answers."""
+        return bool(self._clear_offered) and self.paused
+
+    def clear(self) -> None:
+        """The operator pressed Clear: take the robot out of the station.
+        Only while it is offered (``clear_offered``) — else ValueError."""
+        with self._lock:
+            if not self.clear_offered:
+                raise ValueError("Clear is not available: the robot is not stopped inside a station.")
+            self._answer = "clear"
+            self.resume()
 
     def sleep(self, seconds: float = 0.0, *, checkpoint: bool = True, step: float = 0.05, val: Optional[float] = None) -> None:
         if val is not None:
