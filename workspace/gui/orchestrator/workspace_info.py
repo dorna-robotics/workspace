@@ -180,12 +180,10 @@ class LogStream:
 # copies every console line of the run into log/<stamp>/workspace.log and
 # every step line ("[STEP][level] ...", progress ticks left out) into
 # log/<stamp>/steps.log, both timestamped exactly as log/workspace.log.
-# Only the newest RUN_LOGS_KEEP run folders are kept, and only as many of
-# those as fit in RUN_LOGS_MAX_BYTES together (oldest go first; the run
-# just opened always stays). Each file inside is capped by its writer
-# (robot.jsonl: workspace/journal.py), so the folder total is bounded.
-RUN_LOGS_KEEP = 100
-RUN_LOGS_MAX_BYTES = 512 * 1024 * 1024
+# The workspace writes its own files into the same folder (robot.jsonl,
+# episode.jsonl, photos/). How many runs are kept is the project's to say:
+# launch.yaml ``log_keep:`` (workspace/project_dirs.py), applied as each
+# run starts.
 _RUN_START = re.compile(r"^\[run\] start (\S+)\s*$")
 _RUN_END = re.compile(r"^\[run\] end ")
 _RUN_DIR = re.compile(r"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(_\d+)?$")
@@ -194,8 +192,9 @@ _RUN_DIR = re.compile(r"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(_\d+)?$")
 class _RunLog:
     """The open run's two files, or none. Never raises into the pump."""
 
-    def __init__(self, log_dir: Optional[str]):
+    def __init__(self, log_dir: Optional[str], say: Callable[[str], None]):
         self.log_dir = log_dir
+        self.say = say                 # a line of its own, into the console
         self.files = None              # (workspace.log, steps.log) while a run is open
 
     def line(self, raw: str, stamped: str) -> None:
@@ -225,7 +224,8 @@ class _RunLog:
             for p in (run_dir, *(f.name for f in files)):
                 hand_back(p)
             self.files = files
-            self._prune()
+            # its own thread: the pump must keep draining the console
+            threading.Thread(target=self._prune, daemon=True, name="log-keep").start()
         except Exception:
             self.files = None
 
@@ -238,36 +238,67 @@ class _RunLog:
         self.files = None
 
     def _prune(self) -> None:
-        """Keep the newest RUN_LOGS_KEEP run folders, within
-        RUN_LOGS_MAX_BYTES together — names sort by time, the newest
-        (the run just opened) is never removed."""
-        try:
-            runs = sorted(d for d in os.listdir(self.log_dir)
-                          if _RUN_DIR.match(d) and os.path.isdir(os.path.join(self.log_dir, d)))
-            keep = runs[-RUN_LOGS_KEEP:]
-            drop = runs[:-RUN_LOGS_KEEP]
-            total = 0
-            for i in range(len(keep) - 1, -1, -1):        # newest first
-                total += _dir_bytes(os.path.join(self.log_dir, keep[i]))
-                if total > RUN_LOGS_MAX_BYTES and i < len(keep) - 1:
-                    drop += keep[:i + 1]
-                    break
-            for d in drop:
-                shutil.rmtree(os.path.join(self.log_dir, d), ignore_errors=True)
-        except Exception:
-            pass
-
-
-def _dir_bytes(path: str) -> int:
-    """Bytes of the files under ``path`` (a run folder: flat or shallow)."""
-    n = 0
-    for root, _dirs, files in os.walk(path):
-        for f in files:
+        with _PRUNE_LOCK:
             try:
-                n += os.path.getsize(os.path.join(root, f))
-            except OSError:
-                pass
-    return n
+                from workspace.project_dirs import log_keep
+                for line in prune_runs(self.log_dir, log_keep(os.path.dirname(self.log_dir))):
+                    self.say(line)
+            except Exception as ex:
+                self.say(f"[log_keep] nothing deleted — {ex}")
+
+
+_PRUNE_LOCK = threading.Lock()
+
+
+def prune_runs(log_dir: str, keep: Dict[str, int], disk_percent: Optional[Callable[[], float]] = None) -> list:
+    """Apply ``log_keep`` to the run folders of ``log_dir`` -> one line
+    per thing deleted. The newest run — the open one — is never touched.
+
+      photos            the last N runs keep their photos/
+      alarm_photos      so do the last N runs in which the robot stopped
+                        (an ``alarm_*`` file in photos/), however old
+      text              the last N runs keep their folder; so does every
+                        run that keeps its photos
+      disk_max_percent  the disk fuller than this: photos/ go, oldest run
+                        first, until it is not
+    """
+    def photos(run):
+        return os.path.join(log_dir, run, "photos")
+
+    def used():
+        d = shutil.disk_usage(log_dir)
+        return 100.0 * d.used / (d.used + d.free)       # as df counts it
+
+    disk_percent = disk_percent or used
+    said = []
+    runs = sorted(d for d in os.listdir(log_dir)        # names sort by time
+                  if _RUN_DIR.match(d) and os.path.isdir(os.path.join(log_dir, d)))
+    if not runs:
+        return said
+    alarms = [r for r in runs if os.path.isdir(photos(r))
+              and any(f.startswith("alarm_") for f in os.listdir(photos(r)))]
+    last = lambda items, n: set(items[max(0, len(items) - n):])
+    with_photos = last(runs, keep["photos"]) | last(alarms, keep["alarm_photos"]) | {runs[-1]}
+    whole = last(runs, keep["text"]) | with_photos
+    for r in runs:
+        if r not in whole:
+            shutil.rmtree(os.path.join(log_dir, r), ignore_errors=True)
+            said.append(f"[log_keep] deleted run {r}")
+        elif r not in with_photos and os.path.isdir(photos(r)):
+            shutil.rmtree(photos(r), ignore_errors=True)
+            said.append(f"[log_keep] deleted the photos of run {r}")
+    full = disk_percent()
+    for r in runs[:-1]:
+        if full <= keep["disk_max_percent"]:
+            break
+        if os.path.isdir(photos(r)):
+            shutil.rmtree(photos(r), ignore_errors=True)
+            said.append(f"[log_keep] the disk is {full:.0f} % full: deleted the photos of run {r}")
+            full = disk_percent()
+    if full > keep["disk_max_percent"]:
+        said.append(f"[log_keep] the disk is {full:.0f} % full (log_keep allows {keep['disk_max_percent']} %) and "
+                    f"no older run has photos left to delete — make room on it")
+    return said
 
 
 def _log_pump(process: subprocess.Popen, stream: LogStream, log_dir: Optional[str],
@@ -287,7 +318,7 @@ def _log_pump(process: subprocess.Popen, stream: LogStream, log_dir: Optional[st
     code, writes the closing line and reports the code to ``on_exit`` —
     the one place the orchestrator learns a process is gone.
     """
-    run = _RunLog(log_dir)
+    run = _RunLog(log_dir, lambda text: stream.write(f"[{_now_str()}] {text}\n"))
     try:
         for line in process.stdout:
             try:

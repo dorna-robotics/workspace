@@ -155,6 +155,11 @@ class RobotStation:
             print(f"⚠️ {label}: this dorna2 has no alarm broadcast — "
                   f"robot alarms are logged without the motor detail", flush=True)
 
+        self._joint_at = getattr(self._client, "joint_at", None)
+        if self._joint_at is None:
+            print(f"⚠️ {label}: this dorna2 keeps no joint history — "
+                  f"photos of a run are saved without the robot's joints", flush=True)
+
         # Initial connect — non-fatal: a flaky network must not crash
         # workspace startup. ALWAYS attempted regardless of sim
         # (device-guide §16: bus state reflects hardware reachability,
@@ -202,6 +207,13 @@ class RobotStation:
         an expect_alarms window."""
         with self._listeners_lock:
             self._on_alarm_listeners.append(callback)
+
+    def joint_at(self, t: float) -> Optional[list]:
+        """Where the REAL robot's joints were at ``t`` (time.time()), out
+        of the controller's live stream of the last 30 s (dorna2
+        ``joint_at``) — simulation or not. None: unknown — no link then.
+        Never touches the device state: it asks the robot nothing."""
+        return self._joint_at(t) if self._joint_at is not None else None
 
     def _alarm_broadcast(self, stamped: dict) -> None:
         """dorna2's read thread: queue and return (drop if full —

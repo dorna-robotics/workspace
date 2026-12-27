@@ -1473,6 +1473,7 @@ class _DSLActionLeaf(RecipeAction):
         # execute() runs — not its tool swap or its checks.
         self.stop_ends = False
         self._stopped = None            # the Stop it ended on
+        self._error: Optional[str] = None       # what it raised
 
     def cancel(self) -> bool:
         """Forward to the action's own ``cancel(*params)`` when it has
@@ -1502,6 +1503,19 @@ class _DSLActionLeaf(RecipeAction):
         if not self._cls.params:
             return ()
         return (self._item,)
+
+    def episode_args(self) -> Dict[str, Any]:
+        return dict(zip(self._cls.params, self._params()))
+
+    def episode_outcome(self) -> Dict[str, Any]:
+        """The leaf's, plus ``skipped`` (its pre_check said so) and the
+        ``branch`` of eff() it ended with."""
+        if self._error is not None:
+            return {"result": "error", "error": self._error}
+        out = super().episode_outcome()
+        if out["result"] == "ok":
+            out = {"result": "skipped"} if self._skipped else {**out, "branch": self._branch_choice}
+        return out
 
     # ── pre/post check helpers ─────────────────────────────────────────
 
@@ -1627,6 +1641,7 @@ class _DSLActionLeaf(RecipeAction):
         self._branch_choice = None
         self._skipped = False
         self._stopped = None
+        self._error = None
 
         log.info("BT leaf START: %s", self.name)
         import time as _time
@@ -1692,6 +1707,7 @@ class _DSLActionLeaf(RecipeAction):
             )
             # A settled robot first (the held exit, if any), then the
             # pause: the operator finds the robot at a normal stop.
+            self._error = f"{type(ex).__name__}: {ex}"
             self._settle_motion_tail()
             self._pause_on_raise(ex)
             return False
@@ -1900,6 +1916,9 @@ class _DSLActionLeaf(RecipeAction):
                                  by=self._cls.__name__, outcome=chosen)
             self._publish({"type": "items_removed", "items": list(gone),
                            "by": self._cls.__name__, "outcome": chosen})
+        episode = getattr(self.ctx.runtime, "episode", None)
+        if episode is not None:
+            episode.facts(self._action_no, snapshot, facts, by=self.name)
 
         # Effects are now in state — if a non-default branch fired, or
         # an item left the run, tell the engine to rebuild the tree so

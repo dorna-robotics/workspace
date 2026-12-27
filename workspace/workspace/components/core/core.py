@@ -2008,9 +2008,18 @@ class Core:
                 return
             print(f"[robot] {self.name}: controller alarm "
                   f"{json.dumps(rec['msg'], separators=(',', ':'))}", flush=True)
+            self.workspace.rt.episode.robot_stopped("alarm", rec["ts"], robot=self.name, alarm=rec["msg"])
             self._robot_error_write(rec)
         except Exception:
             pass
+
+    def joint_at(self, t):
+        """The 8 joints at ``t`` (time.time(), the last 30 s) — the robot's
+        own (RobotStation.joint_at), or in simulation the simulated arm's
+        as they are now. None when unknown. No I/O."""
+        if self._simulation_mode:
+            return [float(v) for v in self.robot_api.joint()]
+        return self.dorna.joint_at(t)
 
     def _robot_run_write(self, line):
         """The run's copy of a robot_log line: log/<stamp>/robot.jsonl

@@ -117,6 +117,7 @@ class VisionStation:
         # camera_add.
         for k in ("server", "serial_number", "mount"):
             self.camera_cfg.pop(k, None)
+        self._continuous_cfg(label)
         # The open's timeout is camera_add's own keyword, not a connect
         # parameter — popped so ** never passes it twice.
         self.open_timeout = float(self.camera_cfg.pop("timeout", COLD_OPEN_TIMEOUT))
@@ -141,6 +142,62 @@ class VisionStation:
 
         self._open()
         server.add_camera(self)
+
+    # ── A continuous camera (vision-guide "Trigger or continuous") ─────
+
+    ACQUISITIONS = ("trigger", "continuous")
+
+    def _continuous_cfg(self, label: str) -> None:
+        """camera_cfg's recording keys -> ``acquisition``, ``history_s``,
+        ``photo_scale``, ``fps``. They are not Camera.connect parameters:
+        a trigger camera (the default) is added exactly as without them,
+        on any vision server."""
+        cfg = self.camera_cfg
+        self.acquisition = cfg.pop("acquisition", None) or "trigger"
+        self.history_s = float(cfg.pop("history_s", None) or 2)
+        self.photo_scale = cfg.pop("photo_scale", None) or 0.5
+        self.fps = (cfg.get("stream") or {}).get("fps")
+        if self.acquisition not in self.ACQUISITIONS:
+            raise ValueError(f"{label}: camera_cfg.acquisition is {self.acquisition!r} — "
+                             f"\"trigger\" or \"continuous\"")
+        if self.photo_scale not in (1, 0.5, 0.25):
+            raise ValueError(f"{label}: camera_cfg.photo_scale is {self.photo_scale!r} — 1, 0.5 or 0.25")
+        if self.acquisition == "continuous" and not self.fps:
+            raise ValueError(f"{label}: a continuous camera needs its photos a second — "
+                             f"camera_cfg: stream: {{fps: 10}}")
+
+    @property
+    def continuous(self) -> bool:
+        """The vision server keeps this camera's last ``history_s``
+        seconds. False in simulation: there is no camera."""
+        return self.acquisition == "continuous" and not self.simulation
+
+    def _record(self) -> None:
+        """After every camera_add: it lasts as long as the session."""
+        if self.continuous:
+            kept = self._client.camera_record(self.serial_number, history_s=self.history_s, fps=self.fps)
+            print(f"[{self.label}] continuous: {self.fps} photos a second, the last {kept['history_s']:g} s "
+                  f"kept in the vision server's memory")
+
+    def photo(self, before=None, after=None, quality: int = 90) -> tuple:
+        """A continuous camera's last photo before a moment, or its first
+        one after it (time.time()), at ``photo_scale``: ``(jpeg bytes,
+        meta)`` — VisionClient.camera_photo. Out of the server's memory:
+        never waits for a detection, and none waits for it. Raises when
+        there is none — the caller decides; the server stays up."""
+        return self._client.camera_photo(self.serial_number, before=before, after=after,
+                                         scale=self.photo_scale, quality=quality)
+
+    def clip(self, t0: float, t1: float) -> tuple:
+        """What a continuous camera saw from ``t0`` to ``t1``: ``(mp4
+        bytes, the last photo in full, meta)`` — VisionClient.camera_clip."""
+        return self._client.camera_clip(self.serial_number, t0, t1, scale=self.photo_scale)
+
+    def about(self) -> dict:
+        """What this camera is and its optics in effect: ``type``,
+        ``stream``, ``K``, ``D``, ``source`` (camera_info)."""
+        info = self._client.camera_info(self.serial_number)
+        return {k: info.get(k) for k in ("type", "stream", "K", "D", "source")}
 
     @property
     def ip(self) -> str:
@@ -183,6 +240,7 @@ class VisionStation:
                 f"✅ {self.label} connected @ {self.ip}:{self.port} "
                 f"(camera {self.serial_number})"
             )
+            self._record()
             self._bus_connect()
         except TimeoutError as ex:
             self._safe_close()
@@ -216,6 +274,7 @@ class VisionStation:
         # A server restart is a cold open too — the same timeouts.
         self._client.camera_add(serial_number=self.serial_number, timeout=self.open_timeout,
                                 **self.camera_cfg)
+        self._record()
         for name, preset in self._detections.items():
             self._client.detection_add(
                 name=name, camera_serial_number=self.serial_number,

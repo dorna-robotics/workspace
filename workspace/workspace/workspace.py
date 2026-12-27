@@ -45,6 +45,7 @@ class Workspace:
         # --- load + merge configs in order (workspace/scene.py: the one
         # reader — later files override earlier ones) ---
         comp_cfgs = load_scene(paths)
+        self.scene_cfg = comp_cfgs          # as merged — a run keeps a copy (episode.py)
 
         # Scene fingerprint — stamps the IK/path caches so a geometry
         # change invalidates them automatically instead of relying on
@@ -374,7 +375,9 @@ class Workspace:
         if not args:
             raise ValueError("add_fact requires a non-empty predicate tuple")
         facts = self._active_ctx.state.setdefault("facts", set())
-        facts.add(tuple(args))
+        if tuple(args) not in facts:
+            facts.add(tuple(args))
+            self.rt.episode.facts(0, (), [args], by="add_fact")
 
     def remove_fact(self, *args) -> None:
         """Remove a PDDL fact from the active run's state.
@@ -389,7 +392,9 @@ class Workspace:
         facts = self._active_ctx.state.get("facts")
         if facts is None:
             return
-        facts.discard(tuple(args))
+        if tuple(args) in facts:
+            facts.discard(tuple(args))
+            self.rt.episode.facts(0, [args], (), by="remove_fact")
 
     def facts(self) -> set:
         """Snapshot of current PDDL facts (a plain set of tuples). Empty

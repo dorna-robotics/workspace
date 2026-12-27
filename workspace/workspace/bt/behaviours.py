@@ -144,6 +144,7 @@ class RecipeAction(WorkspaceBehaviour):
         self._exc: Optional[BaseException] = None
         self._started_at: float = 0.0
         self._held: bool = False
+        self._action_no: int = 0        # this attempt's number in the run (episode.py)
 
     def _pause_on_raise(self, ex: BaseException) -> None:
         """Trigger 5 of project-guide "What triggers Pause": the error,
@@ -239,6 +240,22 @@ class RecipeAction(WorkspaceBehaviour):
         """
         return None
 
+    # ── The run's record (workspace/episode.py) ─────────────────────────
+
+    def episode_args(self) -> Dict[str, Any]:
+        """What this leaf acts on, for its action_started line."""
+        return {}
+
+    def episode_outcome(self) -> Dict[str, Any]:
+        """How it ended, for its action_ended line: ``result`` ok |
+        failed (it says it did not succeed) | error (it raised) |
+        cancelled (Kill, Park or Replan ended it)."""
+        if self._exc is None:
+            return {"result": "ok" if self._result else "failed"}
+        if isinstance(self._exc, Exception):
+            return {"result": "error", "error": f"{type(self._exc).__name__}: {self._exc}"}
+        return {"result": "cancelled"}
+
     # ── BT lifecycle ────────────────────────────────────────────────────
 
     def initialise(self) -> None:
@@ -252,12 +269,17 @@ class RecipeAction(WorkspaceBehaviour):
             return
 
         def _target():
+            # the run's record (workspace/episode.py): this attempt's number
+            episode = getattr(getattr(self.ctx, "runtime", None), "episode", None)
+            self._action_no = episode.action_started(self.name, self.episode_args()) if episode is not None else 0
             try:
                 self._result = bool(self.execute())
             except BaseException as ex:  # noqa: BLE001 — log + carry forward
                 self._exc = ex
                 self._result = False
             finally:
+                if episode is not None:
+                    episode.action_ended(self._action_no, self.name, **self.episode_outcome())
                 # Wake the engine now, not at its next tick (BTEngine.run).
                 wake = getattr(getattr(self.ctx, "runtime", None), "_bt_wake", None)
                 if wake is not None:

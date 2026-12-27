@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, Optional, TypeVar
 
 from workspace import simclock
+from workspace.episode import Episode
 
 T = TypeVar("T")
 
@@ -266,6 +267,8 @@ class Runtime:
         # do brief work, or schedule it.
         self.on_run_start: Optional[Callable[[], None]] = None
         self.on_run_end: Optional[Callable[[str], None]] = None
+        # The run's record, log/<run>/episode.jsonl + photos (episode.py).
+        self.episode = Episode(self)
 
     # ---------------------------------------------------------------------
     # Status helpers
@@ -301,7 +304,10 @@ class Runtime:
         # A notice is the pause's question (rt.notice) — it closes with
         # the pause, whichever way the run leaves it: Resume, Park, Kill.
         if old == RTState.PAUSED and new_state != RTState.PAUSED:
+            self._fire(self._episode_resumed, new_state)
             self.notice(None)
+        elif new_state == RTState.PAUSED:
+            self._fire(self._episode_paused)
 
         # Per-run timing — single source of truth. Set when the run
         # actually begins, frozen when it ends. Pause/resume preserve
@@ -327,6 +333,7 @@ class Runtime:
                 # pump opens log/<stamp>/ on this line (workspace_info.py).
                 print(f"[run] start {self.run_stamp}", flush=True)
                 self._preparing = True
+                self._fire(self.episode.run_started, self.run_log_dir)
                 self._fire(self.on_run_start)
         elif (
             new_state in (RTState.IDLE, RTState.ERROR, RTState.KILLED)
@@ -343,10 +350,19 @@ class Runtime:
             self.run_log_dir = None
             self._light = None                 # a project's light lasts the run at most
             print(f"[run] end {self.run_stamp} ({new_state.value})", flush=True)
+            self._fire(self.episode.run_ended, new_state.value)
             self._fire(self.on_run_end, new_state.value)
 
         self._cv.notify_all()
         self._push_status()
+
+    def _episode_paused(self) -> None:
+        note = self._op.get(NOTICE_KEY) or {}
+        self.episode.event("paused", reason=note.get("title") or "", text=note.get("text") or "")
+
+    def _episode_resumed(self, state: RTState) -> None:
+        asked = self._op.get(NOTICE_KEY)
+        self.episode.event("resumed", to=state.value, answer=self._answer if asked else None)
 
     def _push_status(self) -> None:
         """Push the status snapshot to any wired listener (e.g. the
@@ -1784,6 +1800,10 @@ class Runtime:
             # A recipe's motion (Runtime.raising): the recipe hands the
             # fault to the action's recovery (workspace.recovery).
             name = getattr(fn, "__name__", "robot command")
+            # It hit something. (An alarm is told by the controller itself,
+            # with its moment: Core._robot_alarm.)
+            if int(result) == ErrTrip.CODE:
+                self.episode.robot_stopped("hit", time.time(), cmd=name)
             if getattr(self._op_tl, "raising", False):
                 raise robot_fault(result, name)
             from workspace import recovery

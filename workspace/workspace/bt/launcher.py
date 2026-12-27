@@ -594,6 +594,7 @@ def run_protocol(
     # so a subsequent run starts from a clean slate.
     if hasattr(workspace, "set_active_ctx"):
         workspace.set_active_ctx(ctx)
+        workspace.rt.episode.facts(0, (), initial_facts, by="run")
 
     meta         = protocol.meta()
     leaf_factory = protocol.leaf_factory(ctx)
@@ -1084,7 +1085,9 @@ def run_protocol(
         facts = ctx.state.get("facts")
         if not isinstance(facts, set):
             facts = ctx.state["facts"] = set(facts or ())
+        before = set(facts)
         gone = _remove.apply(ctx, facts, prep["items"], by="operator", outcome=prep["reason"])
+        workspace.rt.episode.facts(0, before, facts, by="operator")
         for name in prep["components"]:
             workspace.remove_component(name)
         pub = ctx.meta.get("event_publisher")

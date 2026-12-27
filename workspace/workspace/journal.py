@@ -1,7 +1,8 @@
 """Journal — an append-only JSONL file that can never outgrow its cap.
 
 Every platform journal (core/robot_log.jsonl, core/robot_errors.jsonl,
-core/fusion_log.jsonl, a run's log/<stamp>/robot.jsonl) is one of these,
+core/fusion_log.jsonl, a run's log/<stamp>/robot.jsonl and episode.jsonl) is
+one of these,
 so they all follow ONE rule:
 
     when the next line would take the file past ``max_bytes``, the file
@@ -114,3 +115,4 @@ ROBOT_LOG_BYTES = 4 * 1024 * 1024        # core/robot_log.jsonl — every wire c
 ROBOT_ERRORS_BYTES = 1 * 1024 * 1024     # core/robot_errors.jsonl — errors only: months of them
 FUSION_LOG_BYTES = 2 * 1024 * 1024       # core/fusion_log.jsonl
 RUN_ROBOT_BYTES = 16 * 1024 * 1024       # log/<stamp>/robot.jsonl — one run's wire record
+RUN_EPISODE_BYTES = 16 * 1024 * 1024     # log/<stamp>/episode.jsonl — thousands of actions

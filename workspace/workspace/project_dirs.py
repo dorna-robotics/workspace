@@ -30,6 +30,9 @@ Two separate things, each explicit:
    records go where ``records:`` says, a detection's images where its own
    path says. No ``folders:`` key = no tabs.
 
+3. HOW LONG RUNS ARE KEPT — ``log_keep:``, the run folders under log/
+   (``log_keep()`` below).
+
 The old ``data_dir`` / ``results_dir`` / ``rec_dir`` / ``captures_dir``
 keys are refused with the line to write instead.
 
@@ -189,6 +192,33 @@ def project_folders(project_dir, launch: Optional[dict] = None,
             except OSError:
                 pass            # read-only mount: listing still works
     return out
+
+
+# launch.yaml ``log_keep:`` — how much of the run folders log/<run>/ stays.
+# Applied by the orchestrator as each run starts (workspace_info.prune_runs);
+# a key left out has the value here.
+LOG_KEEP = {
+    "photos": 10,             # the last 10 runs keep their photos
+    "alarm_photos": 10,       # and so do the last 10 runs in which the robot stopped
+    "text": 100,              # the last 100 runs keep their folder
+    "disk_max_percent": 80,   # the disk fuller than this: the oldest photos go first
+}
+
+
+def log_keep(project_dir, launch: Optional[dict] = None) -> Dict[str, int]:
+    """launch.yaml's ``log_keep:``. Raises ValueError on a key or value it
+    does not know — a typo must not delete runs somebody meant to keep."""
+    launch = _launch_of(Path(project_dir)) if launch is None else (launch or {})
+    said = launch.get("log_keep") or {}
+    if not isinstance(said, dict):
+        raise ValueError(f"launch.yaml: log_keep must be {{{', '.join(LOG_KEEP)}}}")
+    for k, v in said.items():
+        if k not in LOG_KEEP:
+            raise ValueError(f"launch.yaml: log_keep has no {k!r} — it has {', '.join(LOG_KEEP)}")
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0 or (k == "disk_max_percent" and v > 100):
+            raise ValueError(f"launch.yaml: log_keep.{k} must be a whole number"
+                             f"{' from 0 to 100' if k == 'disk_max_percent' else ''}, got {v!r}")
+    return {**LOG_KEEP, **said}
 
 
 def workspace_project_dir(workspace) -> Optional[Path]:

@@ -45,6 +45,16 @@ class Inspection:
             "filter": {},
             "exposure": None,
             "native_res": None,
+            # "trigger": a photo only when something asks for one.
+            # "continuous": the camera takes ``stream.fps`` photos a second
+            # all the time and the vision server keeps the last
+            # ``history_s`` seconds in memory; every run then saves a photo
+            # before and after each action and a video of each robot stop,
+            # at ``photo_scale`` (1, 0.5, 0.25) of the camera's size
+            # (workspace/episode.py, data-collection-guide).
+            "acquisition": "trigger",
+            "history_s": 2,
+            "photo_scale": 0.5,
         },
         simulation=True,
     )
@@ -135,6 +145,12 @@ class Inspection:
         VisionStation.capture for the reply shape and ``data`` modes.
         """
         return self.vision.capture(name, data=data, camera_in_world=camera_in_world)
+
+    @property
+    def continuous(self) -> bool:
+        """Does this camera record (``camera_cfg.acquisition``)? False in
+        simulation."""
+        return self.vision.continuous
 
     def frame(self, quality: int = 100):
         """One frame from this camera as JPEG bytes, no detection
