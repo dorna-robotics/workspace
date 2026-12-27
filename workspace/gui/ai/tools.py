@@ -74,7 +74,10 @@ _GITHUB_UI = ("the GitHub button on the project's card (" + ("the projects page"
 # The tabs a page remembers in the browser (localStorage) and opens on
 OPERATOR_TABS = {"main": "project", "view": "3d", "devices": "devices", "parameters": "params", "version": "version"}
 BUILDER_TABS = ("scene", "recipes", "schedule", "replay")
-DEV_TABS = ("scene", "workflow", "flowchart", "hmi", "calibration")   # flowchart = the Workflow tab's chart
+# Run's views: run (Main, the operator's run screen), run-params, run-devices, run-workflow (the
+# workflow's description, workflow.md), run-recipes, run-replay
+DEV_TABS = ("scene", "run", "run-params", "run-devices", "run-workflow", "run-recipes", "run-replay",
+            "calibration", "sandbox")
 _PAGES_DOC = ("projects: the list of all projects; operator: a project's operator screen, to run it (tab: "
               + ", ".join(OPERATOR_TABS) + "); project: "
               + ("the project in Developer mode (tab: " + ", ".join(DEV_TABS) + "), to build or change it"
@@ -433,6 +436,8 @@ def t_list_projects(session, a):
     statuses = (j or {}).get("statuses", {}) if isinstance(j, dict) else {}
     out = []
     for name, ws in (ORCH.workspaces.items() if ORCH else []):
+        if ws.sandbox_of:
+            continue
         st = statuses.get(name) or {}
         out.append(f"{name}{' (' + ws.label + ')' if ws.label else ''}: {st.get('state', '?')}"
                    f"{' — ' + str(st.get('last_error'))[:160] if st.get('last_error') else ''}")
@@ -812,7 +817,7 @@ def t_read_hmi_spec(session, a):
     hmi = base / "hmi"
     out.append("hmi/:\n" + (_tree(base, "hmi") if hmi.is_dir() else "  (no hmi folder)"))
     out.append("The contract for these files: docs/hmi-guide.md (§0 keys, §4b screens) and docs/hmi-kit-guide.md; "
-               "the skill .claude/skills/project-ui/SKILL.md. Developer mode's HMI tab shows an edit at once; "
+               "the skill .claude/skills/project-ui/SKILL.md. Developer mode's Run tab shows an edit at once; "
                "a launched project shows it after a relaunch.")
     return "\n".join(out), []
 

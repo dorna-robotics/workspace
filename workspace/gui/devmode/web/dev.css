@@ -25,38 +25,36 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .dv-rail button.on span { font-weight: 600; }
 
 /* One stage per tab. Scene: the tools over the builder (its panel and
-   3D view). Workflow: its view switch over the project page — or over
-   the builder's 3D view for Flowchart, Recipes and Replay. HMI and
-   Calibration fill it. */
+   3D view). Run: the operator's screens (the HMI) or the workflow's
+   description, or the builder's 3D view for Recipes and Replay.
+   Calibration and Sandbox fill it. Show 3D (data-cv) splits the stage:
+   the page on the left, the 3D view on the right (stacked on a narrow
+   screen). */
 .dv-main { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .dv-main > * { min-height: 0; min-width: 0; }
 #dvBar { grid-column: 1 / -1; grid-row: 1; }
-#wfFrame, .dv-view { grid-column: 1; grid-row: 2; }
-#wfFrame { height: 100%; }
-.dv-view { position: relative; display: flex; }
+.dv-view { grid-column: 1; grid-row: 2; position: relative; display: flex; }
 .dv-pane { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; }
-/* Calibration ▸ Show 3D: split — the page on the left, the 3D view on the right
-   (stacked, page over view, on a narrow screen) */
-.dv-main[data-tab="calibration"][data-cv] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.dv-main[data-tab="calibration"][data-cv] .dv-view { grid-column: 2; grid-row: 2; border-left: 1px solid var(--border2); }
+.dv-main[data-cv] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.dv-main[data-cv] .dv-view { grid-column: 2; grid-row: 2; border-left: 1px solid var(--border2); }
 @media (max-width: 860px) {
-  .dv-main[data-tab="calibration"][data-cv] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 320px; }
-  .dv-main[data-tab="calibration"][data-cv] [data-pane="calibration"] { grid-row: 2; }
-  .dv-main[data-tab="calibration"][data-cv] .dv-view { grid-column: 1; grid-row: 3; border-left: 0; border-top: 1px solid var(--border2); }
+  .dv-main[data-cv] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 320px; }
+  .dv-main[data-cv] .dv-pane { grid-row: 2; }
+  .dv-main[data-cv] .dv-view { grid-column: 1; grid-row: 3; border-left: 0; border-top: 1px solid var(--border2); }
 }
 .dv-main:not([data-tab="scene"]) .dv-tools[data-for="scene"],
-.dv-main:not([data-tab="workflow"]) .dv-tools[data-for="workflow"],
-.dv-main:not([data-tab="hmi"]) .dv-tools[data-for="hmi"],
+.dv-main:not([data-tab="run"]) .dv-tools[data-for="run"],
 .dv-main:not([data-tab="calibration"]) .dv-tools[data-for="calibration"],
-.dv-main:not([data-tab="workflow"]) #wfFrame,
-.dv-main[data-tab="workflow"][data-wv] #wfFrame,
-.dv-main[data-tab="workflow"]:not([data-wv]) .dv-view,
-.dv-main[data-tab="hmi"] .dv-view, .dv-main[data-tab="calibration"]:not([data-cv]) .dv-view,
-.dv-main:not([data-tab="hmi"]) [data-pane="hmi"],
-.dv-main:not([data-tab="calibration"]) [data-pane="calibration"] { display: none; }
-.dv-main:not([data-tab="workflow"]) .dv-flow, .dv-main:not([data-wv="flow"]) .dv-flow { display: none; }
-/* Workflow ▸ Project, not launched: the builder's 3D view over the page's 3D area (dev.js placeView) */
-.dv-main[data-tab="workflow"]:not([data-wv]) .dv-view.dv-over { display: flex; position: fixed; z-index: 3; }
+.dv-main:not([data-tab="sandbox"]) .dv-tools[data-for="sandbox"],
+.dv-main:not([data-tab="run"]) [data-pane="run"],
+.dv-main:not([data-tab="calibration"]) [data-pane="calibration"],
+.dv-main:not([data-tab="sandbox"]) [data-pane="sandbox"],
+.dv-main[data-tab="run"]:is([data-rv="recipes"], [data-rv="replay"]) [data-pane="run"],
+.dv-main[data-tab="run"]:not([data-cv]):not([data-rv="recipes"]):not([data-rv="replay"]) .dv-view,
+.dv-main:is([data-tab="calibration"], [data-tab="sandbox"]):not([data-cv]) .dv-view,
+.dv-main[data-rv="workflow"] #hmiFrame, .dv-main:not([data-rv="workflow"]) #runAbout,
+.dv-main[data-tab="run"]:is([data-rv="recipes"], [data-rv="replay"]) #runView,
+.dv-main:not([data-live]) #liveFrame, .dv-main[data-live] #sbFrame { display: none; }
 .dv-toolbar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border2); background: var(--surface); flex-wrap: nowrap; min-width: 0; }
 .dv-toolbar .btn { min-height: 44px; }
 /* the one bar: the same height on every tab, whatever it holds */
@@ -81,61 +79,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 }
 .dv-frame { flex: 1; width: 100%; min-height: 0; border: none; background: var(--bg); display: block; }
 .dv-small { font-size: var(--text-sm); }
-
-/* the flowchart, over the 3D view (flow.js — the AI builder's editor) */
-/* fills the view: a page of its own, not a card floating over the 3D view */
-.dv-flow { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; background: var(--bg); }
-.dv-flow-bar { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border2); background: var(--surface); flex: none; }
-.dv-flow-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.dv-flow-row .spacer { flex: 1; min-width: 0; }
-.dv-flow-center { justify-content: center; flex-wrap: wrap; }
-.dv-flow-title { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); font-weight: 600; }
-.dv-flow-pill { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); padding: 2px var(--space-3); border-radius: 99px; font-size: var(--text-xs); font-weight: 600;
-  background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); white-space: nowrap; }
-.dv-flow-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.dv-flow-pill.dirty { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
-.dv-flow-pill:empty { display: none; }
-.dv-flow-x { min-width: 44px; min-height: 44px; justify-content: center; flex: none; }
-.dv-flow-tools .btn { min-height: 44px; white-space: nowrap; flex: none; }
-.dv-flow-sep { width: 1px; height: 20px; background: var(--border); margin: 0 var(--space-1); flex: none; }
-.dv-flow-add { position: relative; flex: none; }
-.dv-flow-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; min-width: 180px; padding: var(--space-2); display: grid; gap: 2px;
-  border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border2); box-shadow: var(--shadow-lg); }
-.dv-flow-menu[hidden] { display: none; }
-.dv-flow-menu button { all: unset; display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 var(--space-3); box-sizing: border-box;
-  border-radius: var(--radius-sm); font: 500 var(--text-md) var(--font); color: var(--text); cursor: pointer; }
-.dv-flow-menu button:hover, .dv-flow-menu button:focus-visible { background: var(--accent-dim); }
-.dv-flow-sw { width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--sw); background: color-mix(in srgb, var(--sw) 22%, transparent); flex: none; }
-.dv-flow-sidebtn { display: none !important; }
-.dv-flow-body { flex: 1; min-height: 0; display: flex; }
-.dv-flow-paper { flex: 1; min-width: 0; position: relative; overflow: hidden; cursor: grab;
-  background-image: radial-gradient(var(--border2) 1px, transparent 1px); background-size: 20px 20px; }
-.dv-flow-side { width: clamp(220px, 28%, 300px); flex: none; border-left: 1px solid var(--border2); padding: var(--space-3) var(--space-4); overflow-y: auto;
-  display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--text-sm); box-sizing: border-box; }
-.dv-flow-side .section-label { margin: 0; }
-@container (max-width: 700px) {
-  .dv-flow-sidebtn { display: inline-flex !important; }
-  .dv-flow-body { position: relative; }
-  .dv-flow-side { position: absolute; top: 0; right: 0; bottom: 0; width: min(300px, 86%); z-index: 3; background: var(--bg);
-    box-shadow: var(--shadow-lg); transform: translateX(105%); visibility: hidden;
-    transition: transform var(--motion-med) var(--ease), visibility 0s linear var(--motion-med); }
-  .dv-flow.side-open .dv-flow-side { transform: none; visibility: visible; transition: transform var(--motion-med) var(--ease); }
-  .dv-flow.side-open .dv-flow-sidebtn { background: var(--accent-dim) !important; color: var(--accent) !important; }
-}
-@container (max-width: 560px) { .dv-flow-tools { flex-wrap: wrap; row-gap: var(--space-2); } .dv-flow-sidebtn span, .dv-flow-sep { display: none; } }
-.dv-kw { display: grid; gap: var(--space-1); }
-.dv-kw > span { color: var(--muted); font-size: var(--text-xs); }
-.dv-kw .input { width: 100%; box-sizing: border-box; min-height: 44px; font: inherit; }
-.dv-kw textarea.input { min-height: 0; resize: vertical; }
-.dv-check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
-.dv-flow-msgs { max-height: 150px; overflow-y: auto; border-top: 1px solid var(--border2); padding: var(--space-2) var(--space-4); font-size: var(--text-sm); display: grid; gap: var(--space-1); }
-.dv-flow-msgs:empty { display: none; }
-.dv-flow-empty { margin: auto; max-width: 460px; text-align: center; color: var(--muted); padding: var(--space-6); display: grid; gap: var(--space-3); }
-.dv-flow-empty h3 { margin: 0; color: var(--text); font-size: var(--text-lg); }
-.dv-flow-empty p { margin: 0; line-height: 1.5; }
-.dv-flow-paper .af-sel [joint-selector="body"] { stroke: var(--accent) !important; stroke-width: 3 !important; }
-.dv-flow-paper .af-sel [joint-selector="line"] { stroke: var(--accent) !important; stroke-width: 2.5 !important; }
-.dv-flow-paper .available-magnet { fill: var(--accent); }
 
 .dv-grp { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
 /* floating windows: within the page's own width, never under the
@@ -393,8 +336,8 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-bar[data-fit~="4"] .dv-act-n .dv-blbl, .dv-bar[data-fit~="4"] .dv-act-launch .dv-blbl { display: none; }
 .dv-bar[data-fit~="5"] .seg > button { padding: 0 var(--space-2); }
 /* a portrait tablet: Workflow's view switch becomes a dropdown */
-.dv-bar[data-fit~="6"] #wfSeg { display: none; }
-.dv-bar[data-fit~="6"] #wfSel { display: inline-block !important; }
+.dv-bar[data-fit~="6"] #runSeg { display: none; }
+.dv-bar[data-fit~="6"] #runSel { display: inline-block !important; }
 .dv-bar[data-fit~="6"] .dv-proj-name { min-width: 4em; }
 /* still too long: the open tab's tools scroll sideways */
 .dv-bar[data-fit~="7"] .dv-tools { flex-shrink: 0; overflow-x: auto; scrollbar-width: none; }
@@ -408,7 +351,7 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-run-note { font-size: var(--text-sm); font-weight: 600; color: var(--muted); padding: 0 var(--space-2); }
 .dv-launch .modal-body { max-height: min(70vh, 720px); overflow-y: auto; }
 
-/* the run controls, in the Workflow tab's tools (dev.js setLaunch) */
+/* the run controls, in the Run and Sandbox tabs' tools (dev.js setLaunch) */
 .dv-run { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 
 /* The rail is the order a project is built in: Scene, then Workflow, then
@@ -427,20 +370,42 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-mount-foot { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
 .dv-mount > .dv-kw { margin-bottom: var(--space-2); }
 
-/* Running the project is in the Workflow side panel (the project page's
-   Controls: Parameters, Launch, then Start / Pause / Park / Replan / Kill),
-   not on the bar; no state pill on the bar; no Open HMI (the HMI tab is it) */
-#dvRun, #dvState, #hmiOpen { display: none !important; }
+/* no state pill on the bar (the run controls say what can be done) */
+#dvState { display: none !important; }
 
-/* the Workflow panel's pull-tab, on the 3D overlay's left edge (dev.js) */
-.dv-side-tab { display: none; position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 5; width: 22px; height: 64px; padding: 0;
-  align-items: center; justify-content: center; border: 1px solid var(--border2); border-left: none;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--surface); color: var(--text); cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.1); }
-.dv-view.dv-over .dv-side-tab { display: flex; }
-.dv-side-tab:hover { background: var(--surface2); }
-.dv-side-tab.collapsed svg { transform: rotate(180deg); }
-@media (pointer: coarse) { .dv-side-tab { width: 28px; height: 72px; } }
 
-/* a box Dorna AI just added or changed pulses once (refreshFlowchart) */
-@keyframes afPulse { 0% { filter: drop-shadow(0 0 0 rgba(0,122,255,0)); } 30% { filter: drop-shadow(0 0 10px rgba(0,122,255,.9)); } 100% { filter: drop-shadow(0 0 0 rgba(0,122,255,0)); } }
-.af-pulse { animation: afPulse 1.5s ease-out; }
+/* Run ▸ Workflow: what the run does, in a few lines Dorna AI keeps up to date
+   (workflow.md). One card, the card grammar (§3.1): its rail amber while the
+   files changed after it was written. */
+.dv-about { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-5) var(--space-6); }
+.dv-about-card { position: relative; max-width: 760px; margin: 0 auto; background: var(--surface); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm); padding: var(--space-5) var(--space-6); display: flex; flex-direction: column; gap: var(--space-3); overflow: hidden; }
+.dv-about-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--surface3); }
+.dv-about-card.is-stale::before { background: var(--amber); }
+.dv-about-head { display: flex; align-items: center; gap: var(--space-3); }
+.dv-about-head .section-label { margin: 0; }
+.dv-about-head .spacer { flex: 1; }
+.dv-about-text { font-size: var(--text-md); line-height: 1.6; color: var(--text); }
+.dv-about-text h3 { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-lg); }
+.dv-about-text p, .dv-about-text ul, .dv-about-text ol { margin: 0 0 var(--space-2); }
+.dv-about-text ul, .dv-about-text ol { padding-left: 1.4em; }
+.dv-about-foot { font-size: var(--text-sm); color: var(--muted); }
+.dv-run-slot { display: contents; }
+
+/* Sandbox: the tests on the left (the Devices list's grammar: .dv-items /
+   .dv-item), the test picked on the right */
+.dv-sbx { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(240px, 26%, 320px) minmax(0, 1fr); }
+.dv-sbx-side { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border2); background: var(--surface); }
+.dv-sbx-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.dv-sbx-head .section-label { margin: 0; }
+.dv-sbx-head .spacer { flex: 1; }
+.dv-sbx-side .dv-items { flex: 1; min-height: 0; }
+.dv-sbx-side .dv-item.sel { background: var(--accent-dim); }
+.dv-sbx-side .dv-item .sb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-sbx-main { position: relative; min-width: 0; min-height: 0; display: flex; }
+.dv-sbx-empty { margin: auto; max-width: 440px; padding: var(--space-6); text-align: center; color: var(--muted); display: grid; gap: var(--space-3); }
+.dv-sbx-empty h3 { margin: 0; color: var(--text); font-size: var(--text-lg); }
+.dv-sbx-empty p { margin: 0; line-height: 1.5; }
+.dv-sbx-empty[hidden], .dv-sbx-main iframe[hidden] { display: none; }
+@media (max-width: 860px) { .dv-sbx { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .dv-sbx-side { border-right: 0; border-bottom: 1px solid var(--border2); max-height: 40vh; } }

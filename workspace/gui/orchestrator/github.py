@@ -669,7 +669,7 @@ def _first_pass(orch) -> None:
     acct, email = st.get("account") or "", st.get("email") or ""
     for name, ws in sorted(list(orch.workspaces.items())):
         key = (acct, name)
-        if key in _first["done"] or ws.is_remote():
+        if key in _first["done"] or ws.is_remote() or ws.sandbox_of:
             continue
         try:
             said = first_version(P.project_dir(ws), name, email)
@@ -1001,7 +1001,7 @@ class GitHubSummaryHandler(AuthedHandler):
         from gui.orchestrator import projects as P
         out = {}
         for name, ws in list(self.orch.workspaces.items()):
-            if ws.is_remote():
+            if ws.is_remote() or ws.sandbox_of:
                 continue
             try:
                 out[name] = summary(P.project_dir(ws))

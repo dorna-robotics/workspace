@@ -458,6 +458,9 @@ class WorkspaceInfo:
         self.path_to_file = path_to_file
         self.port = int(port)
         self.label = label or ""
+        # a sandbox test of a project (devmode/sandbox.py): the project's name;
+        # not a card on the Projects page, not saved in the list
+        self.sandbox_of: Optional[str] = None
 
         # If set => this workspace is remote, and commands/status/logs are proxied to that orchestrator
         self.node_url: Optional[str] = node_url.strip().rstrip("/") if node_url else None
@@ -697,4 +700,5 @@ class WorkspaceInfo:
             "path_to_file": self.path_to_file,
             "port": self.port,
             "node_url": self.node_url or "",
+            "sandbox_of": self.sandbox_of or "",
         }

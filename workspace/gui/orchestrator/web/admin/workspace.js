@@ -1987,7 +1987,14 @@ function _dvRenderList() {
   const chipHtml = `<button class="dv-chip${_dvChip === "all" ? " on" : ""}" data-dv-chip="all" role="tab" aria-selected="${_dvChip === "all"}">All <b>${comps.length}</b></button>`
     + `<button class="dv-chip${bad.length ? " att" : ""}${_dvChip === "attention" ? " on" : ""}" data-dv-chip="attention" role="tab" aria-selected="${_dvChip === "attention"}">${bad.length ? "● " : ""}Attention <b>${bad.length}</b></button>`;
   let html;
-  if (!comps.length) {
+  if (!comps.length && _simDevs.size) {
+    // Not running (Developer mode): the scene's devices, to pick sim or real
+    // before the launch. Recover and the controls come with the launch.
+    html = [..._simDevs.keys()].sort().map(id => `<div class="dv-item" data-sim-row="${escAttr(id)}">
+    <span class="dot${_noConn.has(id) ? " bad" : ""}"></span>
+    <div class="dv-it"><div class="nm">${escHtml(id)}</div><div class="sb">${escHtml(_noConn.get(id) || "not launched")}</div></div><span class="dv-sim">${_simSwitch(id)}</span></div>`).join("")
+      + `<div class="dv-empty">Launch to connect, recover and control them.</div>`;
+  } else if (!comps.length) {
     html = `<div class="dv-empty">${_opActionsKnown ? "No devices or controls in this project" : "Not running"}</div>`;
   } else if (_dvQuery.trim()) {
     const m = comps.map(c => [c, _dvMatches(c)]).filter(([, r]) => r.ok);
@@ -2031,7 +2038,7 @@ function _dvHeadHtml(c) {
   }
   const ids = (c.devices || []).join(" · ");
   return `<div class="dv-hd"><h2>${escHtml(_dvName(c))}</h2>
-    <div class="meta">${pills}<span class="id">${escHtml(ids ? `${ids} · ${c.name}` : c.name)}</span></div></div>`;
+    <div class="meta">${pills}<span class="id">${escHtml(ids ? `${ids} · ${c.name}` : c.name)}</span>${(c.devices || []).map(_simSwitch).join("")}</div></div>`;
 }
 
 // The Recover bar: shown for the whole outage (_deviceOutage) — through
@@ -2608,7 +2615,10 @@ function _simSwitch(id) {
 }
 
 async function loadSimDevices() {
-  if (!_embedded) return;
+  // the project page embedded, or the HMI hosted in Developer mode; not a
+  // sandbox test's (it runs on the project's scene: its Simulation switch is the Sandbox tab's)
+  if (!_embedded && !document.documentElement.classList.contains("hosted")) return;
+  if (wsName.includes(".sandbox.")) return;
   try {
     const r = await fetch(`${DEV_API}/info`, { cache: "no-store" });
     if (!r.ok) return;
@@ -2638,7 +2648,9 @@ async function setSimulation(id, on) {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.error || Object.values(j.errors || {}).join("; ") || r.statusText);
-    if (j.relaunch) {
+    if (j.relaunch && document.documentElement.classList.contains("hosted")) {
+      toast("Saved. The launched project keeps the old setting until it is relaunched.", "info");
+    } else if (j.relaunch) {
       const note = $("simNote");
       note.innerHTML = `<span>The running project still uses the old setting — relaunch to apply.</span><button class="btn btn-sm" data-relaunch>Relaunch now</button>`;
       note.hidden = false;
@@ -2656,6 +2668,11 @@ async function setSimulation(id, on) {
 }
 // Developer mode: a Settings save changed a device's connection
 window.__wfSimReload = loadSimDevices;
+// the HMI's Devices screen (hosted): the same switches
+document.addEventListener("change", (ev) => {
+  const sw = ev.target.closest("#pendantDevicesPane [data-sim]");
+  if (sw) setSimulation(sw.dataset.sim, sw.checked);
+});
 
 // A real device with no connection set: red, the reason, and its
 // Settings (Developer mode's Scene tab) one click away.

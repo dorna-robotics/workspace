@@ -97,7 +97,7 @@ class Orchestrator:
         data = {
             "version": 1,
             "saved_at": time.time(),
-            "workspaces": [ws.to_dict() for ws in self.workspaces.values()],
+            "workspaces": [ws.to_dict() for ws in self.workspaces.values() if not ws.sandbox_of],
         }
         tmp = REG_PATH + ".tmp"
         os.makedirs(os.path.dirname(REG_PATH) or ".", exist_ok=True)
@@ -446,6 +446,15 @@ class Orchestrator:
         if self.is_launched(name):
             return {"status": "ok", "launched": True, "note": "already running",
                     "port": ws.port, "log": ws.log_path}
+
+        # a project and its sandbox tests share one system: one of them at a time
+        family = ws.sandbox_of or name
+        busy = [n for n, w in self.workspaces.items()
+                if n != name and (n == family or w.sandbox_of == family) and self.is_launched(n)]
+        if busy:
+            other = self.workspaces[busy[0]]
+            what = f"the test {busy[0].split('.sandbox.', 1)[-1]}" if other.sandbox_of else f"the project {busy[0]}"
+            raise RuntimeError(f"{what} is launched on this system: kill it first")
 
         self.start_workspace_process(name)
         return {"status": "ok", "launched": True, "port": ws.port, "log": ws.log_path}

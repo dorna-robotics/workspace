@@ -435,7 +435,8 @@ class WorkspacesStatusHandler(tornado.web.RequestHandler):
         self.orch = orch
 
     async def get(self):
-        names = list(self.orch.workspaces.keys())
+        # the projects (a project's sandbox tests are its own, not cards)
+        names = [n for n, w in self.orch.workspaces.items() if not w.sandbox_of]
         if not names:
             self.write({"statuses": {}})
             return

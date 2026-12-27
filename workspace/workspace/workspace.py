@@ -12,6 +12,18 @@ from workspace.devices.component_contract import component_device_claim
 from dorna2.pose import T_to_xyzabc, xyzabc_to_T, inv_T
 
 
+def _simulate_all(project_dir) -> bool:
+    """launch.yaml says ``simulation: all``."""
+    if not project_dir:
+        return False
+    try:
+        import yaml
+        launch = yaml.safe_load((Path(project_dir) / "launch.yaml").read_text()) or {}
+    except Exception:
+        return False
+    return str(launch.get("simulation", "")).strip().lower() == "all"
+
+
 class Workspace:
     def __init__(self, config_path="config/config.yaml", port: int = 8000,
                  project_dir=None):
@@ -45,6 +57,13 @@ class Workspace:
         # --- load + merge configs in order (workspace/scene.py: the one
         # reader — later files override earlier ones) ---
         comp_cfgs = load_scene(paths)
+        # launch.yaml ``simulation: all``: every device simulated, whatever
+        # the scene files say (a sandbox test's Simulation switch, run on
+        # the project's own scene)
+        if _simulate_all(self.project_dir):
+            for cfg in comp_cfgs.values():
+                if isinstance(cfg, dict) and cfg.get("simulation") is False:
+                    cfg["simulation"] = True
         self.scene_cfg = comp_cfgs          # as merged — a run keeps a copy (episode.py)
 
         # Scene fingerprint — stamps the IK/path caches so a geometry

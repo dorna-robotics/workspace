@@ -9,7 +9,7 @@ gui/devmode/access.py). Offline it uses the components it last got.
     POST /dev/api/projects/<n>/params                  {component, values: {key: value}}
     POST /dev/api/projects/<n>/simulation              {components: [..] | component, on}
     POST /dev/api/projects/<n>/scene/save              {files: {file: {component: cfg}}, base_sig}  (scene builder → files)
-    GET  /dev/api/projects/<n>/scene/sig               the scene files' and hmi/ files' fingerprints (the Scene and HMI tabs reload when they change)
+    GET  /dev/api/projects/<n>/scene/sig               the scene files' and hmi/ files' fingerprints and workflow.md's (the Scene and Run tabs reload when they change)
     GET  /dev/api/projects/<n>/camera/<c>.jpg          one live frame (JPEG), or JSON {image: false, code, reason}
     GET  /dev/api/projects/<n>/camera/<c>/setup        the camera window: fields, vision servers, feed reason, vision Pi link, detections
     POST /dev/api/projects/<n>/camera/<c>/find         {server? | ip, port} → the cameras that vision server sees (camera_list)
@@ -21,9 +21,10 @@ gui/devmode/access.py). Offline it uses the components it last got.
     GET  /dev/api/projects/<n>/calibration/run?after=  the calibration runner: alive, its step, live status, its log after <seq>
     POST /dev/api/projects/<n>/calibration/run         {op: open | home | mount | unmount | point | lift | jog | kill | close} (gui/calibration/run.py)
     POST /dev/api/projects/<n>/calibration/tool        {op: attach | release} → the tool changer locked / unlocked (rail.py)
-    GET  /dev/api/projects/<n>/workflow                the workflow: steps (actions), stations (recipes), charts (flow/)
-    GET  /dev/api/projects/<n>/flowchart?name=         one chart (flow/<name>.json) and its checks
-    POST /dev/api/projects/<n>/flowchart               {name, doc} → checked; saved only when it checks out
+    GET  /dev/api/projects/<n>/workflow                the workflow's description (workflow.md) and whether it is out of date
+    GET  /dev/api/projects/<n>/sandboxes               the project's tests (sandbox/<slug>/), each an orchestrator workspace
+    POST /dev/api/projects/<n>/sandboxes               {title, line} → a new test's folder (sandbox.create)
+    POST /dev/api/projects/<n>/sandboxes/<slug>/simulation  {on} → its launch.yaml's simulation: all
     GET  /dev/api/projects/<n>/part?type=              a project component for the component builder (parts.py)
     POST /dev/api/projects/<n>/part                    {type, anchors, collision_boxes, glb_b64?, …} → saved;
                                                        {type, delete: true} → removed (refused while the scene uses it)
@@ -46,7 +47,7 @@ import tornado.web
 
 
 from gui.ai import camera, vision_cfg
-from . import access, component_ai, component_kinds, convert, mesh_measure, params, parts, scene_edit, workflow
+from . import access, component_ai, component_kinds, convert, mesh_measure, params, parts, sandbox, scene_edit, workflow
 
 DEV_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(DEV_DIR, "web")
@@ -265,7 +266,7 @@ class SceneSigHandler(_Base):
             sig = scene_edit.files_sig(p[1])
         except Exception:
             sig = ""
-        # the project's screens (hmi/): the HMI tab reloads on a change the same way
+        # the project's screens (hmi/): the Run tab reloads on a change the same way
         hmi = []
         try:
             for f in sorted((p[1] / "hmi").rglob("*") if hasattr(p[1], "rglob") else []):
@@ -279,16 +280,9 @@ class SceneSigHandler(_Base):
             hmi.append(f"launch.yaml:{st.st_mtime_ns}:{st.st_size}")
         except OSError:
             pass
-        # the flowchart (flow/*.json): the Workflow tab redraws it live, so a chart
-        # Dorna AI is changing shows each change as it is written
-        flow = []
-        try:
-            for f in sorted((p[1] / "flow").glob("*.json")):
-                st = f.stat()
-                flow.append(f"{f.name}:{st.st_mtime_ns}:{st.st_size}")
-        except OSError:
-            pass
-        self.finish({"ok": True, "scene_sig": sig, "hmi_sig": "|".join(hmi), "flow_sig": "|".join(flow)})
+        # the workflow's description (workflow.md) and the files it describes
+        wf = workflow.describe(p[1])
+        self.finish({"ok": True, "scene_sig": sig, "hmi_sig": "|".join(hmi), "wf_sig": f"{wf['written']}:{wf['stale']}"})
 
 
 class SceneSaveHandler(_Base):
@@ -504,37 +498,64 @@ class CameraRoiHandler(_Base):
 
 
 class WorkflowHandler(_Base):
-    async def get(self, name):
-        p = self.project(name)
-        if not p:
-            return
-        self.finish({"ok": True, **await _off_loop(workflow.info, p[1])})
-
-
-class FlowchartHandler(_Base):
     def get(self, name):
         p = self.project(name)
         if not p:
             return
-        chart = self.get_argument("name", "")
-        try:
-            out = workflow.load_chart(p[1], chart)
-        except (OSError, ValueError) as e:
-            return self.fail(404, f"no flowchart {chart!r}: {e}")
-        self.finish({"ok": True, "name": chart, **out})
+        self.finish({"ok": True, **workflow.describe(p[1])})
 
-    def post(self, name):
+
+# ── the Sandbox tab (sandbox.py): the project's tests ───────────────
+def _register_tests(orch, project, d):
+    """Each test of the project an orchestrator workspace (not saved, not
+    a card); a test whose folder is gone leaves (unless it is running)."""
+    tests = sandbox.tests(d)
+    want = {sandbox.ws_name(project, t["slug"]): t for t in tests}
+    for name, ws in list(orch.workspaces.items()):
+        if ws.sandbox_of == project and name not in want and not orch.is_launched(name):
+            orch.workspaces.pop(name, None)
+    for name, t in want.items():
+        ws = orch.workspaces.get(name)
+        if ws is None:
+            orch.add_workspace(name, t["main"], orch.free_port(), label=t["title"], sync_remote=False, persist=False)
+            ws = orch.workspaces[name]
+        ws.sandbox_of, ws.label = project, t["title"]
+        t.update(name=name, port=ws.port, launched=orch.is_launched(name))
+        t.pop("main")
+    return tests
+
+
+class SandboxesHandler(_Base):
+    def get(self, name):
+        p = self.project(name)
+        if not p:
+            return
+        self.finish({"ok": True, "tests": _register_tests(self.orch, name, p[1])})
+
+    async def post(self, name):
         p = self.project(name)
         if not p:
             return
         b = self.body()
-        if not isinstance(b.get("doc"), dict):
-            return self.fail(400, "{name, doc}")
         try:
-            check = workflow.save_chart(p[1], b.get("name") or "", b["doc"])
-        except (OSError, ValueError) as e:
+            slug = await _off_loop(sandbox.create, p[1], str(b.get("title") or ""), str(b.get("line") or ""))
+        except (sandbox.SandboxError, OSError) as e:
             return self.fail(400, str(e))
-        self.finish({"ok": True, "saved": check["ok"], "check": check})
+        tests = _register_tests(self.orch, name, p[1])
+        self.finish({"ok": True, "slug": slug, "name": sandbox.ws_name(name, slug), "tests": tests})
+
+
+class SandboxSimulationHandler(_Base):
+    def post(self, name, slug):
+        p = self.project(name)
+        if not p:
+            return
+        try:
+            sandbox.set_simulation(p[1], slug, bool(self.body().get("on")))
+        except (sandbox.SandboxError, OSError) as e:
+            return self.fail(400, str(e))
+        ws = sandbox.ws_name(name, slug)
+        self.finish({"ok": True, "relaunch": ws in self.orch.workspaces and self.orch.is_launched(ws)})
 
 
 # ── the component builder (web/compbuilder.js) ─────────────────────
@@ -939,7 +960,8 @@ def routes(orch):
         (P + r"/calibration/run", CalibrationRunHandler, o),
         (P + r"/calibration/tool", CalibrationToolHandler, o),
         (P + r"/workflow", WorkflowHandler, o),
-        (P + r"/flowchart", FlowchartHandler, o),
+        (P + r"/sandboxes", SandboxesHandler, o),
+        (P + r"/sandboxes/([a-z0-9_]+)/simulation", SandboxSimulationHandler, o),
         (P + r"/part", PartHandler, o),
         (P + r"/part/([a-z0-9_]+)/([A-Za-z0-9_.]+)", PartModelHandler, o),
         (r"/dev/api/component/template", ComponentTemplateHandler, o),

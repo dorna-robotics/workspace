@@ -1,13 +1,13 @@
 // Developer mode — /dev/?project=<name>
-// One project, a rail on the left (Scene · Workflow · HMI · Calibration).
+// One project, a rail on the left (Scene · Run · Calibration · Sandbox).
 // Scene is the embedded builder with its Settings windows (a camera's is
 // camwin.js: connection, live picture, ROI, exposure).
-// Workflow is the project page (with simulation switches on its devices)
-// plus the AI builder's Flowchart and the builder's Recipes and Replay.
-// HMI shows the operator's screen; Calibration is its own page.
+// Run is the operator's screens (Main, Parameters, Devices with their
+// simulation switches), the workflow's description, and the builder's
+// Recipes and Replay, with the run controls on the bar.
+// Calibration is its own page; Sandbox holds the project's tests.
 import { apiFetch, esc, stateVariant, stateLabel, isLaunched, isBooting, isRunning, isStarted, canStart, deviceFaultGate, wireCommand, toast, notify, unnotify } from "/orchestrator/api.js";
 import { renderKwargsForm, readKwargsForm, validateKwargsForm } from "/orchestrator/kwargs.js";
-import { openFlowchart, closeFlowchart, preloadFlowchart, refreshFlowchart } from "/dev/flow.js";
 import { openCameraWindow } from "/dev/camwin.js";
 import { openFileBrowser } from "/orchestrator/files.js";
 import { openGithub } from "/orchestrator/github.js";
@@ -17,7 +17,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const params = new URLSearchParams(location.search);
 const PROJECT = (params.get("project") || "").trim();
 const API = `/dev/api/projects/${encodeURIComponent(PROJECT)}`;
-const TABS = ["scene", "workflow", "hmi", "calibration"];
+const TABS = ["scene", "run", "calibration", "sandbox"];
 
 let info = null;          // /info
 let status = {};          // orchestrator status
@@ -46,7 +46,8 @@ async function api(path, opts = {}) {
 const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
 
 function setAiContext() {
-  window.__aiContext = { page: "developer", project: PROJECT, tab };
+  const t = tab === "sandbox" && typeof sbxTest === "function" ? sbxTest() : null;
+  window.__aiContext = { page: "developer", project: PROJECT, tab, ...(t ? { sandbox_test: `sandbox/${t.slug}/` } : {}) };
 }
 
 // ── the rail ─────────────────────────────────────────────────────────
@@ -59,8 +60,12 @@ function showTab(t) {
   try { localStorage.setItem("dv_tab", t); } catch (_) {}
   history.replaceState(null, "", `?project=${encodeURIComponent(PROJECT)}#${t}`);
   setAiContext();
-  ({ scene: openScene, workflow: openWorkflow, hmi: openHmi, calibration: openCalibration })[t]();
-  syncFrame(); placeView();
+  // the run controls sit in the open tab's tools (Run: the project; Sandbox: the test picked)
+  $(`.dv-tools[data-for="${t}"] .dv-run-slot`)?.appendChild($("#dvRun"));
+  if (t === "run" || t === "sandbox") { runKey = ""; status = {}; pollStatus(); }
+  ({ scene: openScene, run: openRun, calibration: openCalibration, sandbox: openSandbox })[t]();
+  setCv();
+  syncFrame();
   showWfMsg();
 }
 $$("#dvRail button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -116,13 +121,13 @@ addEventListener("resize", () => {
 });
 
 // ── 1 · Scene ───────────────────────────────────────────────────────
-// The builder is the 3D view of Scene and of Workflow's Flowchart,
-// Recipes and Replay: loaded once, for whichever opens first. On Scene it
-// shows its panel (Objects, controls); on Workflow its Recipes / Replay
-// panel (side), or the 3D view alone (.sb-viewonly) behind the chart.
+// The builder is the 3D view of Scene, of Run's Recipes and Replay, and of
+// Show 3D: loaded once, for whichever opens first. On Scene it shows its
+// panel (Objects, controls); on Run its Recipes / Replay panel (side), or
+// the 3D view alone (.sb-viewonly) beside a page.
 let sbReady = false, sbSel = null, thumbDone = false;
 let baseSig = "";         // the scene files as the builder loaded them (Save refuses on a mismatch)
-let side = null;          // "recipes" | "replay" — opened from the Workflow panel
+let side = null;          // "recipes" | "replay": Run's views in the builder
 
 async function openScene() {
   if (sbReady || !info) return;
@@ -136,97 +141,15 @@ function syncFrame() {
   const frame = $("#sbFrame"), w = frame.contentWindow;
   const doc = w && w.document;
   const ready = frameLoaded && doc && doc.getElementById("sbTabs");
-  // on Workflow and Calibration the builder shows its 3D view alone (or a side panel): until it has been
+  // off Scene the builder shows its 3D view alone (or a side panel): until it has been
   // told so, its own Scene sidebar would show squeezed over the page, so it stays hidden
   frame.style.visibility = ready || tab === "scene" ? "" : "hidden";
   if (!ready) return;                                     // not loaded yet: its load handler calls again
-  const want = tab === "workflow" ? (side || "scene") : "scene";
+  const sd = tab === "run" ? side : null;
+  const want = sd || "scene";
   if (doc.documentElement.getAttribute("data-sbtab") !== want) doc.querySelector(`#sbTabs button[data-tab="${want}"]`)?.click();
-  doc.documentElement.classList.toggle("sb-viewonly", (tab === "workflow" && !side) || tab === "calibration");
+  doc.documentElement.classList.toggle("sb-viewonly", tab !== "scene" && !sd);
   w.dispatchEvent(new Event("resize"));
-}
-
-// One scene for Scene and Workflow. The project page's 3D area shows the
-// launched runtime's live viewer, or a "Launch" placeholder: not launched,
-// the builder's own view — this same iframe, so the same objects and
-// camera — lies over that area; launched, the live viewer shows and the
-// camera carries across, both ways (its camera_set / camera_get messages).
-// Off while the page shows anything over its 3D area (launch card, dialogs).
-const PAGE_OVERLAYS = ".launch-card, .modal-overlay, .confirm-overlay, .acct-overlay, .pendant-overlay";
-let overOn = false, liveOn = false;
-const shown = (el) => { const cs = el.ownerDocument.defaultView.getComputedStyle(el); return cs.display !== "none" && cs.visibility !== "hidden"; };
-function builderCam() {
-  const t = $("#sbFrame").contentWindow?.__three;
-  return t && { type: "camera_set", p: t.camera.position.toArray(), t: t.controls.target.toArray(), u: t.camera.up.toArray() };
-}
-window.addEventListener("message", (e) => {
-  const t = $("#sbFrame").contentWindow?.__three, live = liveViewer();
-  if (e.data?.type !== "camera" || !t || !live || e.source !== live.contentWindow || !Array.isArray(e.data.p)) return;
-  t.camera.position.fromArray(e.data.p);
-  t.camera.up.fromArray(e.data.u || [0, 0, 1]);
-  t.controls.target.fromArray(e.data.t);
-  t.camera.lookAt(t.controls.target);
-  t.controls.update();
-});
-function liveViewer() {
-  try { return $("#wfFrame").contentDocument?.getElementById("ws3dFrame") || null; } catch (_) { return null; }
-}
-function placeView() {
-  const view = $("#dvView"), wf = $("#wfFrame");
-  let d = null;
-  try { d = wf.contentDocument; } catch (_) {}
-  const area = d?.querySelector(".viewer-area"), ph = d?.getElementById("viewerPlaceholder");
-  const onPage = !!(tab === "workflow" && !wv && area && ph);
-  const live = onPage && ph.style.display === "none";
-  const over = onPage && !live && ![...d.querySelectorAll(PAGE_OVERLAYS)].some(shown);
-  if (live !== liveOn) {
-    liveOn = live;
-    const lf = liveViewer();
-    if (live) {                     // the builder's camera to the live viewer, now and once it (re)loads
-      const send = () => { const c = builderCam(); c && lf?.contentWindow?.postMessage(c, "*"); };
-      send();
-      lf?.addEventListener("load", () => setTimeout(send, 300), { once: true });
-    } else {
-      lf?.contentWindow?.postMessage({ type: "camera_get" }, "*");
-    }
-  }
-  if (over) {
-    if (!sbReady) openScene();
-    const fr = wf.getBoundingClientRect(), r = area.getBoundingClientRect();
-    const left = fr.left + Math.max(0, r.left), top = fr.top + Math.max(0, r.top);
-    Object.assign(view.style, {
-      left: `${left}px`, top: `${top}px`,
-      width: `${Math.max(0, Math.min(fr.left + r.right, fr.right) - left)}px`,
-      height: `${Math.max(0, Math.min(fr.top + r.bottom, fr.bottom) - top)}px`,
-    });
-  }
-  if (over !== overOn) {
-    overOn = over;
-    view.classList.toggle("dv-over", over);
-    if (!over) view.removeAttribute("style");
-    syncFrame();
-  }
-}
-setInterval(placeView, 250);
-window.addEventListener("resize", placeView);
-
-// The Workflow panel's pull-tab, on this overlay's left edge (the project
-// page's own tab is under the overlay): folds the panel away and back.
-{
-  const t = document.createElement("button");
-  t.type = "button";
-  t.className = "dv-side-tab";
-  t.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>';
-  const st = () => { try { return $("#wfFrame").contentWindow.__sideTab; } catch (_) { return null; } };
-  const paint = () => {
-    const c = !!st()?.collapsed();
-    t.classList.toggle("collapsed", c);
-    t.title = c ? "Show the side menu" : "Hide the side menu";
-    t.setAttribute("aria-label", t.title);
-  };
-  t.addEventListener("click", () => { st()?.toggle(); paint(); setTimeout(placeView, 50); });
-  $("#dvView").appendChild(t);
-  setInterval(paint, 1000);
 }
 
 // The builder holds ONE project server-side and keeps its own copy in
@@ -265,7 +188,7 @@ async function loadScene() {
     const w = frame.contentWindow;
     w.addEventListener("sb-select", e => onSelect(e.detail || {}));
     w.addEventListener("sb-menu", e => e.detail?.name && openParams(e.detail.name));
-    w.document.getElementById("sbDevClose")?.addEventListener("click", () => setView(""));
+    w.document.getElementById("sbDevClose")?.addEventListener("click", () => setView("project"));
     relayBuilder(w);
     pushMenus();
     syncFrame();
@@ -386,20 +309,18 @@ setInterval(() => {
 
 // The files changed under the Scene tab (Dorna AI, a file edit, another
 // window): the builder loads them again, so what is shown is what is there.
-let sigBusy = false, hmiSig = null, flowSig = null;
+let sigBusy = false, hmiSig = null, wfSig = null;
 setInterval(async () => {
   if (sigBusy || saving || !sceneReady || document.hidden) return;
   sigBusy = true;
   try {
     const r = await api("/scene/sig");
-    // the project's screens changed (hmi/): the HMI tab shows the new files
+    // the project's screens changed (hmi/): the Run tab shows the new files
     if (hmiSig !== null && r.hmi_sig !== hmiSig && $("#hmiFrame").getAttribute("src")) reloadHmi();
     hmiSig = r.hmi_sig ?? "";
-    // the flowchart changed (Dorna AI writing it): redraw it where it is open
-    if (flowSig !== null && r.flow_sig !== flowSig && wv === "flow") {
-      try { wf = await api("/workflow"); refreshFlowchart(wf?.charts || []); } catch (_) {}
-    }
-    flowSig = r.flow_sig ?? "";
+    // the workflow's description changed (Dorna AI wrote it), or the workflow did
+    if (wfSig !== null && r.wf_sig !== wfSig) loadAbout();
+    wfSig = r.wf_sig ?? "";
     if (r.scene_sig && baseSig && r.scene_sig !== baseSig && !saving) {
       if (sceneUnsaved()) return;                // the next save meets the change and asks
       baseSig = r.scene_sig;
@@ -775,52 +696,122 @@ document.addEventListener("change", e => {
   }
 });
 
-// ── 2 · Workflow ────────────────────────────────────────────────────
-// The project page itself (orchestrator workspace.html, ?embed=1): run
-// controls, status, steps, devices with Recover / Connect and their
-// simulation switches, run parameters, operator controls, logs, its 3D
-// view. Above it, the AI builder's Flowchart and the builder's Recipes
-// and Replay panels, each in place of the page until Project is picked.
-let wf = null;            // /workflow: the project's charts (for the flowchart)
-let wv = "";              // "" (the project page) | "flow" | "recipes" | "replay"
+// ── 2 · Run ─────────────────────────────────────────────────────────
+// The operator's screens (the project page's pendant view, ?hosted=1:
+// what Open on the Projects page shows, before launch and while the
+// project runs): Main, Parameters and Devices, its own tabs pressed from
+// the bar's switch. Workflow: what the run does, in a few lines Dorna AI
+// keeps (workflow.md). Recipes and Replay: the builder's panels.
+const RUN_VIEWS = ["project", "params", "devices", "workflow", "recipes", "replay"];
+const PTABS = ["project", "params", "devices"];       // the pendant's own tabs
+let rv = "project";
+try { if (RUN_VIEWS.includes(localStorage.getItem("dv_rv"))) rv = localStorage.getItem("dv_rv"); } catch (_) {}
 const pageUrl = () => `/orchestrator/workspace.html?name=${encodeURIComponent(PROJECT)}`;
+const hmiUrl = () => `${pageUrl()}&pendant=1&hosted=1`;
+const hmiDoc = () => { try { return $("#hmiFrame").contentDocument; } catch (_) { return null; } };
 
-function loadWorkflowPage() {
-  const f = $("#wfFrame");
-  if (f.getAttribute("src")) return;
-  f.addEventListener("load", relayWorkflow);
-  f.src = `${pageUrl()}&embed=1`;
+function loadHmi() {
+  const f = $("#hmiFrame");
+  if (!f.getAttribute("src")) f.src = hmiUrl();
 }
-function openWorkflow() {
-  loadWorkflowPage();
-  setTimeout(preloadFlowchart, 3000);
+function openRun() {
+  loadHmi();
+  setView(rv, true);
 }
-
-async function setView(v) {
-  if (v === wv) return;
-  const was = wv;
-  wv = v;
-  if (was === "flow" && !(await closeFlowchart())) { wv = was; return; }      // an unsaved chart stays open
+function setView(v, force = false) {
+  if (!RUN_VIEWS.includes(v)) v = "project";
+  if (v === rv && !force) return;
+  rv = v;
+  try { localStorage.setItem("dv_rv", v); } catch (_) {}
+  $("#dvMain").dataset.rv = v;
   side = v === "recipes" || v === "replay" ? v : null;
-  if (v) { $("#dvMain").dataset.wv = v; openScene(); } else delete $("#dvMain").dataset.wv;
-  $$("#wfSeg button").forEach(b => b.classList.toggle("on", b.dataset.wv === v));
-  $("#wfSel").value = v;
-  syncFrame(); placeView();
+  if (side) openScene();
+  $$("#runSeg button").forEach(b => b.classList.toggle("on", b.dataset.rv === v));
+  $("#runSel").value = v;
+  if (PTABS.includes(v)) hmiDoc()?.querySelector(`.pendant-tab[data-ptab="${v}"]`)?.click();
+  if (v === "workflow") loadAbout();
+  setCv();
   showWfMsg();
-  if (v === "flow") openChart();
 }
-$$("#wfSeg button").forEach(b => b.onclick = () => setView(b.dataset.wv));
-// a portrait tablet: the same four views as a dropdown (the switch doesn't fit)
-$("#wfSel").onchange = async (e) => { await setView(e.target.value); e.target.value = wv; };
+$$("#runSeg button").forEach(b => b.onclick = () => setView(b.dataset.rv));
+// a portrait tablet: the same views as a dropdown (the switch doesn't fit)
+$("#runSel").onchange = (e) => { setView(e.target.value); e.target.value = rv; };
 
-async function openChart() {
-  try { wf = await api("/workflow"); } catch (e) { banner(`Flowchart: ${esc(e.message)}`, true); }
-  if (wv !== "flow") return;
-  await openFlowchart({
-    view: $("#flowView"), project: PROJECT, charts: wf?.charts || [],
-    api: { get: (path) => api(path), post },
-    onClose: () => wv === "flow" && setView(""),
-  });
+// the screens show the project's screen files as they are: they reload by
+// themselves when those change (the file check above), so no Reload button
+function reloadHmi() { $("#hmiFrame").src = hmiUrl(); }
+// The pendant changes its tab itself too (Parameters before launch, Main
+// once launched): the switch follows it. Its View tab is Show 3D here.
+function hmiSync() {
+  const d = hmiDoc(), on = d?.querySelector(".pendant-tab.active")?.dataset.ptab;
+  if (!on) return;
+  if (!PTABS.includes(on)) { d.querySelector('.pendant-tab[data-ptab="project"]')?.click(); return; }
+  if (!PTABS.includes(rv) || on === rv) return;
+  if (tab === "run") return setView(on);
+  rv = on;
+  $$("#runSeg button").forEach(b => b.classList.toggle("on", b.dataset.rv === on));
+  $("#runSel").value = on;
+}
+$("#hmiFrame").addEventListener("load", () => {
+  const d = hmiDoc();
+  const rail = d?.getElementById("pendantRail");
+  if (rail) new MutationObserver(hmiSync).observe(rail, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  if (PTABS.includes(rv)) d?.querySelector(`.pendant-tab[data-ptab="${rv}"]`)?.click();
+  // hosted, the HMI's messages go to its head row's line, hidden here: they show on this page's top bar
+  watchLine(d?.getElementById("pendantHeadMsg"), (m) => { wfMsg = m; showWfMsg(); });
+});
+
+// Run ▸ Workflow: workflow.md, written by Dorna AI in the same turn as each
+// change it makes to the workflow; out of date when the workflow's files
+// changed after it (a change by hand). Update asks Dorna AI to write it again.
+async function loadAbout() {
+  const el = $("#runAbout");
+  let d;
+  try { d = await api("/workflow"); } catch (e) { d = { text: "", error: e.message }; }
+  const stale = !!d.stale && !!d.text;
+  const when = d.written ? window.DornaTime?.ago(d.written * 1000) || "" : "";
+  el.innerHTML = `<div class="dv-about-card${stale ? " is-stale" : ""}">
+      <div class="dv-about-head"><div class="section-label">Workflow</div>
+        ${stale ? `<span class="pill warn" title="The workflow's files changed after this was written">Out of date</span>` : ""}
+        <div class="spacer"></div>
+        <button class="btn" data-about-ask title="Dorna AI reads the workflow and writes this again">${d.text ? "Update" : "Write it"} with Dorna AI</button></div>
+      ${d.error ? `<div class="dv-msg bad">${esc(d.error)}</div>`
+        : d.text ? `<div class="dv-about-text">${mdHtml(d.text)}</div>
+          <div class="dv-about-foot">Written by Dorna AI${when ? ` ${esc(when)}` : ""}. It writes this again each time it changes the workflow.</div>`
+        : `<div class="dv-about-foot">No description yet. Dorna AI writes one (workflow.md) when it builds or changes the workflow.</div>`}
+    </div>`;
+  el.querySelector("[data-about-ask]").onclick = askAbout;
+}
+function askAbout() {
+  const ai = window.aiChat;
+  if (!ai) return toast("Dorna AI isn't available here", "warn");
+  if (ai.busy) return toast("Dorna AI is busy. Ask again when it has finished.", "warn");
+  ai.open();
+  ai.send("Write workflow.md for this project again: what the run does, in a few short lines, from its actions (and phases).");
+}
+// workflow.md, plainly: headings, lists, paragraphs, **bold**, `code`
+function mdHtml(md) {
+  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  let html = "", list = null, para = [];
+  const endPara = () => { if (para.length) { html += `<p>${inline(para.join(" "))}</p>`; para = []; } };
+  const endList = () => { if (list) { html += `</${list}>`; list = null; } };
+  for (const line of md.split("\n")) {
+    const t = line.trim();
+    let m;
+    if (!t) { endPara(); endList(); continue; }
+    if ((m = /^#{1,6}\s+(.*)/.exec(t))) { endPara(); endList(); html += `<h3>${inline(m[1])}</h3>`; continue; }
+    if ((m = /^(?:[-*]|(\d+)[.)])\s+(.*)/.exec(t))) {
+      endPara();
+      const kind = m[1] ? "ol" : "ul";
+      if (list !== kind) { endList(); html += `<${kind}>`; list = kind; }
+      html += `<li>${inline(m[2])}</li>`;
+      continue;
+    }
+    endList();
+    para.push(t);
+  }
+  endPara(); endList();
+  return html;
 }
 
 // The theme toggle is the host's: the embedded pages follow it.
@@ -831,54 +822,57 @@ addEventListener("storage", e => {
   }
 });
 
-// ── 3 · HMI ─────────────────────────────────────────────────────────
-// The operator's screen itself (the project page's pendant view): what
-// Open HMI shows, before launch and while the project runs.
-function openHmi() {
-  const f = $("#hmiFrame");
-  if (!f.src) f.src = `${pageUrl()}&pendant=1&hosted=1`;
+// ── Show 3D (Run, Calibration, Sandbox) ─────────────────────────────
+// The page on the left, the 3D view on the right, until pressed again;
+// remembered per tab. Calibration's is the builder's view following the
+// real system; Run's and Sandbox's are the launched runtime's live view
+// (the builder's view until it is launched).
+const cvOn = {};
+const CV_BTN = { run: "#runView", calibration: "#calView", sandbox: "#sbxView" };
+const CV_TIP = {
+  run: ["The bench in 3D beside the screen: the running project's live view once launched", "Close the 3D view; the screen takes the full width again"],
+  calibration: ["The bench in 3D beside the calibration page, following the real system", "Close the 3D view; the calibration page takes the full width again"],
+  sandbox: ["The bench in 3D beside the test's screen: the running test's live view once launched", "Close the 3D view; the test's screen takes the full width again"],
+};
+let liveSrc = "";
+function setCv() {
+  const main = $("#dvMain");
+  const on = !!cvOn[tab] && !(tab === "run" && side);
+  if (on) main.dataset.cv = "3d"; else delete main.dataset.cv;
+  for (const [t, sel] of Object.entries(CV_BTN)) {
+    const b = $(sel);
+    if (!b) continue;
+    const p = !!cvOn[t];
+    b.setAttribute("aria-pressed", p);
+    b.classList.toggle("btn-primary", p);
+    b.querySelector("span").textContent = p ? "Hide 3D" : "Show 3D";
+    b.title = CV_TIP[t][p ? 1 : 0];
+  }
+  const live = on && tab !== "calibration" ? liveUrl() : "";
+  if (live) {
+    main.dataset.live = "";
+    if (liveSrc !== live) { liveSrc = live; $("#liveFrame").src = `${live}/?theme=${document.documentElement.getAttribute("data-theme") || "light"}`; }
+  } else delete main.dataset.live;
+  if (on && !live) openScene();
+  syncFrame();
+  liveTick();
 }
-$("#hmiOpen").href = `${pageUrl()}&pendant=1`;
-// the HMI tab shows the project's screen files as they are: it reloads by
-// itself when they change (the file check below), so it has no Reload button
-function reloadHmi() { $("#hmiFrame").src = `${pageUrl()}&pendant=1&hosted=1`; }
-// The project's two screens, Main and Parameters: the bar's switch presses the
-// pendant's own tab (its rail is hidden here) and follows it when the page
-// changes it itself (Parameters before launch, Main once launched).
-const hmiDoc = () => $("#hmiFrame").contentDocument;
-function hmiSync() {
-  const on = hmiDoc()?.querySelector(".pendant-tab.active")?.dataset.ptab;
-  if (on && on !== "project" && on !== "params") hmiDoc().querySelector('.pendant-tab[data-ptab="project"]')?.click();
-  $$("#hmiSeg button").forEach(b => b.classList.toggle("on", b.dataset.ptab === (on === "params" ? "params" : "project")));
+for (const [t, sel] of Object.entries(CV_BTN)) {
+  const b = $(sel);
+  if (b) b.onclick = () => { cvOn[t] = !cvOn[t]; setCv(); };
 }
-$$("#hmiSeg button").forEach(b => b.onclick = () => { hmiDoc()?.querySelector(`.pendant-tab[data-ptab="${b.dataset.ptab}"]`)?.click(); hmiSync(); });
-$("#hmiFrame").addEventListener("load", () => {
-  const rail = hmiDoc()?.getElementById("pendantRail");
-  if (rail) new MutationObserver(hmiSync).observe(rail, { subtree: true, attributes: true, attributeFilter: ["class"] });
-  hmiSync();
-});
+// the launched runtime's viewer (Run: the project's; Sandbox: the running test's)
+function liveUrl() {
+  const port = tab === "sandbox" ? sbxPort() : isLaunched(status.state) && status._orch?.port;
+  return port ? `http://${location.hostname}:${port}` : "";
+}
 
 // ── 4 · Calibration ─────────────────────────────────────────────────
 function openCalibration() {
   const f = $("#calFrame");
   if (!f.src) f.src = `/dev/calibration.html?project=${encodeURIComponent(PROJECT)}`;
   else try { f.contentWindow.__calCheck?.(); } catch (_) {}   // the plan follows the files
-  if ($("#dvMain").dataset.cv) { openScene(); liveTick(); }
 }
-
-// Show 3D: the builder's 3D view (the same frame as Scene's, view only)
-// in place of the calibration page, until it is pressed again.
-function setCalView(on) {
-  const main = $("#dvMain"), b = $("#calView");
-  if (on) { main.dataset.cv = "3d"; openScene(); } else delete main.dataset.cv;
-  b.setAttribute("aria-pressed", on);
-  b.classList.toggle("btn-primary", on);
-  b.querySelector("span").textContent = on ? "Hide 3D" : "Show 3D";
-  b.title = on ? "Close the 3D view; the calibration page takes the full width again" : "The bench in 3D beside the calibration page, following the real system";
-  syncFrame(); placeView();
-  liveTick();
-}
-$("#calView").onclick = () => setCalView(!$("#dvMain").dataset.cv);
 
 // While Show 3D is on, the robot in it is the REAL robot: its joints read
 // from the robot (the builder's IK worker, /scene-builder/api/robot_live)
@@ -1011,18 +1005,11 @@ function relayBuilder(w) {
 }
 
 let wfMsg = null, wfKey = "";
-function relayWorkflow() {
-  const d = $("#wfFrame").contentDocument;
-  // embedded, the project page's messages go to its head row's line, and that row is
-  // hidden here (two bars at most): they show in this page's top bar instead
-  watchLine(d?.getElementById("deskHeadMsg") || d?.getElementById("deskMsg"), (m) => { wfMsg = m; showWfMsg(); });
-}
-const onProjectPage = () => tab === "workflow" && !wv;
-// To the project page; false when it couldn't go (an unsaved flowchart kept open).
-async function goProjectPage() {
-  if (tab !== "workflow") showTab("workflow");
-  await setView("");
-  return onProjectPage();
+// on the operator's screens: where the HMI's messages are said
+const onRunScreen = () => tab === "run" && PTABS.includes(rv);
+function goRunScreen() {
+  if (tab !== "run") showTab("run");
+  if (!PTABS.includes(rv)) setView("project");
 }
 // ── the bar's right end: Files, GitHub, the same on every tab ─
 // The project page's own windows, opened here, over whichever tab is up.
@@ -1040,16 +1027,16 @@ window.addEventListener("github-changed", ghDot);
 
 // ── Running the project: the bar's left end, on every tab ────────────
 // Launch (the run's parameters first, when the project has any), then the
-// run controls, as on the project page (workspace.js renderControls): one
-// place, so the Workflow (Project, Flowchart, Replay) can be watched while
-// it runs. Park and Kill are hold-to-activate (wireCommand).
-const cmdApi = () => `/workspace/${encodeURIComponent(PROJECT)}/cmd`;
+// run controls, as on the project page (workspace.js renderControls), on
+// the Run tab's bar beside every view of it (the screens, Recipes, Replay).
+// Park and Kill are hold-to-activate (wireCommand).
+const cmdApi = () => `/workspace/${encodeURIComponent(runName())}/cmd`;
 const sendCmd = (cmd, kwargs) => apiFetch(cmdApi(), { method: "POST", body: JSON.stringify(kwargs ? { cmd, kwargs } : { cmd }) });
 let runKey = "";
 function setLaunch(s) {
   const st = String(s || "").toUpperCase(), booting = isBooting(st) || status._orch?.boot?.phase === "starting";
   const up = isLaunched(st), parking = st === "PARKING", active = isRunning(st) || parking;
-  const key = `${st}|${booting}|${!!status.replan}|${status.speed_ok ? Number(status.speed) || 1 : ""}`;
+  const key = `${runName()}|${st}|${booting}|${!!status.replan}|${status.speed_ok ? Number(status.speed) || 1 : ""}`;
   if (key === runKey) return;
   runKey = key;
   const box = $("#dvRun");
@@ -1065,7 +1052,7 @@ function setLaunch(s) {
     box.appendChild(b);
     return b;
   };
-  if (st === "UNKNOWN") return;
+  if (st === "UNKNOWN" || !runName()) return;
   if (booting) {
     box.innerHTML = `<span class="dv-run-note">Starting…</span>`;
     return;
@@ -1074,27 +1061,26 @@ function setLaunch(s) {
     const b = document.createElement("button");
     b.className = "btn btn-primary";
     b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg><span class="dv-blbl">Launch</span>`;
-    b.title = "Launch the project: set its run parameters, then it is ready to Start";
+    b.title = tab === "sandbox" ? "Launch the test: set its parameters, then it is ready to Start" : "Launch the project: set its run parameters, then it is ready to Start";
     b.setAttribute("aria-label", "Launch");
     b.onclick = launchFlow;
     box.appendChild(b);
     return;
   }
   add(isStarted(st) ? "Resume" : "Start", "start", "btn-primary", { disabled: !canStart(st), run: async () => {
-    if (!await deviceFaultGate(PROJECT, isStarted(st) ? "Resume" : "Start")) return false;
+    if (!await deviceFaultGate(runName(), isStarted(st) ? "Resume" : "Start")) return false;
     let kw;
-    try { kw = (await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/launch_config`)).kwargs_values; } catch (_) {}
+    try { kw = (await apiFetch(`/workspace/${encodeURIComponent(runName())}/launch_config`)).kwargs_values; } catch (_) {}
     await sendCmd("start", kw && Object.keys(kw).length ? kw : undefined);
     await pollStatus();
   } });
   add("Pause", "pause", "", { disabled: !active });
   add("Park", "park", "btn-warn", { disabled: !active || parking });
-  add("Replan", "replan", "", { disabled: !active, title: "Take items out of the run and plan again (on the Workflow's Project view)", run: async () => {
-    // the Replan choice lives on the project page: open it there and press its Replan
-    if (!(await goProjectPage())) return false;
-    const d = $("#wfFrame").contentDocument;
-    const rb = [...(d?.querySelectorAll("#controls button") || [])].find((x) => /^Replan/.test(x.textContent));
-    rb ? rb.click() : toast("Replan isn't available right now", "warn");
+  add("Replan", "replan", "", { disabled: !active, title: "Take items out of the run and plan again (its choice opens on the Main screen)", run: async () => {
+    // the Replan choice is the HMI's: on its Main screen, press its own Replan
+    goRunScreen();
+    const rb = hmiDoc()?.getElementById("pendantReplan");
+    rb && !rb.disabled ? rb.click() : toast("Replan isn't available right now", "warn");
     return false;
   } });
   // Sim speed: how fast a simulation run's time passes (motion, device timing,
@@ -1124,12 +1110,13 @@ const SIM_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 let launchOv = null;
 async function launchFlow() {
   if (sceneUnsaved() && !(await saveScene(true))) return;   // the scene saves itself; Launch makes sure
+  const who = runName();
   let cfg;
-  try { cfg = await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/launch_config`); }
+  try { cfg = await apiFetch(`/workspace/${encodeURIComponent(who)}/launch_config`); }
   catch (e) { toast(`Couldn't read the run's parameters: ${e.message || e}`, "bad"); return; }
   const schema = cfg.kwargs_schema || {};
   const hasParams = !!schema._setup || Object.keys(schema).some((k) => !k.startsWith("_"));
-  if (!hasParams) return doLaunch(null);
+  if (!hasParams) return doLaunch(null, who);
   if (!launchOv) {
     launchOv = document.createElement("div");
     launchOv.className = "modal-overlay";
@@ -1146,10 +1133,10 @@ async function launchFlow() {
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && launchOv.classList.contains("show")) shut(); });
   }
   const form = $("#dvLaunchForm");
-  $("#dvLaunchTitle").textContent = `Launch ${info?.title || PROJECT}`;
+  $("#dvLaunchTitle").textContent = `Launch ${who === PROJECT ? info?.title || PROJECT : sbxTest()?.title || who}`;
   form._kwargsSig = null;
-  renderKwargsForm(form, schema, cfg.kwargs_values || {}, false, PROJECT);
-  $("#dvLaunchReset").onclick = () => { form._kwargsSig = null; renderKwargsForm(form, schema, {}, false, PROJECT); };
+  renderKwargsForm(form, schema, cfg.kwargs_values || {}, false, who);
+  $("#dvLaunchReset").onclick = () => { form._kwargsSig = null; renderKwargsForm(form, schema, {}, false, who); };
   const go = $("#dvLaunchGo");
   go.onclick = async () => {
     const errs = validateKwargsForm(form, schema);
@@ -1157,21 +1144,21 @@ async function launchFlow() {
     const vals = readKwargsForm(form);
     go.disabled = true; go.textContent = "Launching…"; form.inert = true;
     try {
-      if (await doLaunch(vals)) launchOv.classList.remove("show");
+      if (await doLaunch(vals, who)) launchOv.classList.remove("show");
     } finally { go.disabled = false; go.innerHTML = "Set &amp; Launch"; form.inert = false; }
   };
   launchOv.classList.add("show");
 }
-// the Workflow side panel's Launch (the project page, embedded): the scene
-// saved first, then launched with the parameters its Parameters button set
+// the HMI's Launch (hosted): the scene saved first, then launched with the
+// parameters its Parameters screen set
 window.__dvLaunch = async () => {
   if (sceneUnsaved() && !(await saveScene(true))) return false;
-  return doLaunch(null);
+  return doLaunch(null, PROJECT);
 };
-async function doLaunch(vals) {
+async function doLaunch(vals, who = runName()) {
   try {
-    if (vals) await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/kwargs`, { method: "POST", body: JSON.stringify({ kwargs_values: vals }) });
-    await sendCmd("launch");
+    if (vals) await apiFetch(`/workspace/${encodeURIComponent(who)}/kwargs`, { method: "POST", body: JSON.stringify({ kwargs_values: vals }) });
+    await apiFetch(`/workspace/${encodeURIComponent(who)}/cmd`, { method: "POST", body: JSON.stringify({ cmd: "launch" }) });
     await pollStatus();
     return true;
   } catch (e) { toast(`Not launched: ${e.message || e}`, "bad"); return false; }
@@ -1194,15 +1181,15 @@ function sceneDot() {
 setInterval(() => { if (tab === "scene" && !document.hidden) sceneDot(); }, 2000);
 
 function showWfMsg() {
-  const here = onProjectPage();
+  const here = onRunScreen();
   const m = wfMsg && (here || wfMsg.urgent || wfMsg.level === "warn") ? wfMsg : null;
-  $('#dvRail [data-tab="workflow"]').classList.toggle("attn", !!m && !here);
+  $('#dvRail [data-tab="run"]').classList.toggle("attn", !!m && !here);
   const k = m ? `${here}|${m.level}|${m.text}` : "";
   if (k === wfKey) return;
   wfKey = k;
   if (!k) return unnotify("wf");
-  notify({ id: "wf", level: m.level, label: "Workflow", text: m.text,
-           actions: here ? [] : [{ label: "Open Workflow", primary: true, wire: (b) => { b.onclick = () => { unnotify("wf"); goProjectPage(); }; } }] });
+  notify({ id: "wf", level: m.level, label: "Run", text: m.text,
+           actions: here ? [] : [{ label: "Open Run", primary: true, wire: (b) => { b.onclick = () => { unnotify("wf"); goRunScreen(); }; } }] });
 }
 
 // Tools: the bench's other programs, as the old start page linked them —
@@ -1247,7 +1234,7 @@ window.__dvInfoChanged = () => loadInfo();
 // Real devices (simulation off) with nothing to reach them by: one card
 // on the top bar, naming them, with the first one's Settings a click away.
 function noConnection() {
-  try { $("#wfFrame").contentWindow.__wfSimReload?.(); } catch (_) {}
+  try { $("#hmiFrame").contentWindow.__wfSimReload?.(); } catch (_) {}
   const bad = info.components.filter(c => c.no_connection);
   if (!bad.length) return unnotify("noconn");
   const one = bad[0];
@@ -1259,11 +1246,13 @@ function noConnection() {
 }
 
 async function pollStatus() {
-  try {
-    status = await apiFetch(`/workspace/${encodeURIComponent(PROJECT)}/status`);
-  } catch (_) {
-    status = { state: "UNKNOWN" };
-  }
+  const who = runName();
+  if (!who) { status = {}; setLaunch("UNKNOWN"); return; }
+  let st;
+  try { st = await apiFetch(`/workspace/${encodeURIComponent(who)}/status`); }
+  catch (_) { st = { state: "UNKNOWN" }; }
+  if (who !== runName()) return;                 // another tab or test was picked meanwhile
+  status = st;
   const s = status.state || "NOT_LAUNCHED";
   const pill = $("#dvState");
   pill.hidden = !isLaunched(s);                // "Not launched" says nothing worth a place on the bar
@@ -1271,7 +1260,11 @@ async function pollStatus() {
   pill.title = stateLabel(s);                 // a narrow bar shows the dot only
   pill.innerHTML = `<span class="dot ${stateVariant(s)}"></span><span>${esc(stateLabel(s))}</span>`;
   setLaunch(s);
+  // launched or not: Run's Show 3D is the live view or the builder's
+  const lk = `${isLaunched(s)}:${status._orch?.port || ""}`;
+  if (lk !== liveKey) { liveKey = lk; if (cvOn[tab]) setCv(); if (tab === "sandbox") renderTests(); }
 }
+let liveKey = "";
 
 async function boot() {
   if (!PROJECT) {
@@ -1288,21 +1281,22 @@ async function boot() {
   setInterval(pollStatus, 2000);
   ghDot();
   setInterval(ghDot, 30000);
-  loadWorkflowPage();
+  loadHmi();
   if (!goHash()) {
     let t = null;
     try { t = localStorage.getItem("dv_tab"); } catch (_) {}
     showTab(t);
   }
 }
-// #scene / #workflow / #hmi / #calibration, and #flowchart (the Workflow tab's
-// Flowchart view): also when the address changes on an open page (Dorna AI's
-// open_page while the person is here)
+// #scene / #run / #calibration / #sandbox, and #run-<view> (a view of Run:
+// run-params, run-devices, run-workflow, run-recipes, run-replay): also when the
+// address changes on an open page (Dorna AI's open_page while the person is here)
 function goHash() {
-  const t = location.hash.slice(1);
-  if (t === "flowchart") { showTab("workflow"); setView("flow"); return true; }
-  if (TABS.includes(t)) { showTab(t); return true; }
-  return false;
+  const [t, v] = location.hash.slice(1).split("-");
+  if (!TABS.includes(t)) return false;
+  if (t === "run" && v) { rv = RUN_VIEWS.includes(v) ? v : rv; }
+  showTab(t);
+  return true;
 }
 addEventListener("hashchange", goHash);
 boot();
@@ -1337,6 +1331,146 @@ function queueFit() { if (!fitQueued) { fitQueued = true; requestAnimationFrame(
   new ResizeObserver(queueFit).observe(bar);
   new MutationObserver((ms) => { if (ms.some((m) => m.target !== bar)) queueFit(); })
     .observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
-  new MutationObserver(queueFit).observe($("#dvMain"), { attributes: true, attributeFilter: ["data-tab", "data-wv"] });
+  new MutationObserver(queueFit).observe($("#dvMain"), { attributes: true, attributeFilter: ["data-tab", "data-rv"] });
   document.fonts?.ready?.then(queueFit);
 }
+
+// ── 4 · Sandbox ─────────────────────────────────────────────────────
+// The project's tests (sandbox/<slug>/, devmode/sandbox.py): each a small
+// workflow of its own on the project's scene, recipes and calibration,
+// with its own screen. The list on the left (newest change first), the
+// test picked on the right, its screen as Run shows the project's; the
+// bar's run controls run the test picked. One of the project and its
+// tests runs at a time (the orchestrator refuses a second launch).
+let sbxTests = [], sbxSel = null, sbxView = "project";
+try { sbxSel = localStorage.getItem(`dv_sbx::${PROJECT}`) || null; } catch (_) {}
+const sbxTest = () => sbxTests.find(t => t.slug === sbxSel) || null;
+const sbxDoc = () => { try { return $("#sbxFrame").contentDocument; } catch (_) { return null; } };
+// the workspace the bar's run controls drive: the test picked on Sandbox, else the project
+const runName = () => tab === "sandbox" ? sbxTest()?.name || "" : PROJECT;
+function sbxPort() {
+  const t = sbxTest();
+  return t && isLaunched(status.state) && status._orch?.port;
+}
+
+async function loadTests() {
+  try { sbxTests = (await api("/sandboxes")).tests || []; }
+  catch (e) { sbxTests = []; banner(`Sandbox: ${esc(e.message)}`, true); }
+  if (sbxSel && !sbxTest()) sbxSel = null;
+  if (!sbxSel && sbxTests.length) sbxSel = sbxTests[0].slug;
+  renderTests();
+}
+function renderTests() {
+  const ago = (t) => t ? window.DornaTime?.ago(t * 1000) || "" : "";
+  $("#sbxList").innerHTML = sbxTests.map(t => {
+    const on = t.slug === sbxSel, live = t.name === runName() && isLaunched(status.state) || t.launched;
+    return `<div class="dv-item${on ? " sel" : ""}" role="tab" tabindex="0" aria-selected="${on}" data-sbx="${esc(t.slug)}">
+      <span class="dot${live ? " ok" : ""}" title="${live ? "Launched" : "Not launched"}"></span>
+      <div class="dv-it"><div class="nm">${esc(t.title)}</div><div class="sb" title="${esc(t.line)}">${esc(t.line || "no description")}</div>
+        <div class="sb">${esc(ago(t.updated) ? `changed ${ago(t.updated)}` : "")}</div></div></div>`;
+  }).join("") || `<div class="dv-empty">No tests yet.</div>`;
+  const t = sbxTest();
+  $("#sbxEmpty").hidden = !!t;
+  $("#sbxFrame").hidden = !t;
+  $("#sbxEmpty").innerHTML = t ? "" : `<h3>${sbxTests.length ? "Pick a test" : "No tests yet"}</h3>
+    <p>A test is a small workflow of its own on this project's scene and recipes, with its own screen: a pH reading by hand or with the system, a dispense, the decapper's turns. New test says what it should do; Dorna AI writes it.</p>`;
+  const sim = $("#sbxSim");
+  sim.disabled = !t;
+  sim.checked = !!t?.simulation;
+  $("#sbxSimSw span").textContent = t ? (t.simulation ? "Simulation" : "Real devices") : "Simulation";
+  const src = t ? `${pageUrl().replace(/name=[^&]*/, `name=${encodeURIComponent(t.name)}`)}&pendant=1&hosted=1` : "";
+  if (t && $("#sbxFrame").dataset.ws !== t.name) { $("#sbxFrame").dataset.ws = t.name; $("#sbxFrame").src = src; }
+  setAiContext();
+}
+function openSandbox() {
+  loadTests();
+}
+$("#sbxList").addEventListener("click", (e) => {
+  const it = e.target.closest("[data-sbx]");
+  if (!it || it.dataset.sbx === sbxSel) return;
+  sbxSel = it.dataset.sbx;
+  try { localStorage.setItem(`dv_sbx::${PROJECT}`, sbxSel); } catch (_) {}
+  runKey = ""; status = {};
+  renderTests();
+  pollStatus();
+});
+$("#sbxList").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.target.closest("[data-sbx]")?.click(); } });
+
+// the test's Simulation switch: launch.yaml's simulation: all (every device simulated)
+$("#sbxSim").onchange = async (e) => {
+  const t = sbxTest(), on = e.target.checked;
+  if (!t) return;
+  e.target.disabled = true;
+  try {
+    const r = await post(`/sandboxes/${encodeURIComponent(t.slug)}/simulation`, { on });
+    t.simulation = on;
+    if (r.relaunch) toast("Saved. The launched test keeps the old setting until it is relaunched.", "info");
+  } catch (err) { toast(`Simulation: ${err.message}`, "bad"); }
+  renderTests();
+};
+
+// The test's own screens: the bar's switch presses its tabs, as Run's does.
+function sbxSync() {
+  const d = sbxDoc(), on = d?.querySelector(".pendant-tab.active")?.dataset.ptab;
+  if (!on) return;
+  if (!PTABS.includes(on)) { d.querySelector('.pendant-tab[data-ptab="project"]')?.click(); return; }
+  sbxView = on;
+  $$("#sbxSeg button").forEach(b => b.classList.toggle("on", b.dataset.sv === on));
+}
+$$("#sbxSeg button").forEach(b => b.onclick = () => { sbxDoc()?.querySelector(`.pendant-tab[data-ptab="${b.dataset.sv}"]`)?.click(); sbxSync(); });
+$("#sbxFrame").addEventListener("load", () => {
+  const d = sbxDoc();
+  const rail = d?.getElementById("pendantRail");
+  if (rail) new MutationObserver(sbxSync).observe(rail, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  sbxSync();
+  watchLine(d?.getElementById("pendantHeadMsg"), (m) => {
+    if (!m || tab !== "sandbox") return unnotify("sbx");
+    notify({ id: "sbx", level: m.level, label: sbxTest()?.title || "Test", text: m.text });
+  });
+});
+
+// New test: what it should do, then Dorna AI writes it into a new test's folder.
+let newOv = null;
+$("#sbxNew").onclick = () => {
+  if (!newOv) {
+    newOv = document.createElement("div");
+    newOv.className = "modal-overlay";
+    newOv.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="sbxNewTitle">
+        <div class="modal-head"><h3 id="sbxNewTitle">New test</h3>
+          <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+        <div class="modal-body">
+          <div class="dv-field"><label for="sbxNewName">Name</label><input class="input" id="sbxNewName" placeholder="Decapper turns" spellcheck="false"/></div>
+          <div class="dv-field"><label for="sbxNewWhat">What should it do?</label><textarea class="input" id="sbxNewWhat" rows="4" placeholder="Decap and recap one tube with a turns setting on its screen, so I can try different turns"></textarea>
+            <div class="hint">Dorna AI writes the test from this: its steps and its screen.</div></div>
+        </div>
+        <div class="modal-foot"><button class="btn" data-close>Cancel</button><div class="spacer"></div>
+          <button class="btn btn-primary" id="sbxNewGo">Make the test</button></div></div>`;
+    document.body.appendChild(newOv);
+    const shut = () => newOv.classList.remove("show");
+    newOv.addEventListener("click", (e) => { if (e.target === newOv || e.target.closest("[data-close]")) shut(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && newOv.classList.contains("show")) shut(); });
+    $("#sbxNewGo").onclick = async () => {
+      const title = $("#sbxNewName").value.trim(), what = $("#sbxNewWhat").value.trim();
+      if (!title) { toast("Name the test", "bad"); $("#sbxNewName").focus(); return; }
+      const go = $("#sbxNewGo");
+      go.disabled = true;
+      try {
+        const r = await post("/sandboxes", { title, line: what.split(/[.\n]/)[0].slice(0, 120) });
+        sbxTests = r.tests || [];
+        sbxSel = r.slug;
+        try { localStorage.setItem(`dv_sbx::${PROJECT}`, sbxSel); } catch (_) {}
+        renderTests();
+        shut();
+        $("#sbxNewName").value = ""; $("#sbxNewWhat").value = "";
+        const ai = window.aiChat;
+        if (what && ai && !ai.busy) {
+          ai.open();
+          ai.send(`Write the sandbox test sandbox/${r.slug}/ in this project (the template templates/sandbox.md): ${what}`);
+        } else if (what) toast("The test's folder is made. Ask Dorna AI to write its steps when it is free.", "info");
+      } catch (e) { toast(`Not made: ${e.message}`, "bad"); }
+      finally { go.disabled = false; }
+    };
+  }
+  newOv.classList.add("show");
+  setTimeout(() => $("#sbxNewName").focus(), 50);
+};
