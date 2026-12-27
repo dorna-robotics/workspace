@@ -14,6 +14,7 @@ What it teaches, and where:
 | How can each phase end for a tube, and where does it rest? | `doc/phases.md` — the boundary table (closure fact, outcomes, measurements), written first |
 | What does a fact mean? | `actions/predicates.py` — every fact, grouped by phase |
 | How is a motion done? | `actions/base.py` — abstract bases, shared helpers |
+| Where is a number? | `actions/params.py` — dwells, shared motion settings, duration estimates; one action's own station visit is a class attribute on it (`Load.PLACE_PRM`) |
 | What happens in phase N? | `actions/phase_N.py` — the concrete actions, in execution order |
 | Where are Start / Park / setup? | `actions/__init__.py` — the bookends and setup, nothing per phase |
 | Which line does the batch cross next, and which steps does a tube take there? | `phases.py` — one class per phase with its `route`, and the `ROUTE` that orders them |

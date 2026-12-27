@@ -197,6 +197,7 @@ class PlaceOnScale(Action):
     duration = 10
     resource = "robot"
     tool     = "gripper"
+    PLACE_PRM = dict(gravity_offset=4, soft_approach=True)
 
     def pre(self, tube):
         # pan_empty gates one-at-a-time on the scale.
@@ -210,7 +211,7 @@ class PlaceOnScale(Action):
         rt, rcp = self.ctx.runtime, self.ctx.recipes
         rt.step(f"tube {tube + 1}: place on scale")
         rt.step(_progress_pct(self), level="progress")
-        rcp["scale"].place("place", gravity_offset=4, soft_approach=True)
+        rcp["scale"].place("place", **self.PLACE_PRM)
         return "on_scale"
 
 
@@ -297,6 +298,7 @@ class Place(Action):
     duration = 10
     resource = "robot"
     tool     = "gripper"
+    PLACE_PRM = dict(gravity_offset=4, soft_approach=True)
 
     def pre(self, tube):
         return off_scale(tube) & ~placed(tube)
@@ -309,7 +311,7 @@ class Place(Action):
         slot = _slot(self, tube)
         rt.step(f"tube {tube + 1}: place back to rack[{slot}]")
         rt.step(_progress_pct(self), level="progress")
-        rcp["tube_rack"].place(slot, gravity_offset=4, soft_approach=True)
+        rcp["tube_rack"].place(slot, **self.PLACE_PRM)
         return "placed"
 
 

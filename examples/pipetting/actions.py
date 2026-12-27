@@ -112,6 +112,7 @@ class Transfer(Action):
     duration  = 25
     resource  = "robot"
     tool      = "gripper"
+    RETRACT_MM = 50
 
     def pre(self, transfer):
         return started() & ~transferred(transfer)
@@ -151,7 +152,7 @@ class Transfer(Action):
         rcp["falcon_pipette"].above(anchor=source_anchor)
         rcp["falcon_pipette"].immerse(dist=IMMERSE_DIST, anchor=source_anchor)
         ok = rcp["falcon_pipette"].aspirate(vol=VOL_UL)
-        rcp["falcon_pipette"].retract(dist=50, anchor=source_anchor)
+        rcp["falcon_pipette"].retract(dist=self.RETRACT_MM, anchor=source_anchor)
         if not ok:
             rt.step(f"transfer {transfer + 1}: pump unavailable — reconnect it, then Resume")
             return False
@@ -160,7 +161,7 @@ class Transfer(Action):
         rcp["falcon_pipette"].above(anchor=dest_anchor)
         rcp["falcon_pipette"].immerse(dist=IMMERSE_DIST, anchor=dest_anchor)
         ok = rcp["falcon_pipette"].dispense(vol=VOL_UL)
-        rcp["falcon_pipette"].retract(dist=50, anchor=dest_anchor)
+        rcp["falcon_pipette"].retract(dist=self.RETRACT_MM, anchor=dest_anchor)
         if not ok:
             rt.step(f"transfer {transfer + 1}: pump unavailable — reconnect it, then Resume")
             return False

@@ -92,6 +92,7 @@ class FeedCap(Action):
     duration  = 10
     resource  = "robot"
     tool      = "cap_tool"
+    PLACE_PRM = dict(gravity_offset=-15)
 
     def pre(self, cap):
         return started() & ~cap_fed(cap)
@@ -113,7 +114,7 @@ class FeedCap(Action):
         rcp["feeder"].above(anchor="plate_center")
         rcp["feeder"].present_cap(rcp["inspector"])
         rcp["feeder"].pick(approach=False)
-        rcp["cap_holder"].place(slot, gravity_offset=-15)
+        rcp["cap_holder"].place(slot, **self.PLACE_PRM)
 
         return "placed"
 

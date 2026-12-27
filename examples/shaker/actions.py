@@ -139,24 +139,25 @@ class Load(Action):
     duration  = 20
     resource  = "robot"
     tool      = "gripper"
+    PLACE_PRM = dict(gravity_offset=4)
 
     def pre(self, tube):
-        return in_rack(tube) & slot_free[tube % 2]()
+        return in_rack(tube) & slot_free[tube % len(SHAKER_SLOTS)]()
 
     def eff(self, tube):
-        return {"loaded": (-in_rack(tube), +in_shaker(tube), -slot_free[tube % 2]())}
+        return {"loaded": (-in_rack(tube), +in_shaker(tube), -slot_free[tube % len(SHAKER_SLOTS)]())}
 
     def execute(self, tube):
         rt  = self.ctx.runtime
         rcp = self.ctx.recipes
 
         slot = self.ctx.workspace.components[TUBE_RACK].slot["body"][tube]
-        shaker_slot = SHAKER_SLOTS[tube % 2]
+        shaker_slot = SHAKER_SLOTS[tube % len(SHAKER_SLOTS)]
 
         rt.step(f"load {tube + 1}: rack {slot} → shaker {shaker_slot}")
 
         rcp["tube_rack"].pick(slot, soft_approach=True)
-        rcp["shaker"].place(shaker_slot, gravity_offset=4)
+        rcp["shaker"].place(shaker_slot, **self.PLACE_PRM)
 
         return "loaded"
 
@@ -205,25 +206,26 @@ class Unload(Action):
     duration  = 20
     resource  = "robot"
     tool      = "gripper"
+    PLACE_PRM = dict(gravity_offset=4, soft_approach=True)
 
     def pre(self, tube):
         return in_shaker(tube) & shaken(tube)
 
     def eff(self, tube):
-        return {"unloaded": (-in_shaker(tube), +slot_free[tube % 2](), +done(tube))}
+        return {"unloaded": (-in_shaker(tube), +slot_free[tube % len(SHAKER_SLOTS)](), +done(tube))}
 
     def execute(self, tube):
         rt  = self.ctx.runtime
         rcp = self.ctx.recipes
 
         slot = self.ctx.workspace.components[TUBE_RACK].slot["body"][tube]
-        shaker_slot = SHAKER_SLOTS[tube % 2]
+        shaker_slot = SHAKER_SLOTS[tube % len(SHAKER_SLOTS)]
 
         rt.step(f"unload {tube + 1}: shaker {shaker_slot} → rack {slot}")
         rt.step(_progress_pct(self), level="progress")
 
         rcp["shaker"].pick(shaker_slot)
-        rcp["tube_rack"].place(slot, gravity_offset=4, soft_approach=True)
+        rcp["tube_rack"].place(slot, **self.PLACE_PRM)
 
         return "unloaded"
 

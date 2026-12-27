@@ -133,6 +133,8 @@ class Cycle(Action):
     duration = 12
     resource = "robot"
     tool     = "gripper"
+    PICK_PRM  = dict(tool_tcp_z_offset=-10)   # the suction cup, pressed on
+    PLACE_PRM = dict(gravity_offset=-5)
 
     def pre(self, cycle):
         return started() & ~cycled(cycle)
@@ -178,8 +180,8 @@ class Cycle(Action):
         #    random out slot lifted z2 (suction presses on release). The
         #    pick finds the disc by walking the tree, so the z1 lift is
         #    honoured automatically.
-        rcp[f"disc_in_{in_h}"].pick(in_s, tool_tcp_z_offset=-10)
-        rcp[f"disc_out_{out_h}"].place(out_s, offset=[0, 0, z2, 0, 0, 0], gravity_offset=-5)
+        rcp[f"disc_in_{in_h}"].pick(in_s, **self.PICK_PRM)
+        rcp[f"disc_out_{out_h}"].place(out_s, offset=[0, 0, z2, 0, 0, 0], **self.PLACE_PRM)
 
         # 3. REMOVE — the disc is consumed; drop it from the scene. No
         #    fact to clean: the disc never had a persistent one.

@@ -192,6 +192,8 @@ class Cap(Action):
     duration = 20
     resource = "robot"
     tool     = "gripper"
+    PLACE_PRM = dict(gravity_offset=4, soft_approach=True)
+    REGRIP_PRM = dict(approach=False, tool_tcp_z_offset=-2)   # the capped tube, 2 mm deeper: capping pushed it down
 
     def pre(self, tube):
         return seated(tube) & hand_empty()
@@ -205,8 +207,8 @@ class Cap(Action):
         self.ctx.runtime.step(f"tube {slot}: cap on, back to the rack")
         rcp["cap_holder"].pick(slot)
         rcp["decapper"].cap(exit=False, release=True)
-        rcp["decapper"].pick(approach=False, tool_tcp_z_offset=-2)
-        rcp["tube_rack"].place(slot, gravity_offset=4, soft_approach=True)
+        rcp["decapper"].pick(**self.REGRIP_PRM)
+        rcp["tube_rack"].place(slot, **self.PLACE_PRM)
         return "capped"
 
 

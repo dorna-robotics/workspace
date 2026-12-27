@@ -144,6 +144,7 @@ class Immerse(Action):
     duration = 10
     resource = "robot"
     tool     = "probe"
+    DIP_MM = 60
 
     def pre(self, vial):
         # probe_free gates one-at-a-time: the probe is in at most one vessel.
@@ -160,7 +161,7 @@ class Immerse(Action):
         # The vial mouth is the slot anchor; dive far enough to submerge
         # the bulb inside the 40 ml vial.
         rcp["vials"].above(anchor=slot)
-        rcp["vials"].immerse(dist=60, anchor=slot)
+        rcp["vials"].immerse(dist=self.DIP_MM, anchor=slot)
         return "immersed"
 
 

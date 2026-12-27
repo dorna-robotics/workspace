@@ -14,6 +14,7 @@ seat and bank, the progress figure) live here too, as plain functions.
 
 from workspace.bt import Action
 
+from actions import params as P
 from actions.predicates import (N_SEATS, PASSES, hand_empty, home, off_scale,
                                 on_scale, on_shaker, pan_empty, picked, shaken,
                                 started, unloaded, weighed)
@@ -100,7 +101,7 @@ class PassAction(Action):
 
 class PickBase(PassAction):
     """Lift the tube out of its rack slot."""
-    duration = 10
+    duration = P.T_PICK
 
     def pre(self, tube):
         # hand_empty gates one-at-a-time: no pick while holding a tube.
@@ -114,13 +115,13 @@ class PickBase(PassAction):
         slot = slot_of(self, tube)
         rt.step(f"{self.tag(tube)}pick from rack[{slot}]")
         rt.step(progress_pct(self), level="progress")
-        rcp["tube_rack"].pick(slot, soft_approach=True)
+        rcp["tube_rack"].pick(slot, **P.TUBE_PICK_PRM)
         return "picked"
 
 
 class PlaceOnScaleBase(PassAction):
     """Stand the held tube on the balance top and let go."""
-    duration = 10
+    duration = P.T_PLACE
 
     def pre(self, tube):
         return picked[self.PASS](tube) & pan_empty() & ~on_scale[self.PASS](tube)
@@ -132,7 +133,7 @@ class PlaceOnScaleBase(PassAction):
         rt, rcp = self.ctx.runtime, self.ctx.recipes
         rt.step(f"{self.tag(tube)}place on scale")
         rt.step(progress_pct(self), level="progress")
-        rcp["scale_holder"].place("place", gravity_offset=4, soft_approach=True)
+        rcp["scale_holder"].place("place", **P.TUBE_PLACE_PRM)
         return "on_scale"
 
 
@@ -141,7 +142,7 @@ class WeighBase(PassAction):
     failed reading is retried without redoing an arm move (examples/scale
     is the reference for that pattern). Writes the tube's audit row
     where the value is produced."""
-    duration = 3
+    duration = P.T_WEIGH
     resource = "scale"    # the top is busy, the arm is free
     tool = None
 
@@ -165,7 +166,7 @@ class WeighBase(PassAction):
 
 class PickFromScaleBase(PassAction):
     """Re-grip the weighed tube and lift it off the top."""
-    duration = 10
+    duration = P.T_PICK
 
     def pre(self, tube):
         return weighed[self.PASS](tube) & hand_empty() & ~off_scale[self.PASS](tube)
@@ -177,13 +178,13 @@ class PickFromScaleBase(PassAction):
         rt, rcp = self.ctx.runtime, self.ctx.recipes
         rt.step(f"{self.tag(tube)}pick off scale")
         rt.step(progress_pct(self), level="progress")
-        rcp["scale_holder"].pick("place", soft_approach=True)
+        rcp["scale_holder"].pick("place", **P.TUBE_PICK_PRM)
         return "off_scale"
 
 
 class ReturnBase(PassAction):
     """Back into its own slot — the phase fact for this pass."""
-    duration = 10
+    duration = P.T_PLACE
 
     def pre(self, tube):
         return off_scale[self.PASS](tube) & ~home[self.PASS](tube)
@@ -196,5 +197,5 @@ class ReturnBase(PassAction):
         slot = slot_of(self, tube)
         rt.step(f"{self.tag(tube)}place back to rack[{slot}]")
         rt.step(progress_pct(self), level="progress")
-        rcp["tube_rack"].place(slot, gravity_offset=4, soft_approach=True)
+        rcp["tube_rack"].place(slot, **P.TUBE_PLACE_PRM)
         return "home"

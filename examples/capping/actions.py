@@ -127,6 +127,8 @@ class Cap(Action):
     duration  = 30
     resource  = "robot"
     tool      = "gripper"
+    PLACE_PRM = dict(gravity_offset=4, soft_approach=True)
+    REGRIP_PRM = dict(approach=False, tool_tcp_z_offset=-2)   # the capped tube, 2 mm deeper: capping pushed it down
 
     def pre(self, tube):
         # ``~decapped``: a tube that has been through the round trip is
@@ -154,8 +156,8 @@ class Cap(Action):
         # up — this example's two-step ending (cap(release=False), the
         # default, would carry it out in one).
         rcp["decapper"].cap(exit=False, release=True)
-        rcp["decapper"].pick(approach=False, tool_tcp_z_offset=-2)
-        rcp["tube_rack"].place(slot, gravity_offset=4, soft_approach=True)
+        rcp["decapper"].pick(**self.REGRIP_PRM)
+        rcp["tube_rack"].place(slot, **self.PLACE_PRM)
 
         return "capped"
 
@@ -167,6 +169,7 @@ class Decap(Action):
     duration  = 30
     resource  = "robot"
     tool      = "gripper"
+    PLACE_PRM = dict(gravity_offset=4, soft_approach=True)
 
     def pre(self, tube):
         return capped(tube) & ~decapped(tube)
@@ -191,9 +194,9 @@ class Decap(Action):
         # cap so the unscrew starts immediately.
         rcp["decapper"].place(exit=False, trigger_io="component")
         rcp["decapper"].decap(approach=False)
-        rcp["cap_holder"].place(slot, soft_approach=True, gravity_offset=4)
+        rcp["cap_holder"].place(slot, **self.PLACE_PRM)
         rcp["decapper"].pick()
-        rcp["tube_rack"].place(slot, gravity_offset=4, soft_approach=True)
+        rcp["tube_rack"].place(slot, **self.PLACE_PRM)
 
         return "decapped"
 

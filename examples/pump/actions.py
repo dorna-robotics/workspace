@@ -148,6 +148,9 @@ class NeedleDose(Action):
     duration = 14
     resource = "robot"
     tool     = "needle"
+    HOVER_MM   = 70   # above the vial
+    DIP_MM     = 60   # into it
+    RETRACT_MM = 70   # back out
 
     def pre(self, vial):
         return primed() & needle_free() & ~needle_dosed(vial)
@@ -175,10 +178,10 @@ class NeedleDose(Action):
         # with lateral motion still in it — the fillet rounds the
         # hover corner — and it needs padding 130 to even solve. The
         # hover-stop + pure-vertical lmove below is the right entry.)
-        rcp["vials"].above(anchor=slot, padding=70)
-        rcp["vials"].immerse(dist=60, anchor=slot)
+        rcp["vials"].above(anchor=slot, padding=self.HOVER_MM)
+        rcp["vials"].immerse(dist=self.DIP_MM, anchor=slot)
         ok = rcp["vials"].dispense(ul)
-        rcp["vials"].retract(dist=70, anchor=slot)
+        rcp["vials"].retract(dist=self.RETRACT_MM, anchor=slot)
         if ok is False:
             # Pump refused / offline: no fact, so the planner re-selects
             # this dose once the device is back (declarative retry).

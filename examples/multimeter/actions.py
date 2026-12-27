@@ -94,7 +94,9 @@ class ReadMeter(Action):
     (the meter has one bus anyway)."""
 
     params   = ["sample"]
-    duration = 11  # 10 s sleep + ~1 s read
+    SETTLE_S = 10             # before the reading
+    duration = SETTLE_S + 1   # the read takes ~1 s
+    READ_PRM = dict(mode="Cp", frequency=1000)
     resource = "robot"
 
     def pre(self, sample):
@@ -110,12 +112,12 @@ class ReadMeter(Action):
         # Pause-aware delay — operator can pause mid-wait and the
         # timer halts until they resume. (rt.sleep, not time.sleep.)
         rt.step(f"sample {sample}: waiting 10s before read…")
-        rt.sleep(10)
+        rt.sleep(self.SETTLE_S)
 
         # Sim-agnostic call. Component routes to BK879BDriver or the
         # sim stub based on its constructor flag — the action stays
         # clean.
-        m = rcp["meter"].read_capacitance(mode="Cp", frequency=1000)
+        m = rcp["meter"].read_capacitance(**self.READ_PRM)
 
         if m is None:
             # Meter is critical=true, so a real disconnect auto-pauses

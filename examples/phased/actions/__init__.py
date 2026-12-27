@@ -2,6 +2,7 @@
 
     actions/
       predicates.py   every fact, grouped by phase, one line of meaning each
+      params.py       every tunable number: dwells, shared motion settings, durations
       base.py         abstract action bodies + shared helpers
       phase_1.py      the concrete actions of phase 1, in execution order
       phase_2.py      the concrete actions of phase 2 — the shake, then pass 2
@@ -24,6 +25,7 @@ teaches (bt-framework-guide §13) — and, in phase 2, how a step whose
 
 from workspace.bt import Action
 
+from actions import params as P
 from actions.predicates import PASSES, hand_empty, home, pan_empty, parked, seat_free, started
 from actions.base import RACK, item_id, slot_of
 
@@ -70,7 +72,7 @@ def _status_of(facts, tube, remove=None):
 
 class Start(Action):
     params       = []
-    duration     = 5
+    duration     = P.T_BOOKEND
     resource     = "robot"
     START_JOINTS = [0, 45, -90, 0, -45, 0, 100]
 
@@ -103,7 +105,7 @@ class Start(Action):
 class Park(Action):
     """Final park — planned after every tube is home from the last pass."""
     params      = []
-    duration    = 5
+    duration    = P.T_BOOKEND
     resource    = "robot"
     tool        = None
     PARK_JOINTS = [0, 90, 0, 0, 0, 0, 100]
