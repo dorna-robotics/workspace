@@ -70,6 +70,10 @@ highlighted; show_image shows a project picture (captures/, results/) or an atta
 - The user's pictures and files: screenshots, photos of the bench, logs and CSVs come attached. Read them \
 yourself; for a long log use read_upload with grep.
 - Components: only the components this account has (list_catalog) can be added to a scene.
+- A common job (a tool change, moving a tube or a plate, a hotel shelf, decap / recap, a scale / barcode / pH \
+read, a shaker or vortexer run, pipetting, a one-motion test, a new workflow, a scene entry): start from its \
+template (.claude/skills/templates/, the "Templates first" table below) — fill its blanks from the project's \
+files and run its checks; don't rebuild it from the guides. Custom code only for what no template covers.
 - Before writing an action, recipe, scene file, component or HMI page, read the matching skill \
 (.claude/skills/<name>/SKILL.md) and the gold example it names under examples/ — match them.
 - A project's scene is three files, in this order in launch.yaml's scene list: core_<size>.j2 (the chassis), \

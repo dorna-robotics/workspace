@@ -1868,13 +1868,17 @@ if (node) {
         else if (has("hole_0") || (at && at.parent_name && /^hole_\d+$/.test(at.child_anchor || ""))) kind = "station";
         else if (has("center")) kind = "generic";
         else return null;
+        // a rack with its own base (hole_0, like a tool rack: the tip waste bag on its
+        // post) stands on the fixture plate's holes too, besides an adapter's place
+        const hb = kind === "carrier" ? has("hole_0") : null;
+        const holes = hb ? { solid: hb[0], anchor: "hole_0" } : null;
         // a part already mounted keeps the anchor it is mounted by (a decapper on hole_1)
-        if (at && at.parent_name && at.child_anchor && kind !== "plate") return { kind, solid: at.child_solid || null, anchor: at.child_anchor };
+        if (at && at.parent_name && at.child_anchor && kind !== "plate") return { kind, solid: at.child_solid || null, anchor: at.child_anchor, holes };
         if (kind === "tool") { const [s] = has("tool_rack_connection"); return { kind, solid: s, anchor: "tool_rack_connection" }; }
         if (kind === "plate") return { kind, solid: (has("left") || [null])[0], anchor: null };
         if (kind === "station") { const h = has("hole_0"); return { kind, solid: h ? h[0] : null, anchor: "hole_0" }; }
         const c = has("center");
-        return c ? { kind, solid: c[0], anchor: "center" } : null;
+        return c ? { kind, solid: c[0], anchor: "center", holes } : null;
       }
       function __plFits(kind, ptype, an) {
         switch (kind) {
@@ -1918,7 +1922,8 @@ if (node) {
         const tq = new THREE.Quaternion(); tobj.getWorldQuaternion(tq);
         for (const [solid, as] of Object.entries(__plAnchorsBySolid(tobj))) {
           for (const [an, arr] of Object.entries(as || {})) {
-            if (!Array.isArray(arr) || !__plFits(__pl.mount.kind, ptype, an) || used.has(an)) continue;
+            const fits = __plFits(__pl.mount.kind, ptype, an) || (__pl.mount.holes && __plFits("station", ptype, an));
+            if (!Array.isArray(arr) || !fits || used.has(an)) continue;
             const r = __plAnchorRoot(tobj, solid, arr);
             out.push({ target: tname, solid, anchor: an, wp: tobj.localToWorld(r.p.clone()), wq: tq.clone().multiply(r.q) });
           }
@@ -1929,8 +1934,11 @@ if (node) {
       function __plPose(c) {
         const obj = objectsByName.get(__pl.name);
         const ab = __plAnchorsBySolid(obj);
-        const childAnchor = __pl.mount.kind === "plate" ? __PL_EDGE[c.anchor] : __pl.mount.anchor;
-        const solid = __pl.mount.solid && ab[__pl.mount.solid]?.[childAnchor] ? __pl.mount.solid
+        // on the fixture plate a rack with its own base stands by its hole_0
+        const onHoles = __pl.mount.holes && __plType(c.target) === "fixture_plate";
+        const childAnchor = __pl.mount.kind === "plate" ? __PL_EDGE[c.anchor] : onHoles ? __pl.mount.holes.anchor : __pl.mount.anchor;
+        const mSolid = onHoles ? __pl.mount.holes.solid : __pl.mount.solid;
+        const solid = mSolid && ab[mSolid]?.[childAnchor] ? mSolid
           : (Object.keys(ab).find(s => ab[s]?.[childAnchor]) || null);
         const arr = solid ? ab[solid][childAnchor] : null;
         if (!arr) return null;
