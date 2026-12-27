@@ -499,7 +499,7 @@ def t_check_scene(session, a):
     for p in scene_paths(base, launch):
         if not p.is_file():
             problems.append(f"launch.yaml scene: {p.relative_to(base)} does not exist")
-    for key in ("default", "setup", "pendant", "replan"):
+    for key in ("default", "setup", "pendant", "replan", "recover"):
         rel = launch.get(key)
         if isinstance(rel, str) and rel and not (base / rel).is_file():
             problems.append(f"launch.yaml {key}: {rel} does not exist")
@@ -797,7 +797,8 @@ def t_read_hmi_spec(session, a):
     launch = _launch(base)
     out = ["HMI pages (launch.yaml):"]
     for key, what in (("pendant", "Main page (shown during the run)"), ("setup", "Parameters page (before the run)"),
-                      ("default", "run-parameter schema"), ("replan", "Replan view")):
+                      ("default", "run-parameter schema"), ("replan", "Replan view"),
+                      ("recover", "Recovery screen (a run's question, rt.ask screen=)")):
         rel = launch.get(key)
         if rel and not isinstance(rel, str):
             out.append(f"  {key}: (inline in launch.yaml) — {what}")

@@ -496,6 +496,7 @@ class Runtime:
     # grow the store without limit on a Pi.
     OP_MAX_KEYS = 200
     OP_MAX_VALUE_BYTES = 4096
+    ASK_MAX_INFO_BYTES = 2048       # rt.ask's info: the question must fit one value
     OP_MAX_TOTAL_BYTES = 65536
 
     def op(self, **values: Any) -> None:
@@ -615,7 +616,8 @@ class Runtime:
 
     def notice(self, title: Optional[str], text: str = "", *, level: str = "warning",
                img: Optional[bytes] = None, caption: str = "", clear: bool = False,
-               choices: Optional[Dict[str, str]] = None) -> None:
+               choices: Optional[Dict[str, str]] = None,
+               screen: str = "", info: Optional[dict] = None) -> None:
         """Ask the operator for something, on the pendant — a modal the
         FRAME draws over the project's screen, with Resume (the bar's
         own command) and Dismiss.
@@ -635,8 +637,9 @@ class Runtime:
         info ("Notice"). ``img`` is a picture's bytes (a JPEG), held as
         the ``notice`` rt.asset; ``caption`` is drawn on it. ``clear``
         adds the Clear button, ``choices`` a question's own buttons in
-        the place of Resume (ask_operator's and ask's; not for a project's
-        own notice — nothing would answer them: use rt.ask).
+        the place of Resume, ``screen`` / ``info`` the project's own
+        screen for it (ask_operator's and ask's; not for a project's own
+        notice — nothing would answer them: use rt.ask).
 
         Observability never blocks (project-guide §8): never pauses,
         never raises — an unknown level is drawn as a warning, with a
@@ -651,7 +654,8 @@ class Runtime:
         path = self.asset(NOTICE_KEY, img)          # None removes a previous picture
         self._op_write({NOTICE_KEY: dict(level=level, title=str(title), text=str(text or ""),
                                          img=path, caption=str(caption or ""), clear=bool(clear),
-                                         choices=[[k, v] for k, v in (choices or {}).items()])})
+                                         choices=[[k, v] for k, v in (choices or {}).items()],
+                                         screen=str(screen or ""), info=info or {})})
 
     # ── The status lights (rt.light) ─────────────────────────────────
     def light(self, color=None, effect: str = "solid", speed: Optional[int] = None) -> None:
@@ -1812,7 +1816,8 @@ class Runtime:
             self._clear_offered = False
 
     def ask(self, title: str, text: str, choices: Dict[str, str], *,
-            img: Optional[bytes] = None, caption: str = "") -> str:
+            img: Optional[bytes] = None, caption: str = "",
+            screen: str = "", info: Optional[dict] = None) -> str:
         """Pause the run with a question that has its own buttons, and
         wait -> the key the operator pressed:
 
@@ -1824,17 +1829,26 @@ class Runtime:
         Park the question comes back (the step ends first, then the run
         parks). Kill raises. The robot may move once it is answered, so
         its motors come on, as on Resume. ``img`` / ``caption``: as
-        rt.notice. For the workflow only."""
+        rt.notice. For the workflow only.
+
+        ``screen`` shows the question on the project's own screen instead
+        of the small card: launch.yaml ``recover:`` names the file, and
+        ``screen`` (a name of the project's) and ``info`` (a dict: the
+        item, the slot …, up to 2 kB) are what that file is given. No
+        such file: the card."""
         choices = {str(k): str(v) for k, v in choices.items()}
         if not choices:
             raise ValueError("rt.ask: no choices")
+        if len(json.dumps(info or {})) > self.ASK_MAX_INFO_BYTES:
+            raise ValueError(f"rt.ask: info is over {self.ASK_MAX_INFO_BYTES} bytes")
         if not self._is_workflow_thread():
             raise RuntimeError("rt.ask is a question of the run — not available from a panel")
         self.step(f"{title}: {text}", level="error")
         while True:
             with self._lock:
                 self._choices, self._answer = choices, None
-            self.notice(title, text, level="warning", img=img, caption=caption, choices=choices)
+            self.notice(title, text, level="warning", img=img, caption=caption, choices=choices,
+                        screen=screen, info=info)
             self.pause()
             try:
                 self.checkpoint()

@@ -848,6 +848,19 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 
 /* Replan — neutral like Pause (the default tile), as on the sidebar */
 
+/* ── The project's recovery screen (workspace.html #recoverOverlay) ──
+   Large, and above the pendant's bar (workspace.js _positionRecover):
+   Park and Kill stay in reach. The × sits on the project's drawing, so
+   it carries its own ground. */
+.modal.recover-modal { position: relative; width: min(1560px, 100%); height: min(900px, 100%); max-height: 100%; }
+#recoverBody, #recoverBody > div { height: 100%; min-height: 0; }
+#recoverBody { overflow: auto; }
+.recover-x {
+  position: absolute; top: 14px; right: 14px; width: 48px; height: 48px;
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); cursor: pointer;
+}
+
 /* ── Replan dialog (workspace.html #replanModalOverlay) ── */
 .modal.replan-modal { width: min(720px, 100%); }
 /* A project's own Replan view (launch.yaml replan:) draws the bench —

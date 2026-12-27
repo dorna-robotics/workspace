@@ -104,8 +104,8 @@ class RemoveWorkspaceHandler(AuthedHandler):
 
 class ProjectScreenFileHandler(tornado.web.RequestHandler):
     """Serves a project's browser-only screen — ``setup:`` (run setup),
-    ``replan:`` (the Replan choice) or, before launch, ``pendant:`` (the
-    pendant's Main) — and the files beside it, out
+    ``replan:`` (the Replan choice), ``recover:`` (a run's question) or,
+    before launch, ``pendant:`` (the pendant's Main) — and the files beside it, out
     of the declared screen's own folder (usually the project's
     ``hmi/``; a sibling's, e.g. ``../_bna/hmi/setup.js``).
 
@@ -118,7 +118,7 @@ class ProjectScreenFileHandler(tornado.web.RequestHandler):
 
     def initialize(self, orch: Orchestrator, key: str):
         self.orch = orch
-        self.key = key            # the launch.yaml key: "setup" | "replan" | "pendant"
+        self.key = key            # the launch.yaml key: "setup" | "replan" | "recover" | "pendant"
 
     async def get(self, name, rel):
         try:

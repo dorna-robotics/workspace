@@ -542,7 +542,8 @@ class WorkspaceInfo:
         richer run-setup screen than the generic form ships its own,
         declared as ``setup:`` and surfaced here as the reserved
         ``_setup`` key (see ``setup_spec``); its own view of the Replan
-        choice, ``replan:``, rides along as ``_replan``.
+        choice, ``replan:``, rides along as ``_replan``, and its own
+        screen for a run's questions, ``recover:``, as ``_recover``.
         """
         try:
             launch_path = Path(self.path_to_file).parent / "launch.yaml"
@@ -551,12 +552,11 @@ class WorkspaceInfo:
             with open(launch_path) as f:
                 data = yaml.safe_load(f)
             schema = load_kwargs_schema(data, launch_path.parent)
-            if not isinstance(schema, dict):
-                return schema
             for key, spec in (("_setup", self.setup_spec(data, launch_path.parent)),
-                              ("_replan", self.replan_spec(data, launch_path.parent))):
+                              ("_replan", self.replan_spec(data, launch_path.parent)),
+                              ("_recover", self.screen_spec("recover", data, launch_path.parent))):
                 if spec:
-                    schema = dict(schema)
+                    schema = dict(schema or {})
                     schema[key] = spec
             return schema
         except Exception:
@@ -577,7 +577,7 @@ class WorkspaceInfo:
     def screen_spec(self, key: str, launch: Optional[Dict] = None,
                     proj: Optional[Path] = None) -> Optional[Dict]:
         """Resolve a browser-only screen key of launch.yaml (``setup:``,
-        ``replan:``) — a path to a ``.js`` or ``.html`` file, relative
+        ``replan:``, ``recover:``) — a path to a ``.js`` or ``.html`` file, relative
         to the project.
 
         Returns ``{"src": "setup.js", "kind": "html"|"js",

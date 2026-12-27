@@ -478,7 +478,7 @@ def find_projects(root: str, depth: int = 2) -> List[str]:
 
 
 # The files launch.yaml may name, each relative to the project folder.
-_LAUNCH_FILES = ("recipes", "actions", "checks", "default", "setup", "pendant")
+_LAUNCH_FILES = ("recipes", "actions", "checks", "default", "setup", "pendant", "replan", "recover")
 
 
 def format_problems(d: str) -> List[str]:

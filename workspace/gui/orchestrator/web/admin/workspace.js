@@ -1162,12 +1162,14 @@ function _setStepsAttention(warns, faults) {
 // key says, and runs only when the key changes (applyOpState), never on
 // a status tick. ``clear`` (the robot stopped inside a station) adds
 // Clear: it moves out. ``choices`` ([key, label] — a project's own
-// question, Runtime.ask) are its buttons in the place of Resume and
-// Dismiss. Resume is the bar's own command (runPendantCmd, the
+// question, Runtime.ask) are its buttons in the place of Resume; put
+// away, it stays on the message line and the Start tile reads Answer
+// (openAnswer). ``screen``: it is drawn by the project's own screen
+// instead of the card (_mountRecover). Resume is the bar's own command (runPendantCmd, the
 // device-fault gate included); Dismiss hides it until a different one.
 const NOTICE_LEVELS = { warning: "Operator needed", error: "Run stopped", info: "Notice" };
 const NOTICE_MSG_LEVEL = { warning: "warn", error: "bad", info: "info" };
-const _noticeKey = n => JSON.stringify([n.level, n.title, n.text, n.img, n.caption, n.clear, n.choices]);
+const _noticeKey = n => JSON.stringify([n.level, n.title, n.text, n.img, n.caption, n.clear, n.choices, n.screen, n.info]);
 let _noticeAck = null;       // the notice the operator dismissed (its key)
 let _noticeShown = "";       // the notice on screen (its key)
 
@@ -1196,25 +1198,116 @@ function renderNotice() {
   const n = _opValues.notice;              // Runtime.notice's dict, or absent
   if (!n) _noticeAck = null;
   const key = n ? _noticeKey(n) : "";
-  const want = (n && key !== _noticeAck) ? key : "";
+  if (key !== _rvKey) _closeRecover();
+  const asks = !!n?.choices?.length;
+  const own = asks && !!n.screen && _rvNone !== key;   // on the project's own screen
+  const away = asks && (own || key === _noticeAck);    // not a card: the line, and Answer
+  const want = !n || (!asks && key === _noticeAck) ? "" : `${away}${key}`;
   if (want === _noticeShown) return;                   // nothing changed
   _noticeShown = want;
+  if (_lastState) {                                    // the Start slot: Resume <-> Answer
+    renderControls(_lastState, isLaunched(_lastState), isRunning(_lastState));
+    updatePendantUI();
+  }
   if (!want) { unnotify("notice"); return; }
+  if (_isQuestionStep(_lastStepLabel)) unnotify("step");
+  if (own) _mountRecover(n, key);
   const base = (_devicesUrl || "").replace(/\/$/, "");
   notify({
-    id: "notice", ask: true, level: NOTICE_MSG_LEVEL[n.level], label: NOTICE_LEVELS[n.level],
+    id: "notice", ask: !away, open: away ? openAnswer : null,
+    level: NOTICE_MSG_LEVEL[n.level], label: NOTICE_LEVELS[n.level],
     title: n.title, text: n.text, img: n.img ? base + n.img : "", caption: n.caption,
-    actions: [
+    actions: away ? [{ label: "Answer", primary: true, wire: (b) => b.addEventListener("click", openAnswer) }] : [
       ...(n.choices?.length
         ? n.choices.map(([key, label], i) => (
             { label, primary: i === 0, wire: (b) => wireCommand(b, "answer", () => runPendantCmd("answer", { answer: key }, label)) }))
         : [{ label: "Resume", primary: true, wire: (b) => wireCommand(b, "start", () => runPendantCmd("start")) }]),
       ...(n.clear ? [{ label: "Clear", wire: (b) => wireCommand(b, "clear", () => runPendantCmd("clear")) }] : []),
-      // a question with its own buttons stays: nothing else answers it
-      ...(n.choices?.length ? [] : [{ label: "Dismiss", wire: (b) => b.addEventListener("click", () => { _noticeAck = key; renderNotice(); }) }]),
+      { label: "Dismiss", wire: (b) => b.addEventListener("click", () => { _noticeAck = key; renderNotice(); }) },
     ],
   });
 }
+
+// A question is on the timeline too (Runtime.ask, ask_operator write its
+// step first): the question itself is the message, not said twice.
+const _isQuestionStep = label => !!_opValues.notice && label === `${_opValues.notice.title}: ${_opValues.notice.text}`;
+
+// The run waits for one of the question's own buttons (Runtime.ask).
+const questionOpen = () => !!_opValues.notice?.choices?.length;
+
+// Bring the question back: the project's screen, or its card.
+function openAnswer() {
+  const n = _opValues.notice;
+  if (!n) return;
+  if (n.screen && _rvNone !== _noticeKey(n)) {
+    _positionRecover();
+    $("recoverOverlay").classList.add("show");
+  } else { _noticeAck = null; renderNotice(); }
+}
+
+// ── the project's own screen for a question (launch.yaml ``recover:``) ──
+// Runtime.ask(screen=, info=) is drawn by the project's file in a large
+// window: it opens with the question and goes when it is answered. The
+// platform keeps the window, its × (which answers nothing) and the way
+// back (openAnswer); on the pendant the bar stays uncovered, so Park and
+// Kill always work. No ``recover:``, or it fails to load → the card.
+// Contract (bt-framework-guide, "The recovery screen"): export default
+// {css, mount(root, api)}; api = {screen, info, title, text, choices, img,
+// caption, answer(key), invoke(component, method)}.
+let _rvKey = "";                 // the question the window is mounted for
+let _rvNone = "";                // the question that has no screen: its card
+
+function _closeRecover() {
+  _rvKey = "";
+  $("recoverOverlay").classList.remove("show");
+  $("recoverBody").replaceChildren();
+}
+
+function _positionRecover() {
+  const bar = _pendantMode ? document.querySelector(".pendant-bar").offsetHeight : 0;
+  $("recoverOverlay").style.bottom = `${bar}px`;
+}
+
+async function _mountRecover(n, key) {
+  if (_rvKey === key) return;
+  _rvKey = key;
+  const holder = document.createElement("div");
+  $("recoverBody").replaceChildren(holder);
+  let sending = false;
+  const api = {
+    screen: n.screen, info: n.info || {}, title: n.title, text: n.text,
+    choices: n.choices.map(c => [...c]),
+    img: n.img ? (_devicesUrl || "").replace(/\/$/, "") + n.img : "", caption: n.caption,
+    async answer(k) {
+      if (sending) return;
+      sending = true;
+      feedback.press();
+      try {
+        const label = n.choices.find(c => c[0] === k)?.[1];
+        if (await runPendantCmd("answer", { answer: k }, label) !== false) feedback.ok();
+      } catch (err) {
+        feedback.err();
+        toast(String(err?.message || err), "bad");
+      } finally { sending = false; }
+    },
+    // the operator-action path the platform's buttons use
+    invoke(component, method) { return runOperatorAction(component, method); },
+  };
+  let spec = null;
+  try {
+    spec = (await _getLaunchConfig())?.kwargs_schema?._recover;
+    if (spec) await mountScreen(holder, spec, `/orchestrator/api/workspace/${encodeURIComponent(wsName)}/recover/`, api);
+  } catch (err) {
+    console.error("project recovery screen failed to load:", err);
+    if (_rvKey === key) toast("This project's recovery screen failed to load. Showing the card", "warn");
+    spec = null;
+  }
+  if (_rvKey !== key) return;                          // answered meanwhile
+  if (spec) openAnswer();
+  else { _rvNone = key; _closeRecover(); renderNotice(); }
+}
+$("btnRecoverClose").addEventListener("click", () => $("recoverOverlay").classList.remove("show"));
+window.addEventListener("resize", _positionRecover);
 
 // ── The launch card ─────────────────────────────────────────────────
 // One card — the wait card (.pn-card) — for the two waits an operator
@@ -3305,7 +3398,7 @@ function noteLastStep(lastStep) {
   if (lastLevel === "error" || lastLevel === "warning") {
     if (lastLabel !== _problemStep) {
       _problemStep = lastLabel;
-      notify({ id: "step", level: lastLevel === "warning" ? "warn" : "bad", text: lastLabel });
+      if (!_isQuestionStep(lastLabel)) notify({ id: "step", level: lastLevel === "warning" ? "warn" : "bad", text: lastLabel });
       if (lastLevel === "error") { feedback.alarm(); _alarmNotify(lastLabel); }
     }
   } else if (_problemStep) {
@@ -3405,7 +3498,7 @@ function renderControls(state, launched, running) {
   // changed, neither has the button set — short-circuit before
   // tearing down the DOM and reattaching listeners.
   const s = (state || "").toUpperCase();
-  const key = `${s}|${_replan?.phase || ""}|${_replanAvail.ok}|${_clearOk}|${_simSpeed.ok ? _simSpeed.v : ""}`;
+  const key = `${s}|${_replan?.phase || ""}|${_replanAvail.ok}|${_clearOk}|${questionOpen()}|${_simSpeed.ok ? _simSpeed.v : ""}`;
   if (key === _lastControlsState) return;
   _lastControlsState = key;
   controls.innerHTML = "";
@@ -3422,6 +3515,7 @@ function renderControls(state, launched, running) {
       // Replan waiting for the operator's choice: the button reopens
       // the dialog instead of sending another request.
       if (cmd === "replan" && _replan) { openReplanModal(); return false; }
+      if (cmd === "start" && questionOpen()) { openAnswer(); return false; }
       // Device-fault gate for Start / Resume. Identical contract to
       // the project card: fetch fresh status, prompt with the list
       // of blocking device ids if any, abort if operator cancels. See
@@ -3486,8 +3580,10 @@ function renderControls(state, launched, running) {
     // once it has — even when disabled (i.e. RUNNING / PARKING).
     // The slot's *meaning* is "begin or continue the run", and
     // post-start that meaning is Resume regardless of enabled state.
-    const startLabel = isStarted(s) ? "Resume" : "Start";
-    addBtn(startLabel, "start", { primary: true, disabled: !canStart(s) })
+    // While the run waits for an answer it reads Answer: it brings
+    // the question back.
+    const startLabel = questionOpen() ? "Answer" : isStarted(s) ? "Resume" : "Start";
+    addBtn(startLabel, "start", { primary: true, disabled: !questionOpen() && !canStart(s) })
       .classList.toggle("start-hint", _startHint);
     addBtn("Pause",    "pause", { disabled: !active });
     addBtn("Clear",    "clear", clearControl());
@@ -3496,7 +3592,9 @@ function renderControls(state, launched, running) {
     // trigger the cleanup subtree against a non-running workflow and
     // crash. Require ``active`` (running || parking) and disable when
     // already parking.
-    addBtn("Park",     "park",  { warn: true, disabled: !active || parking });
+    // A run that waits for an answer can be parked too: the step in
+    // hand is recovered first, then it parks.
+    addBtn("Park",     "park",  { warn: true, disabled: !(active || questionOpen()) || parking });
     const rb = replanControl();
     addBtn(rb.label, "replan", { disabled: rb.disabled, title: rb.title });
     // Sim speed: how fast a simulation run's time passes (motion, device
@@ -4054,6 +4152,7 @@ function togglePendant(on) {
   document.documentElement.classList.remove("pendant-boot");
   _pendantMode = on !== undefined ? on : !_pendantMode;
   pendantOverlay.style.display = _pendantMode ? "" : "none";
+  _positionRecover();
   notifyHost(_msgLine());   // the messages hang under the bar on screen
   _applyPendantTab();
   renderLaunchCard();
@@ -4316,7 +4415,7 @@ function updatePendantUI() {
   // is where a run gets launched. Booting (LAUNCHED_NOT_READY) is
   // disabled too — api.js canStart, the same rule as the sidebar and
   // the project card, so the pendant can never offer Start mid-boot.
-  $("pendantStart").disabled   = !canStart(state);
+  $("pendantStart").disabled   = !questionOpen() && !canStart(state);
   $("pendantStart").classList.toggle("start-hint", _startHint);
   $("pendantStart").title      = !launched
     ? "Not launched. Set the run parameters on Parameters, then Set & Launch."
@@ -4326,7 +4425,7 @@ function updatePendantUI() {
   $("pendantClear").disabled   = cb.disabled;
   $("pendantClear").title      = cb.title;
   // Park needs an in-flight workflow — see the sidebar comment above.
-  $("pendantPark").disabled    = !active || parking;
+  $("pendantPark").disabled    = !(active || questionOpen()) || parking;
   const rb = replanControl();
   $("pendantReplan").disabled  = rb.disabled;
   $("pendantReplan").title     = rb.title;
@@ -4339,7 +4438,7 @@ function updatePendantUI() {
   // pendant) so an operator sees one consistent vocabulary.
   const startLabelEl = $("pendantStart")?.querySelector("span");
   if (startLabelEl) {
-    startLabelEl.textContent = isStarted(state) ? "Resume" : "Start";
+    startLabelEl.textContent = questionOpen() ? "Answer" : isStarted(state) ? "Resume" : "Start";
   }
 }
 
@@ -4351,6 +4450,7 @@ function updatePendantUI() {
 // question's Resume (renderNotice) press exactly this.
 async function runPendantCmd(cmd, extra, label) {
   if (cmd === "replan" && _replan) { openReplanModal(); return false; }
+  if (cmd === "start" && questionOpen()) { openAnswer(); return false; }
   // Device-fault gate also covers the pendant Start/Resume — same
   // contract as the sidebar button.
   if (cmd === "start" || cmd === "clear" || cmd === "answer") {

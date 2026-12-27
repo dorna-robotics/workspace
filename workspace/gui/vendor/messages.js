@@ -25,6 +25,8 @@
    (an "ask-ai" event on window with the message — vendor/ai_chat.js takes
    it; hidden unless <html> has "ai-ready"). ``onDismiss``: called when the operator
    drops it with its × (the owner then knows not to post it again).
+   ``open``: a question answered elsewhere (its own window, or a card put
+   away) — it never opens the cards by itself; tapping its line calls it.
    Pages call notifyHost() when their bar
    changes (the pendant); otherwise the cards hang under the first line. */
 const MSG_WORD = { ok: "Done", info: "Notice", warn: "Warning", bad: "Error" };
@@ -78,7 +80,9 @@ export function notify(item) {
   }
   if (it.ttl) it.timer = setTimeout(() => unnotify(it.id), it.ttl);
   _msgRender();
-  if (it.ask || it.level === "bad" || it.level === "warn") {
+  if (it.open) {
+    if (!_msg.items.some(m => !m.open)) _msgOpen(false);
+  } else if (it.ask || it.level === "bad" || it.level === "warn") {
     _msgOpen(true);
     clearTimeout(_msg.fold);
     // only warnings open: fold after a while; an error or a question stays
@@ -143,7 +147,7 @@ function _msgCard(m) {
   el.innerHTML = `
     <div class="msg-head"><span class="msg-mark" aria-hidden="true">${MSG_MARK[m.level] || "!"}</span>
       <span class="msg-word">${esc(m.label || MSG_WORD[m.level] || "")}</span>
-      ${m.ask ? "" : `<button type="button" class="msg-x" data-id="${esc(m.id)}" title="Dismiss" aria-label="Dismiss">×</button>`}</div>
+      ${m.ask || m.open ? "" : `<button type="button" class="msg-x" data-id="${esc(m.id)}" title="Dismiss" aria-label="Dismiss">×</button>`}</div>
     ${m.title ? `<h3 class="msg-title">${esc(m.title)}</h3>` : ""}
     ${m.text ? `<p class="msg-text">${esc(m.text)}</p>` : ""}
     ${m.img ? `<figure class="msg-img"><img src="${esc(m.img)}" alt="">${m.caption ? `<span class="msg-cap">${esc(m.caption)}</span>` : ""}</figure>` : ""}
@@ -170,7 +174,7 @@ function _msgRender() {
   _msgPlace();
 }
 
-const MSG_RANK = m => m.ask ? 3 : m.level === "bad" ? 2 : m.level === "warn" ? 1 : 0;
+const MSG_RANK = m => m.ask || m.open ? 3 : m.level === "bad" ? 2 : m.level === "warn" ? 1 : 0;
 function _msgRenderLines() {
   // the most serious, newest first among equals (items are oldest → newest)
   const top = _msg.items.reduce((a, m) => (!a || MSG_RANK(m) >= MSG_RANK(a) ? m : a), null);
@@ -179,13 +183,13 @@ function _msgRenderLines() {
     line.hidden = !top;
     if (!top) { line.innerHTML = ""; continue; }
     line.dataset.level = top.level;
-    line.classList.toggle("urgent", !!(top.ask || top.level === "bad"));
+    line.classList.toggle("urgent", !!(top.ask || top.open || top.level === "bad"));
     line.innerHTML = `<button type="button" class="msg-chip" aria-expanded="${_msg.open}" title="Show the messages">
       <span class="msg-mark" aria-hidden="true">${MSG_MARK[top.level] || "!"}</span>
       <span class="msg-word">${esc(top.label || MSG_WORD[top.level] || "")}</span>
       <span class="msg-first">${esc(top.title || top.text || "")}</span>
       ${n > 1 ? `<span class="msg-count" title="${n} messages">${n}</span>` : ""}</button>`;
-    line.firstElementChild.addEventListener("click", () => _msgOpen(!_msg.open));
+    line.firstElementChild.addEventListener("click", () => (n === 1 && top.open ? top.open() : _msgOpen(!_msg.open)));
   }
 }
 

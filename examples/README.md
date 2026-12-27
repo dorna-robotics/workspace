@@ -49,6 +49,7 @@ recipes. Copy the folder, rename, edit. No cross-folder coupling.
 | [`base/`](base/) | The seed of every project: bare core_500 chassis + canonical Start (rail homing, fatal "killed" on failure) / Park bookends. Copy this to start a new project. |
 | [`feeder/`](feeder/) | Cap feeder + suction tool → cap holder. Tool-rack swap, feeder rotation, rack placement, vision-driven `present_cap`. |
 | [`capping/`](capping/) | Full cap + decap roundtrip with the decapper + 4-finger gripper. Tube rack + cap holder + decapper, split-action planning (`Cap` then `Decap`). |
+| [`recovery/`](recovery/) | **The project's own recovery from a robot stop** (alarm or hit): `on_stop`, a recovery action class, and its large operator screen (`rt.ask(screen=…)`, `recover: hmi/recover.js`). |
 | [`hotel_swap/`](hotel_swap/) | Swap plates pairwise between two SBS hotels via two plate holders. `Hotel` recipe (lateral slide-in) + `Adapter` recipe (biased approach) + `gripper_sbs_width`. |
 | [`hotel_swap_2/`](hotel_swap_2/) | core_1000 bench: two hotels at the rail's end; one plate walks through every level of both. `Hotel` at all four levels, a chained per-step walk, the core_1000 tool rack spot. |
 | [`pipetting/`](pipetting/) | Pick fresh tip → aspirate from a falcon tube → dispense in another → eject tip. `DosingSite` recipe with `pick_tip` / `aspirate` / `dispense` / `eject_tip`, fully-loaded 4×5 falcon rack + 8×12 tip rack + waste bin. |
