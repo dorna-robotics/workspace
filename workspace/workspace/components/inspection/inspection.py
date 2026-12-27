@@ -190,7 +190,8 @@ class Inspection:
         is the fit's start and bound. The result: ``[]`` on a FAIL, else
         one item whose ``tvec`` / ``rvec`` are the camera (the lens frame)
         in world, mm / rotation vector in degrees, with every ``gates``
-        value; the detection's image shows every gate. ``limits`` - gate
+        value, and ``outlines``, the plates in the picture's pixels; the
+        detection's image shows every gate. ``limits`` - gate
         overrides (dorna_vision.camera_fit.LIMITS)."""
         from workspace.components.fixture_plate.fixture_plate import FixturePlate
         holes, plates = [], []

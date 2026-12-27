@@ -1103,7 +1103,9 @@ function applyOpState(payload) {
                   inst.detailBind ? _opValues[inst.detailBind] : undefined);
     }
   }
-  applyProjectHmiValues();
+  // ``watchers`` changes with every picture and is the platform's own:
+  // the project's screen is not redrawn for it.
+  if (payload.snapshot || [...Object.keys(payload.set || {}), ...(payload.unset || [])].some(k => k !== "watchers")) applyProjectHmiValues();
   if (payload.snapshot || "watchers" in (payload.set || {}) || (payload.unset || []).includes("watchers")) renderWatchers();
   if (payload.snapshot || "notice" in (payload.set || {}) || (payload.unset || []).includes("notice")) {
     renderNotice();
@@ -1117,71 +1119,86 @@ function applyOpState(payload) {
 // when something it says changed, so a finger never loses its button.
 let _wtSel = null;          // the watcher shown
 let _wtEdit = null;         // {key, corners} while its area is drawn; the picture is held still
-let _wtSide = "";
+let _wtSide = "", _wtPick = "";
+let _wtSrc = null, _wtLoading = false;      // the newest picture there is; one is on its way
+// One picture at a time, then the newest there is by then: on a slow
+// network the pictures come slower, never not at all.
+function _wtPicture(src) {
+  _wtSrc = src;
+  const img = $("wtImg");
+  if (_wtLoading || !src || img.getAttribute("src") === src) return;
+  _wtLoading = true;
+  img.src = src;
+}
+for (const done of ["load", "error"]) $("wtImg").addEventListener(done, () => {
+  _wtLoading = false;
+  if (_wtShown()) _wtPicture(_wtSrc);
+});
+const _wtShown = () => _pendantMode && _pendantTab === "watcher";
 const _wtNow = () => { const l = _opValues.watchers || []; return l.find(w => w.key === _wtSel) || l[0] || null; };
 const _wtLayer = roiLayer($("wtRoi"), {
   size: () => _wtNow()?.size || null,
   regions: () => _wtEdit ? (_wtEdit.corners.length ? [_wtEdit.corners] : []) : _wtNow()?.corners || [],
-  inv: () => !_wtEdit && !!_wtNow()?.inv,
   editable: () => !!_wtEdit,
   change: (c) => { _wtEdit.corners = c; renderWatchers(); },
   done: () => $("wtSide").querySelector('[data-wt-do="save"]').click(),
 });
+// state -> the pill, its word, what the panel says, what the empty stage says
 const WT_STATE = {
-  starting: ["off", "Starting", "Finding the area to watch."],
-  watching: ["ok", "Watching", ""],
-  stopped: ["warn", "Stopped the robot", ""],
-  off: ["off", "Off", "Nothing is watched. A new launch switches it on again."],
-  down: ["bad", "Not watching", ""],
-  sim: ["sim", "Simulation", "The camera is simulated: nothing is watched."],
+  starting: ["off", "Starting", "Finding the area to watch.", "Waiting for the first picture."],
+  watching: ["ok", "Watching", "", "Waiting for the first picture."],
+  stopped: ["warn", "Stopped the robot", "", ""],
+  off: ["off", "Off", "Nothing is watched. A new launch switches it on again.", "Switched off before the first picture."],
+  down: ["bad", "Not watching", "", "No picture: the camera does not answer."],
+  sim: ["sim", "Simulation", "", "The camera is simulated: nothing is watched."],
 };
 const WT_AREA = {
-  own: ["Polygon", "Drawn on the picture."],
-  plates: ["Fixture plates", "Found by the camera when the run started."],
-  whole: ["Whole picture", "The camera did not find the fixture plates. Draw the polygon."],
+  own: ["Drawn polygon", ""],
+  plates: ["Fixture plates", ""],
+  whole: ["Whole picture", "The fixture plates were not found. Draw the polygon."],
 };
 
 function renderWatchers() {
   const list = _opValues.watchers || [], w = _wtNow();
   if ($("pendantTabWatcher").hidden !== !list.length) _applyPendantTab();
   if (_wtEdit && _wtEdit.key !== w?.key) _wtEdit = null;
-  if (_pendantTab !== "watcher" || !w) return;
+  if (!_wtShown() || !w) return;
 
-  const pick = $("wtPick");
-  pick.hidden = list.length < 2;
-  pick.innerHTML = list.length < 2 ? "" : list.map(x =>
+  const names = list.length < 2 ? "" : list.map(x =>
     `<button role="tab" aria-selected="${x === w}" class="${x === w ? "on" : ""}" data-wt="${escAttr(x.key)}">${escHtml(x.name)}</button>`).join("");
+  if (names !== _wtPick) { _wtPick = names; $("wtPick").innerHTML = names; $("wtPick").hidden = !names; }
 
-  const [cls, word, says] = WT_STATE[w.state];
-  const stage = $("wtStage"), img = $("wtImg");
+  const [cls, word, says, none] = WT_STATE[w.state];
+  const stage = $("wtStage");
   stage.classList.toggle("empty", !w.img);
   stage.classList.toggle("still", w.state === "off" || w.state === "down");
-  $("wtNone").textContent = w.state === "sim" ? says : "Waiting for the first picture.";
+  $("wtNone").textContent = none;
   if (w.size) $("wtPic").style.setProperty("--wt-ratio", (w.size[0] / w.size[1]).toFixed(4));
-  const src = w.img && (_devicesUrl || "").replace(/\/$/, "") + w.img;
-  if (src && !_wtEdit && img.getAttribute("src") !== src) img.src = src;
+  if (w.img && !_wtEdit) _wtPicture((_devicesUrl || "").replace(/\/$/, "") + w.img);
   _wtLayer.draw();
 
   const [area, about] = WT_AREA[w.area] || ["Not found yet", ""];
   const n = _wtEdit?.corners.length;
-  const areaCard = _wtEdit ? `<div class="wt-kv"><span class="k">Area</span><span class="d mono">${n} point${n === 1 ? "" : "s"}</span></div>
-      <div class="d">Tap the picture to add a point. Drag a point to move it. Hold it to remove it.</div>
-      <button class="btn btn-primary" data-wt-do="save"${n >= 3 ? "" : " disabled"}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Save polygon</button>
+  const icon = (d) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const areaCard = _wtEdit ? `<div><div class="k">Area</div><div class="v">${n} point${n === 1 ? "" : "s"}</div></div>
+      <div class="wt-why">Tap the picture to add a point. Drag a point to move it. Hold it to remove it.</div>
+      <div><button class="btn btn-primary" data-wt-do="save"${n >= 3 ? "" : " disabled"}>${icon('<polyline points="20 6 9 17 4 12"/>')}Save polygon</button></div>
       <div class="wt-two"><button class="btn" data-wt-do="clear"${n ? "" : " disabled"}>Clear all</button>
       <button class="btn" data-wt-do="cancel">Cancel</button></div>`
-    : `<div class="k">Area</div><div class="v">${area}</div>
-      ${about ? `<div class="d${w.area === "whole" ? " att" : ""}">${about}</div>` : ""}
-      <button class="btn" data-wt-do="edit"${w.img && w.size ? "" : " disabled"}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>Edit polygon</button>
-      ${w.area === "own" ? `<button class="btn" data-wt-do="plates">Use the fixture plates</button>` : ""}`;
-  const html = `<div class="wt-top"><h2>${escHtml(w.name)}</h2>
+    : `<div><div class="k">Area</div><div class="v">${area}</div></div>
+      ${about ? `<div class="wt-why"><span class="msg-mark sm" data-level="warn">!</span>${about}</div>` : ""}
+      <div><button class="btn" data-wt-do="edit"${w.img && w.size ? "" : " disabled"}>${icon('<path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/>')}Edit polygon</button></div>
+      ${w.area === "own" ? `<div><button class="btn" data-wt-do="plates">Use the fixture plates</button></div>` : ""}`;
+  const last = w.stopped_at ? new Date(w.stopped_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "None";
+  const html = `<div class="dv-top"><div class="dv-hd"><h2>${escHtml(w.name)}</h2>
+        <div class="meta"><span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span></div></div><div class="spacer"></div>
       <label class="switch" title="Switch ${escAttr(w.name)} on or off"><input type="checkbox" data-wt-on aria-label="${escAttr(w.name)}"${w.on ? " checked" : ""}></label></div>
-    <div><span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span></div>
     ${w.why || says ? `<div class="wt-why">${escHtml(w.why || says)}</div>` : ""}
-    ${w.state === "sim" ? "" : `<div class="wt-card">${areaCard}</div>`}
-    <div class="wt-card"><div class="wt-two">
+    ${w.state === "sim" ? "" : `<div class="dv-facts wt-area">${areaCard}</div>`}
+    ${_wtEdit ? "" : `<div class="dv-facts">
       <div><div class="k">Stops</div><div class="v">${w.stops}</div></div>
-      <div><div class="k">Last stop</div><div class="v">${w.stopped_at ? new Date(w.stopped_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "None"}</div></div></div>
-      <div class="d">In this run. Stops the robot after ${w.confirm} photo${w.confirm === 1 ? "" : "s in a row"}.</div></div>`;
+      <div><div class="k">Last stop</div><div class="v">${last}</div></div>
+      <div class="wide"><div class="k">Stops the robot after</div><div class="v">${w.confirm} photo${w.confirm === 1 ? "" : "s in a row"}</div></div></div>`}`;
   if (html !== _wtSide) { _wtSide = html; $("wtSide").innerHTML = html; }
 }
 
@@ -1203,12 +1220,12 @@ $("wtSide").addEventListener("click", async e => {
   if (!b || !w) return;
   const act = b.dataset.wtDo;
   if (act === "edit") {
-    const pts = w.corners.flat(), [W, H] = w.size;
-    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    // what is watched now; several plates: the rectangle around them
-    const box = pts.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [W * .1, H * .1, W * .9, H * .9].map(Math.round);
-    _wtEdit = { key: w.key, corners: w.area === "own" && w.corners.length === 1 ? w.corners[0].map(p => p.slice())
-      : [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] };
+    const [W, H] = w.size, drawn = w.own?.corners;
+    // the drawn polygon; else the rectangle around what is watched
+    const pts = w.corners.length ? w.corners.flat() : [[W * .1, H * .1], [W * .9, H * .9]];
+    const [x0, y0, x1, y1] = [0, 1].map(i => Math.min(...pts.map(p => p[i]))).concat([0, 1].map(i => Math.max(...pts.map(p => p[i]))));
+    const now = typeof drawn?.[0]?.[0] === "number" ? drawn : [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    _wtEdit = { key: w.key, corners: now.map(p => p.map(Math.round)) };
   } else if (act === "clear") _wtEdit.corners = [];
   else if (act === "cancel") _wtEdit = null;
   else {

@@ -11,14 +11,13 @@ that "sees" a hand on command; the simulator's motions wait for the halt
 and stop half-way, as the controller does (-600).
 """
 import importlib, os, shutil, sys, tempfile, threading, time
-os.environ["OMP_NUM_THREADS"] = "1"      # two halves at once: before numpy
-import numpy as np, yaml
+os.environ["OMP_NUM_THREADS"] = "1"      # two halves at once: before numpy loads
+import yaml
 from workspace.workspace import Workspace
 from workspace.j2 import render_file
 from workspace import simclock
 from workspace.bt import Watcher
 from workspace.bt.launcher import load_recipes, run_protocol
-from workspace.recipes.watcher import plate_areas
 
 HALF = int(sys.argv[1])
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -44,23 +43,14 @@ def ok(label, c, x=""):
     print(f"{time.time() - T0:4.0f} s  " + ("PASS " if c else "FAIL ") + label, "" if c else x, flush=True)
     if not c: FAILS.append(label)
 
-# ── the area ──────────────────────────────────────────────────────────
-import cv2
-K, rvec, tvec = [[2900, 0, 2000], [0, 2900, 1500], [0, 0, 1]], [178.0, 3.0, 5.0], [300.0, 100.0, 1000.0]
-plate = [[200, 0, 0], [400, 0, 0], [400, 200, 0], [200, 200, 0]]
-R = cv2.Rodrigues(np.radians(rvec))[0]
-big = np.array([[150, -50, 0], [450, -50, 0], [450, 250, 0], [150, 250, 0]], float)
-want = cv2.projectPoints(big, cv2.Rodrigues(R.T)[0], -R.T @ np.array(tvec), np.array(K, float), None)[0].reshape(-1, 2)
-ok("a plate, 50 mm larger, where OpenCV puts it", np.allclose(plate_areas([plate], 50, tvec, rvec, K, [2000, 1500])[0], want, atol=0.1), want)
-
 # ── the camera, the robot ─────────────────────────────────────────────
 class Camera:
     simulation, confirm = False, 2
     hand = blink = broken = False
     n = 0
-    own, area, size, preset = None, {"corners": []}, [4000, 3000], {"config": "/p/vision/hand.yaml"}
+    own, outlines, size, preset = None, [], [4000, 3000], {"config": "/p/vision/hand.yaml"}
     def find_area(self):
-        self.area = self.own or {"corners": [[[0, 0], [9, 0], [9, 9]], [[5, 5], [8, 5], [8, 8]]]}
+        self.outlines = [self.own["corners"]] if self.own else [[[0, 0], [9, 0], [9, 9]], [[5, 5], [8, 5], [8, 8]]]
         return "own" if self.own else "plates"
     def look(self, after, img=False):
         time.sleep(0.02); self.n += 1

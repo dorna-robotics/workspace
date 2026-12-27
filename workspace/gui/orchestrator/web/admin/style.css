@@ -1380,9 +1380,10 @@ html.pendant-drawer .app-nav-overlay { display: block; z-index: 10001; }
 .pendant-tab:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ── Pendant Watcher tab — the picture | its watcher ─────────────────────
-   The Devices tab's two panes: the tinted panel holds the controls, the
-   work surface the picture, centred and as large as it fits. */
-#wtPick { text-transform: none; letter-spacing: 0; margin: calc(-1 * var(--space-3)) 0; }
+   The Devices tab's two panes and its parts (.dv-top, .dv-facts): the
+   tinted panel holds the controls, the work surface the picture, centred
+   and as large as it fits. */
+#wtPick { text-transform: none; letter-spacing: 0; margin: calc(-1 * var(--space-3)) 0; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
 #wtPick[hidden] { display: none; }
 .wt-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
 .wt-stage { position: relative; min-height: 0; min-width: 0; padding: var(--space-5); display: grid; place-items: center; container-type: size; }
@@ -1394,20 +1395,15 @@ html.pendant-drawer .app-nav-overlay { display: block; z-index: 10001; }
 .wt-none { display: none; max-width: 340px; text-align: center; color: var(--muted); font-size: var(--text-md); line-height: 1.45; }
 .wt-stage.empty .wt-none { display: block; }
 .wt-side { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--bg);
-  padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-5); }
-.wt-top { display: flex; align-items: center; gap: var(--space-3); }
-.wt-top h2 { margin: 0; flex: 1; min-width: 0; font-size: var(--text-xl); font-weight: 700; }
+  padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
+.wt-side > * { flex: none; }
+.wt-side .dv-facts { grid-template-columns: 1fr 1fr; }
+.wt-side .dv-facts .wide { grid-column: 1 / -1; }
 .wt-why { font-size: var(--text-md); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
-.wt-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4);
-  display: flex; flex-direction: column; gap: var(--space-3); }
-.wt-card .k { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.wt-card .v { font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
-.wt-card .d { font-size: var(--text-sm); color: var(--muted); line-height: 1.45; }
-.wt-card .d.att { color: var(--text); }
-.wt-card .d.att::before { content: "!"; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px;
-  border-radius: 50%; background: var(--amber); color: var(--surface); font-size: 10px; font-weight: 700; }
-.wt-card .btn { width: 100%; gap: var(--space-3); }
-.wt-kv { display: flex; justify-content: space-between; align-items: baseline; }
+.wt-why .msg-mark { display: inline-grid; vertical-align: -2px; margin-right: 6px; }
+.wt-area > div { grid-column: 1 / -1; }
+.wt-area .btn { width: 100%; gap: var(--space-3); }
 .wt-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 @media (max-width: 1100px) { .wt-body { grid-template-columns: minmax(0, 1fr) 260px; } .wt-stage, .wt-side { padding: var(--space-4); } }
-@media (max-width: 760px) { .wt-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 45%) minmax(0, 1fr); } }
+/* upright: the picture over its panel */
+@media (max-width: 760px), (orientation: portrait) { .wt-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) auto; } .wt-side { max-height: 50vh; } }

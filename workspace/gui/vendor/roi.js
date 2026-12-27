@@ -28,6 +28,7 @@ function snap(p, from) {
 
 export function roiLayer(svg, { size, regions, inv = () => false, editable, change, done = () => {} }) {
   const points = () => regions()[0] || [];
+  let drawn = null;
 
   function draw() {
     const wh = size();
@@ -53,7 +54,7 @@ export function roiLayer(svg, { size, regions, inv = () => false, editable, chan
     }
     if (edit) html += points().map((p, i) => `<g class="roi-pt" data-pt="${i}"><circle cx="${p[0]}" cy="${p[1]}" r="${20 * k}" class="hit"/>
       <circle cx="${p[0]}" cy="${p[1]}" r="${8 * k}"/><text x="${p[0]}" y="${p[1]}" dy="${3.5 * k}" font-size="${10 * k}" text-anchor="middle">${i + 1}</text></g>`).join("");
-    svg.innerHTML = html;
+    if (html !== drawn) svg.innerHTML = drawn = html;
   }
 
   const toPicture = (e) => {

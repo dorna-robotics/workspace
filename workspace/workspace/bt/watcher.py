@@ -36,8 +36,6 @@ import threading
 import time
 from typing import Any, List, Optional
 
-import numpy as np
-
 PICTURE_S = 1.0         # the section's picture is renewed this often
 RETRY_S = 1.0           # a camera that does not answer is asked again after
 
@@ -131,14 +129,9 @@ class _Watch(threading.Thread):
         self._changed = threading.Event()
 
     def shown(self) -> dict:
-        area = self.camera.area if self.area else {}
-        many = area.get("corners") or []
-        if many and np.ndim(many[0]) == 1:          # one polygon, or several
-            many = [many]
         return {"key": self.key, "name": self.watcher.name, "on": self.on, "state": self.state, "why": self.why,
                 "img": self.img, "size": self.camera.size, "confirm": self.camera.confirm,
-                "area": self.area, "corners": [[[round(v) for v in p] for p in poly] for poly in many],
-                "inv": bool(area.get("inv")), "stops": self.stops, "stopped_at": self.stopped_at}
+                "area": self.area, "corners": self.camera.outlines, "own": self.camera.own, "stops": self.stops, "stopped_at": self.stopped_at}
 
     def _say(self, state: str, why: str = "") -> None:
         if (state, why) != (self.state, self.why):
@@ -194,7 +187,7 @@ class _Watch(threading.Thread):
                 if self._end.is_set():
                     return
                 if down is None:
-                    self.rt.step(f"{self.watcher.name}: NOT watching — {type(ex).__name__}: {ex}", level="warning")
+                    self.rt.step(f"{self.watcher.name}: NOT watching. {ex}", level="warning")
                 down, seen, last = str(ex), 0, time.time()
                 self._say("down", down)
                 self._end.wait(RETRY_S)
