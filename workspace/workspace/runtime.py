@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Callable, Optional, TypeVar
+from typing import Any, Callable, Dict, Optional, TypeVar
 
 from workspace import simclock
 
@@ -202,6 +202,7 @@ class Runtime:
         self._paused_threads: set = set()
         # The question the run is paused on (ask_operator).
         self._clear_offered = False
+        self._choices: dict = {}        # ... and its own buttons (ask)
         self._answer = "resume"
 
         # prevent concurrent worker() runs
@@ -613,7 +614,8 @@ class Runtime:
     NOTICE_LEVELS = ("warning", "error", "info")
 
     def notice(self, title: Optional[str], text: str = "", *, level: str = "warning",
-               img: Optional[bytes] = None, caption: str = "", clear: bool = False) -> None:
+               img: Optional[bytes] = None, caption: str = "", clear: bool = False,
+               choices: Optional[Dict[str, str]] = None) -> None:
         """Ask the operator for something, on the pendant — a modal the
         FRAME draws over the project's screen, with Resume (the bar's
         own command) and Dismiss.
@@ -632,8 +634,9 @@ class Runtime:
         ``level``: warning ("Operator needed") | error ("Run stopped") |
         info ("Notice"). ``img`` is a picture's bytes (a JPEG), held as
         the ``notice`` rt.asset; ``caption`` is drawn on it. ``clear``
-        adds the Clear button (ask_operator's; not for a project's own
-        notice — nothing would answer it).
+        adds the Clear button, ``choices`` a question's own buttons in
+        the place of Resume (ask_operator's and ask's; not for a project's
+        own notice — nothing would answer them: use rt.ask).
 
         Observability never blocks (project-guide §8): never pauses,
         never raises — an unknown level is drawn as a warning, with a
@@ -647,7 +650,8 @@ class Runtime:
             level = "warning"
         path = self.asset(NOTICE_KEY, img)          # None removes a previous picture
         self._op_write({NOTICE_KEY: dict(level=level, title=str(title), text=str(text or ""),
-                                         img=path, caption=str(caption or ""), clear=bool(clear))})
+                                         img=path, caption=str(caption or ""), clear=bool(clear),
+                                         choices=[[k, v] for k, v in (choices or {}).items()])})
 
     # ── The status lights (rt.light) ─────────────────────────────────
     def light(self, color=None, effect: str = "solid", speed: Optional[int] = None) -> None:
@@ -1778,6 +1782,8 @@ class Runtime:
             name = getattr(fn, "__name__", "robot command")
             if getattr(self._op_tl, "raising", False):
                 raise robot_fault(result, name)
+            from workspace import recovery
+            recovery.command_stopped(self, robot_fault(result, name))
             # A direct command (a project's own rt.lmove, an output, a
             # script): it waits here and is sent again — the same rule,
             # the action goes on from the line it stopped on. A target
@@ -1804,6 +1810,53 @@ class Runtime:
             return self._answer
         finally:
             self._clear_offered = False
+
+    def ask(self, title: str, text: str, choices: Dict[str, str], *,
+            img: Optional[bytes] = None, caption: str = "") -> str:
+        """Pause the run with a question that has its own buttons, and
+        wait -> the key the operator pressed:
+
+            answer = rt.ask("The tube is not in the decapper",
+                            "Straighten it in the gripper, or take it out.",
+                            {"retry": "Try again", "remove": "Take the tube out"})
+
+        Only one of its buttons answers it: Resume is refused, and after
+        Park the question comes back (the step ends first, then the run
+        parks). Kill raises. The robot may move once it is answered, so
+        its motors come on, as on Resume. ``img`` / ``caption``: as
+        rt.notice. For the workflow only."""
+        choices = {str(k): str(v) for k, v in choices.items()}
+        if not choices:
+            raise ValueError("rt.ask: no choices")
+        if not self._is_workflow_thread():
+            raise RuntimeError("rt.ask is a question of the run — not available from a panel")
+        self.step(f"{title}: {text}", level="error")
+        while True:
+            with self._lock:
+                self._choices, self._answer = choices, None
+            self.notice(title, text, level="warning", img=img, caption=caption, choices=choices)
+            self.pause()
+            try:
+                self.checkpoint()
+                if self._answer in choices:
+                    return self._answer
+            finally:
+                self._choices = {}
+
+    @property
+    def choices(self) -> dict:
+        """The buttons of the question the run is paused on (ask); empty
+        when Resume answers the pause."""
+        return dict(self._choices) if self.paused else {}
+
+    def answer(self, key: str) -> None:
+        """The operator pressed one of the question's own buttons."""
+        with self._lock:
+            if key not in self.choices:
+                raise ValueError("This question is no longer open." if not self.choices else
+                                 f"{key!r} is not an answer to the open question: {', '.join(self.choices)}")
+            self._answer = key
+            self.resume()
 
     @property
     def clear_offered(self) -> bool:

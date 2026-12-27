@@ -606,6 +606,10 @@ class Orchestrator:
         stopped in (only while the pause offers it: status.clear_ok)."""
         return self._runtime_cmd(name, "clear")
 
+    def answer_runtime(self, name: str, answer: str):
+        """One of the buttons of a project's own question (Runtime.ask)."""
+        return self._runtime_cmd(name, "answer", {"answer": answer})
+
     def replan_runtime(self, name: str):
         """Operator Replan — only while the run is paused."""
         return self._runtime_cmd(name, "replan")

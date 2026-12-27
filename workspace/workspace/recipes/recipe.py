@@ -918,13 +918,14 @@ class Recipe:
             "start_xyz": self._tool_world_xyz(tp),   # for _hop_mm
         })
 
-    def _tail_deposit_chain(self, rt, points, primitive, vaj_map, motion_plan_kwargs, io=None):
+    def _tail_deposit_chain(self, rt, points, primitive, vaj_map, motion_plan_kwargs, io=None, carried=None):
         """Hold a WHOLE planned hop (park, direct planned moves) as a
         deferred tail — its arrival has no settle semantics, so the hop
         rides into the next fold instead of stopping at its target.
         Planner waypoints are straight joint segments, so the chain
         carries jmove class. ``io`` carries a merged tail's deferred
-        exit IO forward: (io_start, io_join, io_sync).
+        exit IO forward: (io_start, io_join, io_sync); ``carried`` =
+        that merged tail (whose motion its legs are).
 
         Replay fusion: holds ONLY when the book has this seam. Returns
         (held, arm_key) — an unrecorded seam returns (False, key): the
@@ -960,6 +961,8 @@ class Recipe:
         if io:
             tail["io_start"], tail["io_join"] = io[0], io[1]
             tail["io_sync"] = io[2]
+        if carried:
+            tail["owners"] = carried["owners"] + [(recovery.owner(), pts[-1])]
         self.core.tail_deposit(tail)
         return True, None
 
@@ -1454,7 +1457,7 @@ class Recipe:
                 # thread calls always execute NOW.
                 held, arm_key = self._tail_deposit_chain(
                     rt, points, planned, vaj_map,
-                    motion_plan_kwargs, io=merged_io)
+                    motion_plan_kwargs, io=merged_io, carried=merged)
                 if held:
                     return
             self._fly(rt, points, vaj_map["jmove"], planned, io=merged_io, tail=merged,
@@ -1867,6 +1870,23 @@ class Recipe:
         for q in points[1:]:
             self._drive_point(q, "jmove")
 
+    def _straight_up(self):
+        """The joints one padding straight above where the robot stands,
+        along the tool, the wrist kept — the way out of a twist once the
+        cap is let go (Stop.go_out)."""
+        tool = self.core.current_tool()
+        body = tool.assembly[next(iter(tool.assembly))]
+        with self.core.tree_at_reference():
+            J, C = self.core.IK(
+                target_solid=body, target_anchor="tcp", target_offset=[0, 0, -self._padding(None), 0, 0, 0],
+                tool_solid=body, tool_anchor="tcp", tool_offset=[0, 0, 0, 0, 0, 0],
+                base_distance=self.base_distance, rail_step=self.rail_step, rail_span=self.rail_span,
+                ref_joints=self.ref_joints, left_approach=self.left_approach)
+        if C != 2:
+            raise RecipeError("could not find valid joints straight above the station")
+        J[5] = float(self._cur_joints()[5])
+        return [float(v) for v in J]
+
     def _stop(self, fault, kind, *, motion="lmove", tool_pose=None, err=None, motion_plan_kwargs={}, **k):
         """The interrupted motion for the action's recovery."""
         return recovery.Stop(self, fault, kind,
@@ -1908,7 +1928,7 @@ class Recipe:
                     out = [prm["joint"]]
                     way = dict(out=out, on=out, free=prm["joint"], cleared=recovery.DONE)
                 motion = "jmove" if verb == "cmove" else verb
-                if recovery.current().recover(self._stop(
+                if recovery.recover(self._stop(
                         fault, kind, motion=motion, tool_pose=prm.get("tool_pose"), err=err, **way)) == recovery.DONE:
                     return
                 if verb == "cmove":
@@ -1926,7 +1946,7 @@ class Recipe:
         except RobotFault as fault:
             W = W()
             out = W[self._seg_at([float(v) for v in self.rt.joint()], W, lo, hi):]
-            recovery.current().recover(self._stop(
+            recovery.recover(self._stop(
                 fault, "exit", out=out, on=out, free=W[-1], cleared=recovery.DONE,
                 motion=self.motion_type, tool_pose=tool_pose, err=err, motion_plan_kwargs=motion_plan_kwargs))
             return False
@@ -1990,8 +2010,11 @@ class Recipe:
         near = lambda q: min(range(len(X)), key=lambda i: math.dist(X[i], q))
         if tail is not None and k <= near(tail["points"][-1]):
             P = tail["points"]
-            return self._stop(fault, "travel", out=P[self._seg_at(H, P):], motion=tail["motion_class"],
-                              tool_pose=tail["tool_pose"], motion_plan_kwargs=motion_plan_kwargs), False
+            stop = self._stop(fault, "travel", out=P[self._seg_at(H, P):], motion=tail["motion_class"],
+                              tool_pose=tail["tool_pose"], motion_plan_kwargs=motion_plan_kwargs)
+            # the exit is the motion of the action that held it
+            stop.leaf = next(leaf for leaf, end in tail["owners"] if k <= near(end))
+            return stop, False
         if W is not None and f["covers"] > 1 and k > near(W[1]):
             return self._stop(fault, "travel", out=W[1:self._seg_at(H, W, 2)][::-1], free=W[1],
                               motion=self.motion_type, tool_pose=f["prm"]["tool_pose"],
@@ -2010,10 +2033,10 @@ class Recipe:
             except RobotFault as fault:
                 if self._flight is None:                       # a fault on the new way
                     stop = self._stop(fault, "travel", motion_plan_kwargs=motion_plan_kwargs)
-                    recovery.current().recover(stop)
+                    recovery.recover(stop)
                     continue
                 stop, _ = self._travel_stop(fault, motion_plan_kwargs=motion_plan_kwargs)
-                if recovery.current().recover(stop) == recovery.REST:
+                if recovery.recover(stop) == recovery.REST:
                     run = self._fly_rest
                     continue
             except TmoveOffPath:
@@ -2772,7 +2795,7 @@ class Recipe:
                     elif self._flight is not None:
                         w = W()
                         stop, back = self._travel_stop(fault, w[:len(approach[0]) + 1], motion_plan_kwargs)
-                        if recovery.current().recover(stop) == recovery.REST:
+                        if recovery.recover(stop) == recovery.REST:
                             rest = True
                             continue
                         self._land()
@@ -2789,7 +2812,7 @@ class Recipe:
                                           on=w[k:ends[gi + 1]], motion=self.motion_type, err=err,
                                           tool_pose=self._tool_pose(approach_tool),
                                           motion_plan_kwargs=motion_plan_kwargs)
-                        if recovery.current().recover(stop) == recovery.DONE:
+                        if recovery.recover(stop) == recovery.DONE:
                             if first and io_handle is not None:
                                 self._output_join(io_handle)
                                 io_handle = None

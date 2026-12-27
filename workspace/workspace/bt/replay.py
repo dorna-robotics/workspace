@@ -307,6 +307,8 @@ def _replay_loaded(A, kwargs, *, show=False, event=False, launch=None, project_n
     phase_removes = [(it, at) for it, at in removes if at in phase_names]
     step_removes = {(it, at) for it, at in removes if (it, at) not in phase_removes}
 
+    protocol.check_on_stop(ctx)
+
     timing = []            # one row per window: where the seconds go
     state = set(initial)
     t_off = 0.0

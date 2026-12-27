@@ -12,7 +12,7 @@ import yaml
 
 from dorna2 import Solid, Dorna
 import dorna2.pose
-from workspace import simclock
+from workspace import recovery, simclock
 from workspace.components.factory import register
 from path_planning import Planner
 
@@ -2133,7 +2133,10 @@ class Core:
         """Hold a solved tail: dict with ``points`` (joint waypoints,
         [0] = the live pose), ``motion_class``, ``tool_pose``,
         ``owner``, ``flush_fn`` (executes the tail exactly as the verb
-        would have). An already-held tail is flushed first — never two."""
+        would have), ``owners`` = whose motion it is: [(leaf, the leg's
+        last point), ...], the action holding it when not given. An
+        already-held tail is flushed first — never two."""
+        tail.setdefault("owners", [(recovery.owner(), tail["points"][-1])])
         with self._tail_lock:
             self.tail_flush(reason="replaced by next hold")
             self._motion_tail = tail
@@ -2235,7 +2238,8 @@ class Core:
                   f"runs to its stop")
             self.fusion_journal("flush", owner=t.get("owner"),
                                 reason=reason or "barrier")
-            t["flush_fn"]()
+            with recovery.owned_by(t["owners"][0][0]):
+                t["flush_fn"]()
 
     def _chain_cache_init(self):
         """Load core/traj.json — same JSONL + scene-stamp machinery as

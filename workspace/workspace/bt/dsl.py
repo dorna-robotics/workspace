@@ -102,7 +102,7 @@ from workspace.bt.behaviours import (
     RecipeAction,
     WorkspaceContext,
 )
-from workspace.recovery import FaultRecovery
+from workspace.recovery import ActionStopped, FaultRecovery
 from workspace.planner.route import State
 
 
@@ -1101,6 +1101,17 @@ class Action:
                             (workspace.recovery.FaultRecovery, the
                             platform default). Set a subclass's instance
                             for an action that needs its own.
+        on_stop:            A branch of ``eff()`` (never the first): the
+                            action ENDS with it when the robot stops in
+                            one of its motions, instead of ``recovery``.
+                            Nothing moves; the next step of the run is
+                            the ROUTE's step whose ``pre`` asks for a
+                            fact the branch asserts — the project's own
+                            recovery, with ``self.stop``
+                            (workspace.recovery). Its last exit is not
+                            fused into the next action: it is finished
+                            before the action ends, so a stop in it is
+                            still this action's.
     Methods to override:
         pre(self, *params)     -> Expr or Fact or bool
         eff(self, *params)     -> tuple of Facts (use +/- for add/remove)
@@ -1153,6 +1164,7 @@ class Action:
     # Clear / Resume, then on from the same line. A subclass of
     # FaultRecovery here gives this action its own (workspace.recovery).
     recovery:            FaultRecovery = FaultRecovery()
+    on_stop:             Optional[str] = None
 
     # Lifecycle-event hook.
     #
@@ -1177,8 +1189,11 @@ class Action:
     #
     # Static-shape actions ignore these; they're only read by overrides
     # that opt into state-aware behavior.
+    #   self.stop     — in execute(): the robot stop this step recovers
+    #                   (workspace.recovery.Stop), None in every other.
     state: Optional[State] = None
     ctx:   Any = None
+    stop:  Any = None
 
     # ── Registration ────────────────────────────────────────────────────
     # Every subclass is recorded in the active ActionRegistry on class
@@ -1454,6 +1469,10 @@ class _DSLActionLeaf(RecipeAction):
         # For non-deterministic eff (dict): execute() returns a branch
         # name; apply_effects looks it up here. ``None`` = use default.
         self._branch_choice: Optional[str] = None
+        # A robot stop ends this action now (recovery.ends): only while
+        # execute() runs — not its tool swap or its checks.
+        self.stop_ends = False
+        self._stopped = None            # the Stop it ended on
 
     def cancel(self) -> bool:
         """Forward to the action's own ``cancel(*params)`` when it has
@@ -1607,6 +1626,7 @@ class _DSLActionLeaf(RecipeAction):
         # replans, so per-tick state needs fresh init.
         self._branch_choice = None
         self._skipped = False
+        self._stopped = None
 
         log.info("BT leaf START: %s", self.name)
         import time as _time
@@ -1647,7 +1667,8 @@ class _DSLActionLeaf(RecipeAction):
         ``ActionCancelled`` are control flow and pass through.
 
         A robot command that did not finish never gets here: it is
-        recovered on the line where it stopped (``Action.recovery``).
+        recovered on the line where it stopped (``Action.recovery``), or
+        the action ends with its ``on_stop`` branch (``_run``).
         """
         try:
             return self._execute_steps()
@@ -1722,7 +1743,7 @@ class _DSLActionLeaf(RecipeAction):
         #    themselves. The framework runs execute() in a worker
         #    thread (see RecipeAction.initialise) so a blocking
         #    execute() doesn't freeze the engine tick loop.
-        rv = self._instance.execute(*self._params())
+        rv = self._run()
 
         # execute() must return:
         #   * str          — name of the chosen eff branch (the
@@ -1761,13 +1782,36 @@ class _DSLActionLeaf(RecipeAction):
         self._branch_choice = rv
 
         # 4. post_check — runs AFTER execute. False = action FAILED.
-        if not self._run_checks(self._cls.post_check):
+        #    Not after a robot stop: the branch already says what it is.
+        if self._stopped is None and not self._run_checks(self._cls.post_check):
             log.warning("BT leaf FAIL : %s (post_check failed)", self.name)
             self._settle_motion_tail()
             return False
 
         log.info("BT leaf DONE : %s (branch=%s)", self.name, rv)
         return True
+
+    def _run(self):
+        """``execute()``; with ``on_stop``, a robot stop in it ends it
+        with that branch. Its held exit is finished inside, so a stop
+        there is this action's too. Not in the step that recovers a stop:
+        there the platform's Resume / Clear applies."""
+        self._instance.stop = self.ctx.meta.get("stop")
+        if self._cls.on_stop is None or self._instance.stop is not None:
+            return self._instance.execute(*self._params())
+        self.stop_ends = True
+        try:
+            rv = self._instance.execute(*self._params())
+            self.ctx.workspace.components["core"].tail_flush(reason=f"{self.name} ends on a stop")
+            return rv
+        except ActionStopped as ex:
+            stop = self._stopped = ex.stop
+            stop.action, stop.item = self._cls.__name__, (self._item if self._cls.params else None)
+            self.ctx.runtime.step(f"{stop.title}: {self.name} ends as {self._cls.on_stop!r}", level="error")
+            log.warning("BT leaf STOP : %s — %s", self.name, stop.title)
+            return self._cls.on_stop
+        finally:
+            self.stop_ends = False
 
     def _kill_runtime(self, reason: str) -> None:
         """Fatal, no-motion abort — the run ends INVALID / KILLED, saying
@@ -1837,6 +1881,13 @@ class _DSLActionLeaf(RecipeAction):
         from workspace.bt import remove as _remove
         added = [f.as_tuple() for f in effs[chosen] if f.polarity]
         removed = [f.as_tuple() for f in effs[chosen] if not f.polarity]
+        # The stop to recover: open from the action it ended until the
+        # step that recovers it is done (launcher: that step runs next).
+        if self._stopped is not None:
+            self._stopped.facts = tuple(added)
+            self.ctx.meta["stop"] = self._stopped
+        elif self._instance.stop is not None:
+            self.ctx.meta["stop"] = None
         newly_removed = [t[1] for t in added if t[0] == _remove.REMOVED and t not in facts]
         for t in added:
             facts.add(t)

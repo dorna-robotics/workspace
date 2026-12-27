@@ -160,7 +160,7 @@ class BarcodeReader(Recipe):
                 except RobotFault as fault:
                     # the wrist turns on the spot: after Resume a whole
                     # new sweep (a part of one could miss the code)
-                    recovery.current().recover(self._stop(
+                    recovery.recover(self._stop(
                         fault, "turn", motion="jmove", free=start, cleared=recovery.AGAIN))
         for attempt in range(max(1, int(angles))):
             if attempt:

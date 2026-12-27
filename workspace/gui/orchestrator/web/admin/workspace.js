@@ -1161,11 +1161,13 @@ function _setStepsAttention(warns, faults) {
 // pause, unset when the run leaves it — so this draws exactly what the
 // key says, and runs only when the key changes (applyOpState), never on
 // a status tick. ``clear`` (the robot stopped inside a station) adds
-// Clear: it moves out. Resume is the bar's own command (runPendantCmd, the
+// Clear: it moves out. ``choices`` ([key, label] — a project's own
+// question, Runtime.ask) are its buttons in the place of Resume and
+// Dismiss. Resume is the bar's own command (runPendantCmd, the
 // device-fault gate included); Dismiss hides it until a different one.
 const NOTICE_LEVELS = { warning: "Operator needed", error: "Run stopped", info: "Notice" };
 const NOTICE_MSG_LEVEL = { warning: "warn", error: "bad", info: "info" };
-const _noticeKey = n => JSON.stringify([n.level, n.title, n.text, n.img, n.caption, n.clear]);
+const _noticeKey = n => JSON.stringify([n.level, n.title, n.text, n.img, n.caption, n.clear, n.choices]);
 let _noticeAck = null;       // the notice the operator dismissed (its key)
 let _noticeShown = "";       // the notice on screen (its key)
 
@@ -1203,9 +1205,13 @@ function renderNotice() {
     id: "notice", ask: true, level: NOTICE_MSG_LEVEL[n.level], label: NOTICE_LEVELS[n.level],
     title: n.title, text: n.text, img: n.img ? base + n.img : "", caption: n.caption,
     actions: [
-      { label: "Resume", primary: true, wire: (b) => wireCommand(b, "start", () => runPendantCmd("start")) },
+      ...(n.choices?.length
+        ? n.choices.map(([key, label], i) => (
+            { label, primary: i === 0, wire: (b) => wireCommand(b, "answer", () => runPendantCmd("answer", { answer: key }, label)) }))
+        : [{ label: "Resume", primary: true, wire: (b) => wireCommand(b, "start", () => runPendantCmd("start")) }]),
       ...(n.clear ? [{ label: "Clear", wire: (b) => wireCommand(b, "clear", () => runPendantCmd("clear")) }] : []),
-      { label: "Dismiss", wire: (b) => b.addEventListener("click", () => { _noticeAck = key; renderNotice(); }) },
+      // a question with its own buttons stays: nothing else answers it
+      ...(n.choices?.length ? [] : [{ label: "Dismiss", wire: (b) => b.addEventListener("click", () => { _noticeAck = key; renderNotice(); }) }]),
     ],
   });
 }
@@ -4343,17 +4349,17 @@ function updatePendantUI() {
 // seconds under the finger, releasing early cancels).
 // One run command from the pendant — the bar's tiles and the pause
 // question's Resume (renderNotice) press exactly this.
-async function runPendantCmd(cmd) {
+async function runPendantCmd(cmd, extra, label) {
   if (cmd === "replan" && _replan) { openReplanModal(); return false; }
   // Device-fault gate also covers the pendant Start/Resume — same
   // contract as the sidebar button.
-  if (cmd === "start" || cmd === "clear") {
-    const action = cmd === "clear" ? "Clear" : ((_lastState || "").toUpperCase() === "PAUSED") ? "Resume" : "Start";
+  if (cmd === "start" || cmd === "clear" || cmd === "answer") {
+    const action = label ? label : cmd === "clear" ? "Clear" : ((_lastState || "").toUpperCase() === "PAUSED") ? "Resume" : "Start";
     if (!await deviceFaultGate(wsName, action)) { updatePendantUI(); return false; }
   }
   try {
     const kwargs = (cmd === "start" && Object.keys(_wsKwargsValues).length) ? _wsKwargsValues : undefined;
-    await sendCmd(cmd, kwargs);
+    await sendCmd(cmd, kwargs, extra);
     await refreshStatus();
   } finally {
     updatePendantUI();

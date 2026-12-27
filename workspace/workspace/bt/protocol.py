@@ -51,7 +51,7 @@ from workspace.bt.dsl import (
 )
 from workspace.bt.phase import CycleStep, Phase
 from workspace.planner.plan_scheduler import ActionMeta
-from workspace.planner.route import Asked, State, Template
+from workspace.planner.route import Asked, RouteError, State, Step, Template
 
 
 log = logging.getLogger(__name__)
@@ -313,6 +313,56 @@ class Protocol:
                 ", ".join(sorted(unprobed)),
             )
         return added - removed
+
+    # ── A robot stop that ends its action (Action.on_stop) ────────────
+    def _recoverers(self, ctx, state: State, facts) -> Iterable[Tuple[Type[Action], Tuple[Any, ...], Action]]:
+        """The steps, in ROUTE order, whose ``pre`` asks for one of the
+        ``facts`` a stop asserted: ``(class, params, instance)``."""
+        for cls in self.classes:
+            instance = cls()
+            instance.ctx, instance.state = ctx, state  # type: ignore[attr-defined]
+            for params in instance.param_iter(state):
+                if _extract_pre_facts(instance.pre(*params))[0] & set(facts):
+                    yield cls, tuple(params), instance
+
+    def recovery_step(self, ctx: WorkspaceContext, state: State, stop: Any) -> Step:
+        """The one step that runs next after ``stop``."""
+        waiting = []
+        for cls, params, _ in self._recoverers(ctx, state, stop.facts):
+            t = self.templates(ctx, [cls])[0]
+            if t.pre(state, params):
+                return t.ground(params)
+            waiting.append(f"{cls.__name__}{params} needs {self.explainer(ctx)(t, state, params)}")
+        raise RouteError(f"{stop.title}: {stop.action} ended with {', '.join(map(_fmt, stop.facts))} and no step "
+                         f"of the ROUTE can recover it" + (f" — {'; '.join(waiting)}" if waiting else ""))
+
+    def check_on_stop(self, ctx: WorkspaceContext) -> None:
+        """At load: every ``on_stop`` names a branch of its action, and
+        the ROUTE has a step that recovers it, for every item, with the
+        tool the robot stopped with (no tool swap inside a station)."""
+        for cls in [c for _, c in self.park_classes] + self.classes:
+            if cls.on_stop is None:
+                continue
+            at = f"{self.project}: {cls.__name__}.on_stop = {cls.on_stop!r}"
+            if _is_park_trigger(cls):
+                raise RouteDeclarationError(f"{at}: a park action has no next step to recover it")
+            instance = cls()
+            instance.ctx, instance.state = ctx, frozenset()  # type: ignore[attr-defined]
+            for params in instance.param_iter(frozenset()):
+                effs = _normalise_eff(instance.eff(*params), cls.__name__)
+                if cls.on_stop not in effs or cls.on_stop == _default_branch(effs):
+                    raise RouteDeclarationError(f"{at} must be a branch of eff() and not the first: {list(effs)}")
+                facts = {f.as_tuple() for f in effs[cls.on_stop] if f.polarity}
+                found = [r for r, _, _ in self._recoverers(ctx, frozenset(), facts)]
+                if not found:
+                    raise RouteDeclarationError(
+                        f"{at} asserts {', '.join(map(_fmt, sorted(facts, key=repr))) or 'nothing'}, and no step "
+                        f"of the ROUTE has it in its pre() — add the action that recovers it")
+                for r in found:
+                    if r.tool is not Action._TOOL_UNSET and r.tool != cls.tool:
+                        raise RouteDeclarationError(
+                            f"{at}: {r.__name__} recovers it with another tool ({r.tool!r}) — the robot stands in "
+                            f"the station, so no tool swap: leave its tool unset")
 
     def explainer(self, ctx: WorkspaceContext) -> Callable[[Template, State, Tuple[Any, ...]], str]:
         """For a stall message: ``(template, state, params) -> "x(1), not

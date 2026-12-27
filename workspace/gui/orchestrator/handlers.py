@@ -327,6 +327,8 @@ class WorkspaceCmdHandler(AuthedHandler):
                 out = await loop.run_in_executor(_cmd_pool, self.orch.resume_runtime, name)
             elif cmd == "clear":
                 out = await loop.run_in_executor(_cmd_pool, self.orch.clear_runtime, name)
+            elif cmd == "answer":
+                out = await loop.run_in_executor(_cmd_pool, self.orch.answer_runtime, name, data.get("answer"))
             elif cmd == "replan":
                 out = await loop.run_in_executor(_cmd_pool, self.orch.replan_runtime, name)
             elif cmd == "remove":

@@ -491,7 +491,15 @@ class CmdHandler(tornado.web.RequestHandler):
             self.set_status(409)
             self.write({"error": "Clear is not available: the robot is not stopped inside a station."})
             return
-        if cmd in ("start", "resume", "clear"):
+        if cmd == "answer" and data.get("answer") not in self.rt.choices:
+            self.set_status(409)
+            self.write({"error": "This question is no longer open."})
+            return
+        if cmd in ("start", "resume") and self.rt.choices:
+            self.set_status(409)
+            self.write({"error": f"The run waits for an answer: {', '.join(self.rt.choices.values())}."})
+            return
+        if cmd in ("start", "resume", "clear", "answer"):
             await tornado.ioloop.IOLoop.current().run_in_executor(None, self.rt.motors_on)
 
         if cmd == "start":
@@ -524,6 +532,14 @@ class CmdHandler(tornado.web.RequestHandler):
             # recovery): only while the pause's question offers it.
             try:
                 self.rt.clear()
+            except ValueError as ex:
+                self.set_status(409)
+                self.write({"error": str(ex)})
+                return
+        elif cmd == "answer":
+            # One of the buttons of a project's own question (Runtime.ask).
+            try:
+                self.rt.answer(data.get("answer"))
             except ValueError as ex:
                 self.set_status(409)
                 self.write({"error": str(ex)})

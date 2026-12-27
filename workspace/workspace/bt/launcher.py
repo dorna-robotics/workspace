@@ -57,6 +57,7 @@ from workspace.bt.engine import BTEngine, EngineConfig
 from workspace.bt.phase import PhaseNotReady, current_phase as _current_phase_impl, pick_window as _pick_window_impl
 from workspace.bt.protocol import Protocol, load_route
 from workspace.bt import remove as _remove
+from workspace.planner.route import RouteError
 from workspace.planner import Replanner, make_schedule_builder, plan_cycle, plan_route
 
 
@@ -796,6 +797,9 @@ def run_protocol(
                 sum(1 for it in all_items if item_done(state, it)),
                 len(all_items),
             )
+        elif item_done is not None and slice_dim:
+            # One window holds the whole batch: still never a removed item.
+            c.meta["objects"][slice_dim] = _remove.open_items(state, all_items)
         return state
 
     if slicing_active:
@@ -804,13 +808,27 @@ def run_protocol(
             len(all_items), int(plan_window),
         )
 
+    # Action.on_stop: every declared one has its recovery in the ROUTE.
+    protocol.check_on_stop(ctx)
+
     _dispatched = {"schedule": None}
 
     def _plan(state):
         """The route lookup for this window: the run-level steps plus
         the open phase's, in ROUTE order, over the window's items.
         With the dispatch scheduler: the whole route, run by the chooser —
-        its plan comes back here and its timing goes to build_schedule."""
+        its plan comes back here and its timing goes to build_schedule.
+
+        A robot stop to recover (``ctx.meta["stop"]``, Action.on_stop):
+        the plan is the one step that recovers it, alone — the robot
+        stands in a station, nothing else may move it. Then the run is
+        planned again."""
+        if ctx.meta.get("stop") is not None:
+            try:
+                return [protocol.recovery_step(ctx, state, ctx.meta["stop"])]
+            except RouteError as ex:
+                ctx.runtime.step(str(ex), level="error")
+                raise
         if _dispatch:
             from workspace.bt.dsl import _CAPACITY_PREDICATE_NAMES, _walk_plan_metas
             templates = protocol.templates(ctx, protocol.candidates(None, all_phases=True))
@@ -865,6 +883,11 @@ def run_protocol(
     )
     if _dispatch:
         build_schedule = lambda _plan_: _dispatched["schedule"]     # the chooser timed it already
+    _scheduled = build_schedule
+    def build_schedule(plan):
+        if ctx.meta.get("stop") is not None:
+            return [(s.name, s.params[0] if s.params else 0, 0.0) for s in plan], []
+        return _scheduled(plan)
     log.info("Launcher: scheduler=%s", (scheduler if _dispatch else ("cpsat" if use_cpsat else "greedy")))
 
     # 4. Tree: from_schedule + per-leaf retry + outer replan_on_failure.
@@ -983,7 +1006,8 @@ def run_protocol(
         # When windowing is on, the end-of-window check decides "exit or
         # replan for the next window". When off, it's a no-op (the body
         # alone reaches SUCCESS naturally).
-        if slicing_active:
+        # A stop's recovery is planned alone: the run goes on after it.
+        if slicing_active or ctx.meta.get("stop") is not None:
             from workspace.bt.builder import slice_check
             root_seq = sequence(
                 f"{project_name}/root",
@@ -1033,6 +1057,8 @@ def run_protocol(
         if item_components is None:
             # no item_components: the platform never guesses an item's models
             raise ValueError("this run has no items to take out")
+        if ctx.meta.get("stop") is not None:
+            raise ValueError("the robot stopped inside a step: answer its question first")
         state = state_to_frozen(ctx.state)
         return _remove.offer(ctx, state, all_items, item_done, phases, item_label)
 
