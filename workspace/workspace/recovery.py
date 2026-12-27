@@ -1,6 +1,7 @@
 # workspace/recovery.py
 """What happens after the robot stopped in the middle of a motion — an
-err halt (it hit something) or an alarm.
+err halt (it hit something), an alarm, or a watcher's halt
+(workspace.bt.watcher).
 
 THE RULE: the action waits on the line where the robot stopped. Clear
 takes the robot out of the station, Resume finishes that same line, and
@@ -46,19 +47,27 @@ stands, with that branch. The next step the run takes is the ROUTE's step
 whose ``pre`` asks for a fact that branch asserted — before any other
 step — with ``self.stop`` (Stop) to read and ``self.stop.go_out()`` to
 leave the station. A stop inside THAT step is the platform's Resume /
-Clear, so a recovery never recovers itself.
+Clear, so a recovery never recovers itself. A watcher's halt does not end
+an action: the step did not fail.
 """
 from __future__ import annotations
 
 import threading
 from contextlib import contextmanager
 
-from workspace.runtime import ErrTrip, RobotFault
+from workspace.runtime import ErrTrip, RobotFault, WatcherHalt
 
 # recover()'s answers to the recipe
 REST = "rest"      # finish the interrupted motion from where the robot stands
 AGAIN = "again"    # the robot is outside: do the motion again from there
 DONE = "done"      # the robot stands where the motion was to end
+
+
+def stopped_at(rt) -> list:
+    """The joints where the robot stopped. Not rt.joint(), which waits
+    while the run is paused: after a watcher's halt it already is, and the
+    operator needs the question before they can answer it."""
+    return [float(v) for v in rt.robot_api.robot_api.joint()]
 
 
 class NoPath(Exception):
@@ -124,7 +133,7 @@ class Stop:
         self.at = None                  # where the robot was left (_end, go_out)
 
     def joints(self):
-        return [float(v) for v in self.rt.joint()]
+        return stopped_at(self.rt)
 
     @property
     def hit(self) -> bool:
@@ -132,12 +141,16 @@ class Stop:
 
     @property
     def title(self) -> str:
+        if isinstance(self.fault, WatcherHalt):
+            return self.fault.title
         what = "The robot hit something" if self.hit else f"Robot alarm (code {self.fault.code})"
         return f"{what} — {self.where}, {self.kind}"
 
     @property
     def steps(self) -> list:
         """What the operator does before the robot can move again."""
+        if isinstance(self.fault, WatcherHalt):
+            return [self.fault.text]
         return ["Clear what it hit."] if self.hit else \
             ["Look at the robot and fix the cause.", "Press Disable Alarm (Operator Controls)."]
 
@@ -284,7 +297,7 @@ class FaultRecovery:
         """The card and the pause -> "resume" | "clear"."""
         title, lines = self.card(stop, fault, mode, clear)
         text = "\n".join(f"{n}. {line}" for n, line in enumerate(lines, 1))
-        return stop.recipe.rt.ask_operator(title, text, clear=clear)
+        return stop.recipe.rt.ask_operator(title, text, clear=clear, img=getattr(fault, "img", None))
 
     def card(self, stop, fault, mode, clear):
         """(title, numbered lines) for one question."""
@@ -360,7 +373,7 @@ def ends(leaf) -> bool:
 def recover(stop: Stop) -> str:
     """What every recipe calls when a motion stopped -> REST / AGAIN /
     DONE, or the action ends here (ActionStopped)."""
-    if ends(stop.leaf):
+    if ends(stop.leaf) and not isinstance(stop.fault, WatcherHalt):
         _end(stop)
     return of(stop.leaf).recover(stop)
 
@@ -368,7 +381,7 @@ def recover(stop: Stop) -> str:
 def command_stopped(rt, fault) -> None:
     """A direct robot command (a project's own rt.lmove, an output) came
     back negative: ends the action when a stop does; returns otherwise."""
-    if ends(owner()):
+    if ends(owner()) and not isinstance(fault, WatcherHalt):
         _end(Stop(None, fault, "command", out=None, rt=rt))
 
 

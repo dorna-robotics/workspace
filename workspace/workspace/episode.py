@@ -195,7 +195,8 @@ class Episode:
                 "-": sorted(fact_text(f) for f in before - after)})
 
     def robot_stopped(self, stop: str, t: float, **about) -> None:
-        """``stop``: "alarm" (the controller's) or "hit" (an err halt)."""
+        """``stop``: "alarm" (the controller's), "hit" (an err halt) or
+        "watcher" (workspace.bt.watcher)."""
         run = self._run
         if run is None:
             return

@@ -57,6 +57,7 @@ from workspace.bt.engine import BTEngine, EngineConfig
 from workspace.bt.phase import PhaseNotReady, current_phase as _current_phase_impl, pick_window as _pick_window_impl
 from workspace.bt.protocol import Protocol, load_route
 from workspace.bt import remove as _remove
+from workspace.bt.watcher import Watchers
 from workspace.planner.route import RouteError
 from workspace.planner import Replanner, make_schedule_builder, plan_cycle, plan_route
 
@@ -1140,9 +1141,11 @@ def run_protocol(
         log.warning("%s: motion-book reload failed", project_name, exc_info=True)
     # Planned, scheduled, the book loaded: the robot moves from here.
     ctx.runtime.prepared()
+    watchers = Watchers(ctx, getattr(actions_module, "WATCHERS", []))
     try:
         status = engine.run()
     finally:
+        watchers.close()
         # Always clear the workspace's active-ctx pointer on exit so a
         # subsequent run (or stray fact mutation between runs) doesn't
         # leak into an old state dict.

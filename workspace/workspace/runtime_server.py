@@ -544,6 +544,21 @@ class CmdHandler(tornado.web.RequestHandler):
                 self.set_status(409)
                 self.write({"error": str(ex)})
                 return
+        elif cmd == "watcher":
+            # The Watcher section: {"key": ..., "on": true|false}, or
+            # {"key": ..., "area": a detection's roi | null (the fixture
+            # plates)} -> "config": the file that area belongs in
+            try:
+                if self.rt.watchers is None:
+                    raise ValueError("No run is watching.")
+                if "area" in data:
+                    self.write({"ok": True, "config": self.rt.watchers.set_area(data.get("key"), data["area"])})
+                    return
+                self.rt.watchers.switch(data.get("key"), bool(data.get("on")))
+            except ValueError as ex:
+                self.set_status(409)
+                self.write({"error": str(ex)})
+                return
         elif cmd in ("replan", "remove", "replan_cancel"):
             # Operator Replan — only inside Pause (bt-framework-guide §8.6):
             #   replan         open it; the items appear on status["replan"]

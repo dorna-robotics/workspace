@@ -22,6 +22,8 @@ T = TypeVar("T")
 # The rt.op key (and rt.asset key) rt.notice publishes under — the
 # pendant frame draws it; rt.op refuses it from a project.
 NOTICE_KEY = "notice"
+# The robot commands that move it: what a halt can interrupt.
+MOTIONS = ("jmove", "lmove", "cmove", "cjmove", "clmove", "smove", "tmove")
 
 
 class RTState(str, Enum):
@@ -72,6 +74,16 @@ class ErrTrip(RobotFault):
     CODE = -700
 
 
+class WatcherHalt(RobotFault):
+    """A watcher (workspace.bt.watcher) halted the robot: it is healthy
+    and stopped on the path. ``title``, ``text``, ``img``: the watcher's
+    question."""
+
+    def __init__(self, code, cmd, asked):
+        super().__init__(code, cmd)
+        self.title, self.text, self.img = asked
+
+
 class RobotAlarm(RobotFault):
     """Any other negative stat (-600 halted / alarm, refusals): the
     robot cannot move until the operator clears the alarm."""
@@ -110,6 +122,12 @@ class Runtime:
         self._cv = threading.Condition(self._lock)
 
         self._status = RTStatus()
+        # halt_robot: the halts sent, the commands under way, the question
+        self._halts = 0
+        self._under_way = 0
+        self._halt_asked: tuple = ("", "", None)
+        self.watchers = None                    # the run's (bt.watcher.Watchers)
+        self.watcher_choice: dict = {}          # the operator's switches, for this launch
 
         # ── operator value channel (rt.op) ──────────────────────────
         # Current values an operator surface binds to — NOT a timeline.
@@ -1675,6 +1693,69 @@ class Runtime:
     # Pause gate + utilities (exits on kill)
     # ---------------------------------------------------------------------
 
+    # ── a halt from beside the run (workspace.bt.watcher) ────────────
+
+    @property
+    def may_halt(self) -> bool:
+        """The run is moving on: neither paused, over, nor not started."""
+        with self._lock:
+            return not self._killed and self._status.state in (RTState.RUNNING, RTState.PARKING)
+
+    def halt_robot(self, title: str, text: str, *, img: Optional[bytes] = None, **about: Any) -> bool:
+        """Pause the run and halt the robot in the middle of what it does;
+        the operator reads ``title`` and ``text`` over the picture. From a
+        thread beside the run. A motion it interrupts is recovered on its
+        own line like any stop (workspace.recovery: Resume, Clear) with
+        this question. ``about``: the ``robot_stopped`` line's own keys.
+        -> False when the run was not moving on.
+
+        The pause comes first, so no new command starts; then the robot is
+        halted until no command is under way: one that was just being sent
+        would begin after the first halt."""
+        with self._lock:
+            if not self.may_halt:
+                return False
+            self._halt_asked = (title, text, img)
+            ask = text + "\nPress Resume."
+            self.notice(title, ask, img=img)
+            self.pause()
+        self.episode.robot_stopped("watcher", time.time(), **about)
+        self.step(f"{title}: {ask}", level="error")
+        while True:
+            with self._lock:
+                self._halts += 1
+            self._require_robot().halt()
+            with self._cv:
+                if not self._cv.wait_for(lambda: not self._under_way or not self.paused, timeout=0.05):
+                    continue
+                return True
+
+    def _begin(self, checkpoint: bool) -> int:
+        """A robot command starts on the workflow's side -> the halts so
+        far. With ``checkpoint``, never while paused: decided and counted
+        in one go, so halt_robot misses none."""
+        while True:
+            if checkpoint:
+                self.checkpoint()
+            with self._lock:
+                if checkpoint and self._status.state == RTState.PAUSED:
+                    continue
+                self._under_way += 1
+                return self._halts
+
+    def _ended(self) -> None:
+        with self._lock:
+            self._under_way -= 1
+            self._cv.notify_all()
+
+    def _fault(self, result, name: str, halted: bool) -> Optional[RobotFault]:
+        """The fault a robot command ended with, None when it did not. One
+        a watcher halted ends on -600 — or on its ordinary reply, when a
+        part of it was sent after the halt: stopped all the same."""
+        if halted and (result >= 0 or int(result) == -600):
+            return WatcherHalt(-600, name, self._halt_asked)
+        return robot_fault(result, name) if result < 0 else None
+
     def _is_workflow_thread(self) -> bool:
         """Whether the calling thread is on the workflow side of the pause gate.
 
@@ -1784,41 +1865,51 @@ class Runtime:
         flush(reason=reason)
 
     def call(self, fn: Callable[..., T], *a: Any, checkpoint: bool = True, **k: Any) -> T:
-        if checkpoint:
-            self.checkpoint()
+        ours = self._is_workflow_thread()
         while True:
-            result = fn(*a, **k)
+            halts = self._begin(checkpoint) if ours else self._halts
+            try:
+                result = fn(*a, **k)
+            finally:
+                if ours:
+                    self._ended()
+            name = getattr(fn, "__name__", "robot command")
             # Motion commands return int status: >=1 ok, <0 alarm/error
-            if not isinstance(result, (int, float)) or result >= 0:
+            if isinstance(result, bool) or not isinstance(result, (int, float)):
+                return result
+            fault = self._fault(result, name, ours and self._halts != halts and name in MOTIONS)
+            if fault is None:
                 return result
             # Operator-thread call hit an alarm: surface the failure to the
             # caller (the panel shows it) instead of the workflow's
             # pause-and-wait dance — a non-workflow thread must not spin or
             # block here.
-            if not self._is_workflow_thread():
+            if not ours:
                 return result
             # A recipe's motion (Runtime.raising): the recipe hands the
             # fault to the action's recovery (workspace.recovery).
-            name = getattr(fn, "__name__", "robot command")
             # It hit something. (An alarm is told by the controller itself,
             # with its moment: Core._robot_alarm.)
-            if int(result) == ErrTrip.CODE:
+            if isinstance(fault, ErrTrip):
                 self.episode.robot_stopped("hit", time.time(), cmd=name)
             if getattr(self._op_tl, "raising", False):
-                raise robot_fault(result, name)
+                raise fault
             from workspace import recovery
-            recovery.command_stopped(self, robot_fault(result, name))
+            recovery.command_stopped(self, fault)
             # A direct command (a project's own rt.lmove, an output, a
             # script): it waits here and is sent again — the same rule,
             # the action goes on from the line it stopped on. A target
             # is absolute, so sending it again finishes the move.
+            if isinstance(fault, WatcherHalt):
+                self.ask_operator(fault.title, f"{fault.text}\nPress Resume: the robot finishes the move.", img=fault.img)
+                continue
             self.ask_operator(
                 f"Robot command {name} did not finish (code {int(result)})",
                 "1. Fix the cause.\n2. Press Disable Alarm (Operator Controls).\n"
                 "3. Check that the way to the end of this move is free: it goes there straight from where the robot stands.\n"
                 "4. Press Resume: the command is sent again.")
 
-    def ask_operator(self, title: str, text: str, *, clear: bool = False) -> str:
+    def ask_operator(self, title: str, text: str, *, clear: bool = False, img: Optional[bytes] = None) -> str:
         """Pause the run with a question on the pendant (rt.notice) and
         wait for the operator -> ``"resume"``, or ``"clear"`` when Clear
         was offered (``clear=True``) and pressed. Park answers as Resume:
@@ -1826,7 +1917,7 @@ class Runtime:
         with self._lock:
             self._clear_offered = bool(clear)
             self._answer = "resume"
-        self.notice(title, text, level="warning", clear=clear)
+        self.notice(title, text, level="warning", clear=clear, img=img)
         self.step(f"{title}: {text}", level="error")
         self.pause()
         try:

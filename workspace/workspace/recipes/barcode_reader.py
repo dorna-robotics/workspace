@@ -179,6 +179,7 @@ class BarcodeReader(Recipe):
         rt = self.rt
         # Launch the turn and return immediately (dorna2 play
         # timeout=0); the read loop below owns the clock.
+        halts = rt._halts
         rt.jmove(joint=tgt, vel=sweep_vaj[0], accel=sweep_vaj[1],
                  jerk=sweep_vaj[2], timeout=0)
         deadline = simclock.now() + abs(sweep) / max(sweep_vaj[0], 1) + 3.0
@@ -196,6 +197,8 @@ class BarcodeReader(Recipe):
             # and the next verb starts from live joints.
             self.core.robot_api.halt()
             rt.delay(0.1)
+        if rt._halts != halts and not code:        # a watcher halted the turn
+            raise rt._fault(-600, "jmove", True)
         alarm = self.core.robot_api.get_alarm()
         if not isinstance(alarm, bool) and isinstance(alarm, (int, float)) and alarm:
             rt.call(lambda: -abs(int(alarm)), checkpoint=False)    # as the turn's own reply

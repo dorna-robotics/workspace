@@ -14,6 +14,7 @@
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isBooting, canStart, isStarted, isWaiting, fmtUptime, fmtTimestamp, esc, wsViewerUrl, connectStatusWS, confirmDialog, deviceFaultGate, wireCommand, feedback, downEdge, toast, notify, unnotify, notifyHost } from "./api.js";
 import { renderKwargsForm, readKwargsForm, validateKwargsForm, loadKwargsFromFile, loadKwargsFromBench, mountScreen, frozenValues, recordChip, loadScene } from "./kwargs.js";
 import { openFileBrowser } from "./files.js";
+import { roiLayer } from "/vendor/roi.js";
 import { resetSchedule, ingestScheduleEvent, attachSchedule, showSchedule, getScheduleCounts } from "./schedule.js";
 
 const params  = new URLSearchParams(window.location.search);
@@ -1103,10 +1104,124 @@ function applyOpState(payload) {
     }
   }
   applyProjectHmiValues();
+  if (payload.snapshot || "watchers" in (payload.set || {}) || (payload.unset || []).includes("watchers")) renderWatchers();
   if (payload.snapshot || "notice" in (payload.set || {}) || (payload.unset || []).includes("notice")) {
     renderNotice();
   }
 }
+
+// ── Watcher tab (pendant) ───────────────────────────────────────────
+// ``watchers`` is the platform's rt.op key (workspace.bt.watcher): one
+// entry per watcher of the run. The section is there while the run has
+// any. The picture changes every second; the side panel is rebuilt only
+// when something it says changed, so a finger never loses its button.
+let _wtSel = null;          // the watcher shown
+let _wtEdit = null;         // {key, corners} while its area is drawn; the picture is held still
+let _wtSide = "";
+const _wtNow = () => { const l = _opValues.watchers || []; return l.find(w => w.key === _wtSel) || l[0] || null; };
+const _wtLayer = roiLayer($("wtRoi"), {
+  size: () => _wtNow()?.size || null,
+  regions: () => _wtEdit ? (_wtEdit.corners.length ? [_wtEdit.corners] : []) : _wtNow()?.corners || [],
+  inv: () => !_wtEdit && !!_wtNow()?.inv,
+  editable: () => !!_wtEdit,
+  change: (c) => { _wtEdit.corners = c; renderWatchers(); },
+  done: () => $("wtSide").querySelector('[data-wt-do="save"]').click(),
+});
+const WT_STATE = {
+  starting: ["off", "Starting", "Finding the area to watch."],
+  watching: ["ok", "Watching", ""],
+  stopped: ["warn", "Stopped the robot", ""],
+  off: ["off", "Off", "Nothing is watched. A new launch switches it on again."],
+  down: ["bad", "Not watching", ""],
+  sim: ["sim", "Simulation", "The camera is simulated: nothing is watched."],
+};
+const WT_AREA = {
+  own: ["Polygon", "Drawn on the picture."],
+  plates: ["Fixture plates", "Found by the camera when the run started."],
+  whole: ["Whole picture", "The camera did not find the fixture plates. Draw the polygon."],
+};
+
+function renderWatchers() {
+  const list = _opValues.watchers || [], w = _wtNow();
+  if ($("pendantTabWatcher").hidden !== !list.length) _applyPendantTab();
+  if (_wtEdit && _wtEdit.key !== w?.key) _wtEdit = null;
+  if (_pendantTab !== "watcher" || !w) return;
+
+  const pick = $("wtPick");
+  pick.hidden = list.length < 2;
+  pick.innerHTML = list.length < 2 ? "" : list.map(x =>
+    `<button role="tab" aria-selected="${x === w}" class="${x === w ? "on" : ""}" data-wt="${escAttr(x.key)}">${escHtml(x.name)}</button>`).join("");
+
+  const [cls, word, says] = WT_STATE[w.state];
+  const stage = $("wtStage"), img = $("wtImg");
+  stage.classList.toggle("empty", !w.img);
+  stage.classList.toggle("still", w.state === "off" || w.state === "down");
+  $("wtNone").textContent = w.state === "sim" ? says : "Waiting for the first picture.";
+  if (w.size) $("wtPic").style.setProperty("--wt-ratio", (w.size[0] / w.size[1]).toFixed(4));
+  const src = w.img && (_devicesUrl || "").replace(/\/$/, "") + w.img;
+  if (src && !_wtEdit && img.getAttribute("src") !== src) img.src = src;
+  _wtLayer.draw();
+
+  const [area, about] = WT_AREA[w.area] || ["Not found yet", ""];
+  const n = _wtEdit?.corners.length;
+  const areaCard = _wtEdit ? `<div class="wt-kv"><span class="k">Area</span><span class="d mono">${n} point${n === 1 ? "" : "s"}</span></div>
+      <div class="d">Tap the picture to add a point. Drag a point to move it. Hold it to remove it.</div>
+      <button class="btn btn-primary" data-wt-do="save"${n >= 3 ? "" : " disabled"}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Save polygon</button>
+      <div class="wt-two"><button class="btn" data-wt-do="clear"${n ? "" : " disabled"}>Clear all</button>
+      <button class="btn" data-wt-do="cancel">Cancel</button></div>`
+    : `<div class="k">Area</div><div class="v">${area}</div>
+      ${about ? `<div class="d${w.area === "whole" ? " att" : ""}">${about}</div>` : ""}
+      <button class="btn" data-wt-do="edit"${w.img && w.size ? "" : " disabled"}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>Edit polygon</button>
+      ${w.area === "own" ? `<button class="btn" data-wt-do="plates">Use the fixture plates</button>` : ""}`;
+  const html = `<div class="wt-top"><h2>${escHtml(w.name)}</h2>
+      <label class="switch" title="Switch ${escAttr(w.name)} on or off"><input type="checkbox" data-wt-on aria-label="${escAttr(w.name)}"${w.on ? " checked" : ""}></label></div>
+    <div><span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span></div>
+    ${w.why || says ? `<div class="wt-why">${escHtml(w.why || says)}</div>` : ""}
+    ${w.state === "sim" ? "" : `<div class="wt-card">${areaCard}</div>`}
+    <div class="wt-card"><div class="wt-two">
+      <div><div class="k">Stops</div><div class="v">${w.stops}</div></div>
+      <div><div class="k">Last stop</div><div class="v">${w.stopped_at ? new Date(w.stopped_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "None"}</div></div></div>
+      <div class="d">In this run. Stops the robot after ${w.confirm} photo${w.confirm === 1 ? "" : "s in a row"}.</div></div>`;
+  if (html !== _wtSide) { _wtSide = html; $("wtSide").innerHTML = html; }
+}
+
+async function _wtSend(key, body) {
+  try { return await sendCmd("watcher", undefined, { key, ...body }); }
+  catch (ex) { toast(ex.message, "warn"); return null; }
+}
+$("wtPick").addEventListener("click", e => {
+  const b = e.target.closest("[data-wt]");
+  if (b) { _wtSel = b.dataset.wt; renderWatchers(); }
+});
+$("wtSide").addEventListener("change", async e => {
+  if (!e.target.matches("[data-wt-on]")) return;
+  await _wtSend(_wtNow().key, { on: e.target.checked });
+  _wtSide = ""; renderWatchers();                 // refused: back to what the run says
+});
+$("wtSide").addEventListener("click", async e => {
+  const b = e.target.closest("[data-wt-do]"), w = _wtNow();
+  if (!b || !w) return;
+  const act = b.dataset.wtDo;
+  if (act === "edit") {
+    const pts = w.corners.flat(), [W, H] = w.size;
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    // what is watched now; several plates: the rectangle around them
+    const box = pts.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [W * .1, H * .1, W * .9, H * .9].map(Math.round);
+    _wtEdit = { key: w.key, corners: w.area === "own" && w.corners.length === 1 ? w.corners[0].map(p => p.slice())
+      : [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]] };
+  } else if (act === "clear") _wtEdit.corners = [];
+  else if (act === "cancel") _wtEdit = null;
+  else {
+    b.disabled = true;
+    const r = await _wtSend(w.key, { corners: act === "save" ? _wtEdit.corners : [], size: w.size });
+    if (r) {
+      _wtEdit = null;
+      if (!r.saved) toast("Used for this run only: this detection has no config file to keep it in.", "warn");
+    }
+    _wtSide = "";
+  }
+  renderWatchers();
+});
 
 // The section rail's Devices badge: how many of the Devices tab's dots
 // are red (down), else amber (recovering) — the list's own states,
@@ -4065,13 +4180,16 @@ function _applyPendantTab() {
   else if (gated && launched && _pendantTab === "params") _pendantTab = "project";
   const is3d = _pendantTab === "3d";
   const isDevices = _pendantTab === "devices";
+  const watched = !!(_opValues.watchers || []).length;
+  if (_pendantTab === "watcher" && !watched) _pendantTab = "project";
+  const isWatcher = _pendantTab === "watcher";
   const isParams = _pendantTab === "params";
   document.querySelectorAll(".pendant-tab").forEach(t => {
     const on = t.dataset.ptab === _pendantTab;
     t.classList.toggle("active", on);
     t.setAttribute("aria-selected", on ? "true" : "false");
     const isP = t.dataset.ptab === "params";
-    t.hidden = gated && launched && isP;
+    t.hidden = t.dataset.ptab === "watcher" ? !watched : gated && launched && isP;
     const wait = gated && !launched && !isP;
     t.disabled = wait;
     t.setAttribute("aria-disabled", wait ? "true" : "false");
@@ -4088,13 +4206,15 @@ function _applyPendantTab() {
   // without one shows a note before launch; once up, the frame's ACTIVE
   // ROUTINE panel below. Parameters is the run setup before launch and,
   // frozen, what the run was started with after.
-  const isMain = !is3d && !isDevices && !isParams;
+  const isMain = !is3d && !isDevices && !isParams && !isWatcher;
   if (pp) pp.style.display = isParams ? "" : "none";
   if (hmi) hmi.style.display = (isMain && hasScreen) ? "" : "none";
   const idle = $("pendantMainIdle");
   if (idle) idle.style.display = (isMain && !hasScreen && !launched) ? "" : "none";
   if (pane) pane.style.display = is3d ? "" : "none";
   if (dev) dev.style.display = isDevices ? "" : "none";
+  $("pendantWatcherPane").style.display = isWatcher ? "" : "none";
+  if (isWatcher) renderWatchers();
   // The Devices tab asks for facts only while it is on screen.
   const dvUp = _pendantMode && isDevices;
   if (dvUp !== _dvShown) { _dvShown = dvUp; dvVisible(dvUp); }

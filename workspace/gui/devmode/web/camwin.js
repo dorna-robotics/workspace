@@ -10,6 +10,7 @@
 // layer is an SVG whose viewBox is the frame's own pixels, so a point on
 // the scaled picture maps to full-frame pixels by the SVG itself.
 import { esc } from "/orchestrator/api.js";
+import { roiLayer } from "/vendor/roi.js";
 
 const FEED_MS = 500, RETRY_MS = 3000;
 const SIM_TEXT = (on) => (on ? "Simulated" : "Real device");
@@ -131,7 +132,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
     <div class="dv-cam-wrap">
       <div class="dv-cam-view empty" data-view>
         <img data-img alt="${esc(name)}" hidden/>
-        <svg class="dv-roi" data-roi hidden xmlns="http://www.w3.org/2000/svg"></svg>
+        <svg class="roi" data-roi hidden xmlns="http://www.w3.org/2000/svg"></svg>
         <div class="dv-cam-why" data-why></div>
       </div>
       <div class="dv-row dv-cam-bar" data-bar ${s.vision.available || s.feed.live ? "" : "hidden"}>
@@ -281,6 +282,16 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
     setMsg(msg, `Filled in ${d.name || d.camera_type || "the camera"}. Save connection to keep it.`, "ok");
   }
 
+  const layer = roiLayer(svg, {
+    size: () => state.W ? [state.W, state.H] : null,
+    regions: () => state.roi.corners.length ? [state.roi.corners] : [],
+    inv: () => !!state.roi.inv,
+    editable: () => !!state.det,
+    change: (c) => { state.roi.corners = c; syncFields(); setMsg(roiMsg, "Not saved yet."); },
+    done: () => $("[data-roisave]").click(),
+  });
+  function drawRoi() { layer.draw(); }
+
   // ── the picture ──
   const showWhy = (title, text) => {
     why.innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>`;
@@ -296,7 +307,6 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
       state.W = W; state.H = H;
       view.style.aspectRatio = `${W} / ${H}`;
       view.style.width = `min(100%, calc(46vh * ${(W / H).toFixed(4)}))`;      // a tall frame stays on screen
-      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
       drawRoi();
     }
   };
@@ -403,7 +413,7 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
     $("[data-roihint]").innerHTML = (state.hadBox ? `<span class="dv-warn">This ROI is a 3D box (roi.box). Saving corners here replaces the box.</span> ` : "")
       + (d && !d.exists ? `vision/${esc(d.name)}.yaml does not exist yet. Save ROI creates it with the ROI alone. ` : "")
       + (d?.cameras.length && !d.mine ? `recipes.j2 runs it on ${esc(d.cameras.join(", "))}. ` : "")
-      + "Drag on the picture for a rectangle, drag a corner to move it, or drag inside to move the region. Pixels of the full frame.";
+      + "No corners: the whole frame. Click the picture to add a corner, drag one to move it, right-click to remove it, double-click to save. Pixels of the full frame.";
     setMsg(roiMsg, "");
     renderCorners(); drawRoi();
   };
@@ -429,67 +439,6 @@ function cameraWindow(w, body, name, s, ctx, reopen, keepFrame) {
     if (corners.querySelectorAll(".dv-corner").length !== Math.max(4, state.roi.corners.length)) return renderCorners();
     corners.querySelectorAll("input").forEach(i => { i.value = state.roi.corners[+i.dataset.c]?.[+i.dataset.xy] ?? ""; });
   };
-
-  function drawRoi() {
-    if (!state.W) { svg.toggleAttribute("hidden", true); return; }
-    svg.toggleAttribute("hidden", false);
-    const pts = state.roi.corners;
-    const k = state.W / Math.max(1, svg.getBoundingClientRect().width || 1);     // frame px per screen px
-    if (pts.length < 3) {
-      svg.innerHTML = `<text x="${state.W / 2}" y="${24 * k}" text-anchor="middle" class="dv-roi-label" font-size="${13 * k}">No ROI: the whole frame</text>`;
-      return;
-    }
-    const poly = pts.map(p => p.join(",")).join(" ");
-    const outside = `M0,0H${state.W}V${state.H}H0Z M${pts.map(p => p.join(",")).join(" L")}Z`;
-    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
-    svg.innerHTML = `
-      ${state.roi.inv ? `<polygon points="${poly}" class="dv-roi-dim"/>` : `<path d="${outside}" fill-rule="evenodd" class="dv-roi-dim"/>`}
-      <polygon points="${poly}" class="dv-roi-halo" vector-effect="non-scaling-stroke"/>
-      <polygon points="${poly}" class="dv-roi-line" vector-effect="non-scaling-stroke" data-move/>
-      <text x="${Math.min(...xs)}" y="${Math.max(0, Math.min(...ys) - 8 * k)}" class="dv-roi-label" font-size="${13 * k}">${bw}×${bh} px</text>
-      ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${7 * k}" class="dv-roi-pt"/>
-        <circle cx="${p[0]}" cy="${p[1]}" r="${22 * k}" class="dv-roi-hit" data-pt="${i}"/>`).join("")}`;
-  }
-  new ResizeObserver(() => drawRoi()).observe(view);
-
-  const toFrame = (e) => {
-    const r = svg.getBoundingClientRect();         // the SVG is the frame's box, scaled: map back to frame pixels
-    return [Math.round(clamp((e.clientX - r.left) / r.width * state.W, 0, state.W)),
-            Math.round(clamp((e.clientY - r.top) / r.height * state.H, 0, state.H))];
-  };
-  svg.addEventListener("pointerdown", (e) => {
-    if (!state.W || e.button !== 0) return;
-    e.preventDefault();
-    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
-    const p0 = toFrame(e), before = state.roi.corners.map(p => p.slice());
-    const hit = e.target.closest("[data-pt]");
-    const mode = hit ? "pt" : (e.target.closest("[data-move]") || (before.length >= 3 && inside(p0, before))) ? "move" : "rect";
-    const i = hit ? +hit.dataset.pt : -1;
-    const mv = (ev) => {
-      const p = toFrame(ev);
-      if (mode === "pt") state.roi.corners[i] = p;
-      else if (mode === "move") {
-        const dx = clamp(p[0] - p0[0], -Math.min(...before.map(q => q[0])), state.W - Math.max(...before.map(q => q[0])));
-        const dy = clamp(p[1] - p0[1], -Math.min(...before.map(q => q[1])), state.H - Math.max(...before.map(q => q[1])));
-        state.roi.corners = before.map(q => [q[0] + dx, q[1] + dy]);
-      } else {
-        const [x0, x1] = [Math.min(p0[0], p[0]), Math.max(p0[0], p[0])], [y0, y1] = [Math.min(p0[1], p[1]), Math.max(p0[1], p[1])];
-        state.roi.corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-      }
-      drawRoi(); syncFields();
-    };
-    const up = (ev) => {
-      svg.removeEventListener("pointermove", mv); svg.removeEventListener("pointerup", up); svg.removeEventListener("pointercancel", up);
-      if (mode === "rect") {
-        const p = toFrame(ev);
-        if (Math.abs(p[0] - p0[0]) < 4 || Math.abs(p[1] - p0[1]) < 4) state.roi.corners = before;   // a click, not a drag
-      }
-      drawRoi(); syncFields();
-      setMsg(roiMsg, "Not saved yet.");
-    };
-    svg.addEventListener("pointermove", mv); svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
-  });
 
   $("[data-roiclear]").onclick = () => { state.roi.corners = []; renderCorners(); drawRoi(); setMsg(roiMsg, "Not saved yet."); };
   $("[data-roisave]").onclick = async () => {
@@ -532,15 +481,6 @@ async function findCameras(body, name, ctx, msg, where, pick) {
 
 function setMsg(el, text, kind = "") { el.className = "dv-msg" + (kind ? " " + kind : ""); el.textContent = text; }
 const files = (r) => Object.keys(r.files || {}).map(f => f.split("/").pop()).join(", ") || "the scene";
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-function inside([x, y], pts) {
-  let c = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i], [xj, yj] = pts[j];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
 function brief(v) {
   if (v == null) return "-";
   if (typeof v !== "object") return String(v);

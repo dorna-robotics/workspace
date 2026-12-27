@@ -622,6 +622,23 @@ class Orchestrator:
         """Close an open Replan without changing anything."""
         return self._runtime_cmd(name, "replan_cancel")
 
+    def watcher_runtime(self, name: str, data: Dict):
+        """The Watcher section (workspace.bt.watcher): ``key`` with ``on``,
+        its switch; or with ``corners``, the area drawn on a picture of
+        ``size`` (none = the fixture plates) — used by the run at once and
+        kept in the detection's config file. -> ``saved``: that file's
+        name, None when the detection has none."""
+        if "corners" not in data:
+            return self._runtime_cmd(name, "watcher", {"key": data.get("key"), "on": bool(data.get("on"))})
+        if self.workspaces[name].is_remote():
+            return self._runtime_cmd(name, "watcher", {k: data.get(k) for k in ("key", "corners", "size")})
+        from gui.ai import vision_cfg
+        roi = vision_cfg.roi_value(data["corners"], False, True, data.get("size"))
+        out = self._runtime_cmd(name, "watcher", {"key": data.get("key"), "area": roi if roi["corners"] else None})
+        if out.get("config"):
+            vision_cfg.write(out["config"], {"roi": roi})
+        return {"ok": True, "saved": out.get("config") and os.path.basename(out["config"])}
+
     def speed_runtime(self, name: str, speed):
         """Sim speed (0.25x .. 16x) — scales a simulation run's time from
         now on; the runtime refuses it when anything is real."""

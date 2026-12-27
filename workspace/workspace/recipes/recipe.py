@@ -1945,7 +1945,7 @@ class Recipe:
             return True
         except RobotFault as fault:
             W = W()
-            out = W[self._seg_at([float(v) for v in self.rt.joint()], W, lo, hi):]
+            out = W[self._seg_at(recovery.stopped_at(self.rt), W, lo, hi):]
             recovery.recover(self._stop(
                 fault, "exit", out=out, on=out, free=W[-1], cleared=recovery.DONE,
                 motion=self.motion_type, tool_pose=tool_pose, err=err, motion_plan_kwargs=motion_plan_kwargs))
@@ -2005,7 +2005,7 @@ class Recipe:
         (``back`` True: the robot then stands there). ``W`` = the
         waypoints of the approach group it runs into, W[0] = its start."""
         f = self._flight
-        H, X, tail = [float(v) for v in self.rt.joint()], f["full"], f["tail"]
+        H, X, tail = recovery.stopped_at(self.rt), f["full"], f["tail"]
         k = self._seg_at(H, X)
         near = lambda q: min(range(len(X)), key=lambda i: math.dist(X[i], q))
         if tail is not None and k <= near(tail["points"][-1]):
@@ -2806,7 +2806,7 @@ class Recipe:
                         for g in approach:
                             ends.append(ends[-1] + len(g))
                         lo = max(ends[gi], 2) if travel and ends[gi + 1] > 2 else ends[gi]
-                        k = self._seg_at([float(v) for v in rt.joint()], w, lo, ends[gi + 1])
+                        k = self._seg_at(recovery.stopped_at(rt), w, lo, ends[gi + 1])
                         free = 1 if travel else 0
                         stop = self._stop(fault, "approach", out=w[free:k][::-1], free=w[free],
                                           on=w[k:ends[gi + 1]], motion=self.motion_type, err=err,

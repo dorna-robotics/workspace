@@ -193,6 +193,24 @@ class VisionStation:
         bytes, the last photo in full, meta)`` — VisionClient.camera_clip."""
         return self._client.camera_clip(self.serial_number, t0, t1, scale=self.photo_scale)
 
+    def add_watch(self, name: str, preset: dict) -> Optional[dict]:
+        """Register a watcher's detection (one of that name is replaced)
+        -> the area its settings name (``roi:`` with ``corners``), None
+        when they name none."""
+        if name in self._detections:
+            self._client.detection_remove(name)
+            del self._detections[name]
+        reply = self._register(name, preset)
+        roi = ((reply or {}).get("config") or preset).get("roi") or {}
+        return dict(roi) if roi.get("corners") else None
+
+    def watch(self, name: str, after: float, scale: float, roi=None, img: bool = False) -> tuple:
+        """The detection ``name`` on this continuous camera's newest photo,
+        later than ``after``: ``(results, jpeg or None, meta)`` —
+        VisionClient.detection_photo. Out of the server's memory, beside
+        every other detection. Raises when it fails; the server stays up."""
+        return self._client.detection_photo(name, after, scale=scale, roi=roi, img=img)
+
     def about(self) -> dict:
         """What this camera is and its optics in effect: ``type``,
         ``stream``, ``K``, ``D``, ``source`` (camera_info)."""
@@ -336,14 +354,18 @@ class VisionStation:
         that does not answer: every later read on it would fail — and
         the server is down with why. A vlm detection that RUNS is like
         any other: no usable answer is an empty result (vision-guide §9)."""
+        return self._register(name, detection_preset) is not None
+
+    def _register(self, name: str, detection_preset: dict) -> Optional[dict]:
+        """-> the server's reply; None in simulation."""
         if self.simulation:
-            return False
+            return None
         if isinstance(detection_preset.get("config"), str):
             p = Path(detection_preset["config"]).expanduser()
             if not p.is_file():
                 raise RuntimeError(f"[{self.label}] detection {name!r}: config "
                                    f"{detection_preset['config']!r} not found ({p.resolve()})")
-        self._call(f"detection_add {name}", lambda: self._client.detection_add(
+        reply = self._call(f"detection_add {name}", lambda: self._client.detection_add(
             name=name,
             camera_serial_number=self.serial_number,
             **self._detection_kwargs(detection_preset),
@@ -351,7 +373,7 @@ class VisionStation:
         # Recorded only AFTER the server accepted it: one the server
         # refuses is never re-registered by reconnect() as if it were.
         self._detections[name] = dict(detection_preset)
-        return True
+        return reply
 
     def frame(self, quality: int = 100):
         """One frame from this station's camera as JPEG bytes — no

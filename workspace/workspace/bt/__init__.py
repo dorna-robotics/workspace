@@ -54,6 +54,7 @@ from workspace.bt.dsl import (
     predicate,
     state_to_frozen,
 )
+from workspace.bt.watcher import Watcher
 # Launcher helpers (load_recipes, load_checks, run_protocol,
 # read_yaml_or_j2). Imported by each project's main.py — exposed here
 # too for ``from workspace.bt import load_recipes`` convenience.
@@ -96,6 +97,7 @@ __all__ = [
     "from_schedule",
     # DSL — the declarative authoring layer
     "Action",
+    "Watcher",
     "ActionRegistry",
     "Expr",
     "Fact",

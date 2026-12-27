@@ -771,6 +771,8 @@
         <button class="pendant-tab active" role="tab" aria-selected="true" data-ptab="project" id="pendantTabProject" title="Main" aria-label="Main"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="pr-label">Main</span></button>
         <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="3d" title="View" aria-label="View"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span class="pr-label">View</span></button>
         <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="devices" title="Devices" aria-label="Devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg><span class="pr-label">Devices</span><span class="pr-badge" id="pendantDevBadge" hidden></span></button>
+        <!-- Only while the run has watchers (workspace.bt.watcher). -->
+        <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="watcher" id="pendantTabWatcher" title="Watcher" aria-label="Watcher" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><span class="pr-label">Watcher</span></button>
         <!-- The run's parameters: set them and launch before the run;
              what it was started with, read-only, while it is up. -->
         <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="params" id="pendantTabParams" title="Parameters" aria-label="Parameters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg><span class="pr-label">Parameters</span></button>
@@ -832,6 +834,19 @@
           </div></div>
         </div>
         <div class="pendant-3d-pane" id="pendant3dPane" style="display:none"></div>
+        <!-- Watcher tab: the picture with the watched area, and beside it
+             the watcher's state and switch, its area, this run's stops.
+             workspace.js "Watcher tab". -->
+        <div class="pendant-page" id="pendantWatcherPane" style="display:none">
+          <div class="pp-head"><span>Watcher</span><div class="spacer"></div><div class="seg" id="wtPick" role="tablist" hidden></div></div>
+          <div class="wt-body">
+            <div class="wt-stage" id="wtStage">
+              <div class="wt-pic" id="wtPic"><img id="wtImg" alt="The camera's last picture"><svg class="roi" id="wtRoi" xmlns="http://www.w3.org/2000/svg" hidden></svg></div>
+              <div class="wt-none" id="wtNone"></div>
+            </div>
+            <div class="wt-side" id="wtSide"></div>
+          </div>
+        </div>
         <!-- Devices tab: ONE page — every component an operator works with
              on the left (status, a short name, its address; problems
              pinned), the selected one on the right (its state, facts and

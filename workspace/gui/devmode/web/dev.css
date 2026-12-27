@@ -209,13 +209,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .dv-cam-bar { min-height: 44px; flex-wrap: nowrap; }
 .dv-cam-bar .btn { min-height: 44px; }
 .dv-cam-st { font-size: var(--text-sm); color: var(--muted); display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
-.dv-roi { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
-.dv-roi-dim { fill: rgb(0 0 0 / 42%); pointer-events: none; }
-.dv-roi-halo { fill: none; stroke: rgb(0 0 0 / 55%); stroke-width: 4; pointer-events: none; }
-.dv-roi-line { fill: transparent; stroke: var(--accent); stroke-width: 2; cursor: move; }
-.dv-roi-pt { fill: var(--accent); stroke: rgb(0 0 0 / 60%); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
-.dv-roi-hit { fill: transparent; cursor: grab; }
-.dv-roi-label { fill: var(--accent); font-family: var(--mono); font-weight: 600; paint-order: stroke; stroke: rgb(0 0 0 / 70%); stroke-width: 3px; pointer-events: none; }
 .dv-corners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-4); }
 .dv-corner { display: grid; grid-template-columns: 16px 1fr 1fr; gap: var(--space-2); align-items: center; }
 .dv-corner-head { grid-column: 1 / -1; display: block; font-weight: 600; }
