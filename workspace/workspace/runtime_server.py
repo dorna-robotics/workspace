@@ -545,7 +545,7 @@ class CmdHandler(tornado.web.RequestHandler):
                 self.write({"error": str(ex)})
                 return
         elif cmd == "watcher":
-            # The Watcher section: {"key": ..., "on": true|false}, or
+            # The Watch section: {"key": ..., "on": true|false}, or
             # {"key": ..., "area": a detection's roi | null (the fixture
             # plates)} -> "config": the file that area belongs in
             try:
@@ -655,6 +655,19 @@ class AssetHandler(tornado.web.RequestHandler):
         self.set_header("Content-Type", mime)
         self.set_header("Cache-Control", "no-store")
         self.write(data)
+
+
+class StopsHandler(tornado.web.RequestHandler):
+    """GET /stops — this run's robot stops (Episode.stops). rt.op's
+    ``robot_stops`` is a new number each time they change."""
+
+    def initialize(self, rt: Runtime):
+        self.rt = rt
+
+    def get(self):
+        self.set_header("Access-Control-Allow-Origin", "*")
+        self.set_header("Cache-Control", "no-store")
+        self.write(self.rt.episode.stops())
 
 
 # --------------------------------------------------
@@ -2091,6 +2104,11 @@ class RuntimeServer:
             (r"/status", StatusHandler, dict(rt=self.rt, workspace=self.workspace)),
             (r"/records(\.csv)?", RecordsHandler, dict(rt=self.rt)),
             (r"/op/asset/([A-Za-z0-9_.-]+)", AssetHandler, dict(rt=self.rt)),
+            (r"/stops", StopsHandler, dict(rt=self.rt)),
+            # a run's photos and videos, log/<run>/photos/<file> (episode.py);
+            # a video is asked for in pieces, which this handler answers
+            (r"/log/([\w.-]+/photos/[\w.-]+)", tornado.web.StaticFileHandler,
+             {"path": os.environ.get("WORKSPACE_LOG_DIR") or os.path.join(os.getcwd(), "log")}),
             (r"/ws/steps", StepWebSocket, dict(rt=self.rt)),
             (r"/ws/status", StatusWebSocket, dict(rt=self.rt, workspace=self.workspace)),
             (r"/ws/op", OpWebSocket, dict(rt=self.rt)),

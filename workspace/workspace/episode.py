@@ -20,18 +20,22 @@ nothing is written.
 
     before_action    the last photo before the action started
     after_action     the first one AFTER_S after it ended
-    alarm            the robot stopped (an alarm, or it hit
-                     something): the last ``history_s`` seconds as a
-                     video, and the last photo in full
+    alarm            the robot stopped (an alarm, it hit something, or
+                     a watcher halted it): the last ``history_s``
+                     seconds as a video, and the last photo in full
+
+The stops of the run are also kept in memory, for the pendant's Watch
+section (``Episode.stops``).
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import queue
 import threading
 import time
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, List, Optional
 
 import yaml
 
@@ -108,22 +112,24 @@ class _Camera:
         file = run.save(f"{no:04d}_{kind}_{self.name}.jpg", jpeg)
         self.episode._write(run, "photo", no, meta.pop("t"), photo_kind=kind, file=file, camera=self.name, **meta)
 
-    def alarm(self, run: _Run, no: int, t: float) -> None:
+    def alarm(self, run: _Run, no: int, t: float, saved: Callable[..., None]) -> None:
         """The video and the full photo of a stop at ``t`` — on a thread
         of its own, at once: what it needs is about to leave the camera's
-        memory."""
+        memory. ``saved(photo=, video=)`` or ``saved(error=)`` when done."""
         def work():
             try:
                 mp4, jpeg, meta = self.vision.clip(t - self.vision.history_s, t)
                 name = f"alarm_{time.strftime('%H-%M-%S', time.localtime(t))}.{int(t % 1 * 1000):03d}_{self.name}"
                 photo, frames = meta.pop("photo"), meta.pop("frames")
-                file = run.save(name + ".jpg", jpeg)
-                self.episode._write(run, "photo", no, photo.pop("t"), photo_kind="alarm", file=file,
+                still = run.save(name + ".jpg", jpeg)
+                self.episode._write(run, "photo", no, photo.pop("t"), photo_kind="alarm", file=still,
                                     camera=self.name, size=meta["size"], scale=1, **photo)
-                file = run.save(name + ".mp4", mp4)
-                self.episode._write(run, "video", no, frames[0]["t"], photo_kind="alarm", file=file,
+                video = run.save(name + ".mp4", mp4)
+                self.episode._write(run, "video", no, frames[0]["t"], photo_kind="alarm", file=video,
                                     camera=self.name, frames=frames, **meta)
+                saved(photo=still, video=video, size=meta["size"])
             except Exception as ex:
+                saved(error=str(ex))
                 _say(f"{self.name}: no video of the stop — {type(ex).__name__}: {ex}")
         threading.Thread(target=work, daemon=True, name=f"episode-alarm-{self.name}").start()
 
@@ -138,12 +144,17 @@ class Episode:
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
         self._cameras: dict = {}        # component name -> _Camera
+        self._stops: List[dict] = []    # this run's, until the next one starts
+        self._stops_n = 0               # new on every change (rt.op ``robot_stops``)
+        self._action = ""               # the last action started
 
     # ── what the platform tells it ───────────────────────────────────
     # From any thread, the runtime's lock held or not: a queue, no work.
 
     def run_started(self, folder: Optional[str]) -> None:
         """A run began; ``folder`` is its log folder, None without one."""
+        self._action = ""
+        self._stops_changed(self._stops.clear)
         self._run = _Run(folder) if folder else None
         if self._run is None:
             return
@@ -165,6 +176,7 @@ class Episode:
         """-> the action's number in this run (1, 2, 3 …; every attempt
         its own), for action_ended and facts; 0 without a run folder."""
         run, t = self._run, time.time()
+        self._action = action
         if run is None:
             return 0
         with self._lock:
@@ -194,23 +206,57 @@ class Episode:
                 "+": sorted(fact_text(f) for f in after - before),
                 "-": sorted(fact_text(f) for f in before - after)})
 
-    def robot_stopped(self, stop: str, t: float, **about) -> None:
+    def robot_stopped(self, stop: str, t: float, title: str, **about) -> None:
         """``stop``: "alarm" (the controller's), "hit" (an err halt) or
-        "watcher" (workspace.bt.watcher)."""
+        "watcher" (workspace.bt.watcher); ``title``: what the operator
+        reads."""
         run = self._run
+        # the watcher's own camera first: its video is the one shown
+        names = sorted((cam.name for cam in run.cameras), key=lambda n: n != about.get("camera")) if run else []
+        cams = {n: {"name": n} for n in names}
+        entry = {"t": round(t, 3), "stop": stop, "title": title, "action": self._action,
+                 "folder": os.path.basename(run.dir) if run else None, "cameras": list(cams.values()),
+                 "resumed_at": None, "answer": None}
+        self._stops_changed(lambda: self._stops.append(entry))
         if run is None:
             return
         for cam in run.cameras:
-            cam.alarm(run, run.action_no, t)
-        self._write(run, "robot_stopped", run.action_no, t, stop=stop, **about, **self._robot(t))
+            cam.alarm(run, run.action_no, t,
+                      lambda mine=cams[cam.name], **files: self._stops_changed(lambda: mine.update(files)))
+        self._write(run, "robot_stopped", run.action_no, t, stop=stop, title=title, **about, **self._robot(t))
+
+    def resumed(self, to: str, answer: Optional[str], button: str) -> None:
+        """The operator ended a pause with ``button``; ``answer``: its key
+        when a question was asked."""
+        def over():
+            for s in self._stops:
+                if s["resumed_at"] is None:
+                    s.update(resumed_at=round(time.time(), 3), answer=button)
+        if any(s["resumed_at"] is None for s in self._stops):
+            self._stops_changed(over)
+        self.event("resumed", to=to, answer=answer)
+
+    def stops(self) -> dict:
+        """This run's stops, oldest first (``GET /stops``). A camera has
+        its ``photo`` and ``video`` (paths in ``log/<folder>/``) or
+        ``error`` once they are saved."""
+        with self._lock:
+            return {"n": self._stops_n, "stops": copy.deepcopy(self._stops)}
 
     def event(self, what: str, **keys) -> None:
-        """Any other line: ``paused``, ``resumed``."""
+        """Any other line: ``paused``, ``watcher``."""
         run = self._run
         if run is not None:
             self._write(run, what, run.action_no, time.time(), **keys)
 
     # ── the pieces ───────────────────────────────────────────────────
+
+    def _stops_changed(self, change: Callable[[], Any]) -> None:
+        with self._lock:
+            change()
+            self._stops_n += 1
+            n = self._stops_n
+        self._rt._op_write({"robot_stops": n})      # the page then asks for them
 
     def _robot(self, t: float) -> dict:
         try:

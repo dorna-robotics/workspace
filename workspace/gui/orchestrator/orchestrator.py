@@ -305,7 +305,8 @@ class Orchestrator:
         elif platform.system() == "Windows":
             cmd = [sys.executable, "-u", ws.path_to_file, "--port", str(ws.port)]
         else:
-            cmd = ["sudo", "python3", "-u", ws.path_to_file, "--port", str(ws.port)]
+            # sudo drops the environment, for root too: what the runtime reads is named
+            cmd = ["sudo", "--preserve-env=WORKSPACE_LOG_DIR", "python3", "-u", ws.path_to_file, "--port", str(ws.port)]
 
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"  # belt-and-suspenders for transitive children
@@ -632,7 +633,7 @@ class Orchestrator:
         return self._runtime_cmd(name, "replan_cancel")
 
     def watcher_runtime(self, name: str, data: Dict):
-        """The Watcher section (workspace.bt.watcher): ``key`` with ``on``,
+        """The Watch section (workspace.bt.watcher): ``key`` with ``on``,
         its switch; or with ``corners``, the area drawn on a picture of
         ``size`` (none = the fixture plates) — used by the run at once and
         kept in the detection's config file. -> ``saved``: that file's

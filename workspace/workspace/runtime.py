@@ -222,6 +222,7 @@ class Runtime:
         # The question the run is paused on (ask_operator).
         self._clear_offered = False
         self._choices: dict = {}        # ... and its own buttons (ask)
+        self._paused_from: Optional[RTState] = None     # the state the last pause began in
         self._answer = "resume"
 
         # prevent concurrent worker() runs
@@ -375,12 +376,19 @@ class Runtime:
         self._push_status()
 
     def _episode_paused(self) -> None:
+        self._paused_from = self._pre_pause_state
         note = self._op.get(NOTICE_KEY) or {}
         self.episode.event("paused", reason=note.get("title") or "", text=note.get("text") or "")
 
     def _episode_resumed(self, state: RTState) -> None:
-        asked = self._op.get(NOTICE_KEY)
-        self.episode.event("resumed", to=state.value, answer=self._answer if asked else None)
+        answer = self._answer if self._op.get(NOTICE_KEY) else None
+        if state == RTState.KILLED:
+            button = "Kill"
+        elif state == RTState.PARKING and self._paused_from != RTState.PARKING:
+            button = "Park"
+        else:
+            button = self._choices.get(answer) or ("Clear" if answer == "clear" else "Resume")
+        self.episode.resumed(state.value, answer, button)
 
     def _push_status(self) -> None:
         """Push the status snapshot to any wired listener (e.g. the
@@ -1716,10 +1724,11 @@ class Runtime:
             if not self.may_halt:
                 return False
             self._halt_asked = (title, text, img)
+            self._answer = "resume"
             ask = text + "\nPress Resume."
             self.notice(title, ask, img=img)
             self.pause()
-        self.episode.robot_stopped("watcher", time.time(), **about)
+        self.episode.robot_stopped("watcher", time.time(), title, **about)
         self.step(f"{title}: {ask}", level="error")
         while True:
             with self._lock:
@@ -1891,7 +1900,7 @@ class Runtime:
             # It hit something. (An alarm is told by the controller itself,
             # with its moment: Core._robot_alarm.)
             if isinstance(fault, ErrTrip):
-                self.episode.robot_stopped("hit", time.time(), cmd=name)
+                self.episode.robot_stopped("hit", time.time(), "The robot hit something", cmd=name)
             if getattr(self._op_tl, "raising", False):
                 raise fault
             from workspace import recovery

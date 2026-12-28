@@ -1278,9 +1278,9 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 .fb-pv-name { font-size: var(--text-md); font-weight: 600; color: var(--text); }
 .fb-pv-meta { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .fb-pv-scroll { overflow: auto; flex: 1 1 auto; }
-/* An image file, fitted in the pane (captures/) */
+/* An image or a video, fitted in the pane */
 .fb-pv-img { display: flex; align-items: center; justify-content: center; padding: var(--space-4); }
-.fb-pv-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.fb-pv-img img, .fb-pv-img video { max-width: 100%; max-height: 100%; object-fit: contain; }
 /* A PDF, drawn by the browser, filling the pane */
 .fb-pv-pdf { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: var(--surface); }
 .fb-table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); }
@@ -1384,31 +1384,40 @@ html.pendant-drawer .app-nav-overlay { display: block; z-index: 10001; }
 .pendant-tab[hidden] { display: none !important; }
 .pendant-tab:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* ── Pendant Watcher tab — the picture | its watcher ─────────────────────
-   The Devices tab's two panes and its parts (.dv-top, .dv-facts): the
-   tinted panel holds the controls, the work surface the picture, centred
-   and as large as it fits. */
-#wtPick { text-transform: none; letter-spacing: 0; margin: calc(-1 * var(--space-3)) 0; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
-#wtPick[hidden] { display: none; }
-.wt-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
-.wt-stage { position: relative; min-height: 0; min-width: 0; padding: var(--space-5); display: grid; place-items: center; container-type: size; }
+/* ── Pendant Watch tab — the list | the selected one ─────────────────────
+   The Devices tab's list and detail (.dv-*), with a stage between the
+   head and the facts: the picture or the video, centred and as large as
+   it fits. */
+.wt-stage { position: relative; flex: 1; min-height: 200px; min-width: 0; display: grid; place-items: center; container-type: size; }
+.wt-stage[hidden] { display: none; }
 .wt-pic { position: relative; border-radius: var(--radius-md); overflow: hidden; background: var(--surface2);
   width: min(100cqw, 100cqh * var(--wt-ratio, 1.333)); aspect-ratio: var(--wt-ratio, 1.333); }
-.wt-pic img { display: block; width: 100%; height: 100%; transition: filter var(--motion-med) var(--ease); }
+.wt-pic img, .wt-pic video { display: block; width: 100%; height: 100%; transition: filter var(--motion-med) var(--ease); }
 .wt-stage.still .wt-pic img { filter: grayscale(0.6) brightness(0.55); }
 .wt-stage.empty .wt-pic { display: none; }
 .wt-none { display: none; max-width: 340px; text-align: center; color: var(--muted); font-size: var(--text-md); line-height: 1.45; }
 .wt-stage.empty .wt-none { display: block; }
-.wt-side { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--bg);
-  padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
-.wt-side > * { flex: none; }
-.wt-side .dv-facts { grid-template-columns: 1fr 1fr; }
-.wt-side .dv-facts .wide { grid-column: 1 / -1; }
 .wt-why { font-size: var(--text-md); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .wt-why .msg-mark { display: inline-grid; vertical-align: -2px; margin-right: 6px; }
-.wt-area > div { grid-column: 1 / -1; }
-.wt-area .btn { width: 100%; gap: var(--space-3); }
-.wt-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-@media (max-width: 1100px) { .wt-body { grid-template-columns: minmax(0, 1fr) 260px; } .wt-stage, .wt-side { padding: var(--space-4); } }
-/* upright: the picture over its panel */
-@media (max-width: 760px), (orientation: portrait) { .wt-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) auto; } .wt-side { max-height: 50vh; } }
+.wt-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-3); }
+.wt-acts .btn { gap: var(--space-3); }
+/* which camera: the video's caption */
+.wt-from { margin-top: calc(-1 * var(--space-2)); text-align: center; font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
+#wtTop, #wtWhy, #wtFrom { flex: none; }
+/* the list's two groups: the Devices tab's group header on the list's
+   own ground, its items set in under it */
+#wtItems { padding-top: var(--space-2); }
+.wt-g .dv-gh { min-height: 44px; padding: 0 var(--space-3); background: none; font-size: var(--text-xs); color: var(--muted); }
+.wt-g .dv-gh .n { margin-left: auto; }
+.wt-g .fold-in { padding-left: var(--space-5); }
+.wt-g .dv-empty { padding: var(--space-2) var(--space-3) var(--space-3); }
+.wt-g .dv-item:not(:has(> .dot)) { grid-template-columns: 1fr; }
+/* upright: the picture right under its title, its caption right under it */
+@media (orientation: portrait) { .wt-stage { flex: 0 1 auto; aspect-ratio: var(--wt-ratio, 1.333); } }
+/* phone: the list over the detail */
+@media (max-width: 760px) {
+  #pendantWatchPane .dv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  #pendantWatchPane .dv-list { max-height: 30vh; }
+  #wtTop { flex-wrap: wrap; }
+  .wt-acts { justify-content: flex-start; min-width: 0; }
+}

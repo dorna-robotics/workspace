@@ -156,6 +156,11 @@ ok("a photo before and after every action, the camera in the name", set(want) <=
 ok("a stop: one video and one full photo", sorted(f[-4:] for f in files if f.startswith("alarm_")) == [".jpg", ".mp4"]
    and all(f.split(".")[1][4:] == "inspection_oak_w_1" for f in files if f.startswith("alarm_")), files)
 ok("an expected alarm (homing) is no stop", len(of("robot_stopped")) == 1 and of("robot_stopped")[0]["stop"] == "alarm", of("robot_stopped"))
+st = rt.episode.stops()["stops"]
+ok("the stop is kept for the Watch section: what, where, its files, the answer", len(st) == 1 and st[0]["stop"] == "alarm"
+   and st[0]["title"] == of("robot_stopped")[0]["title"] == "Robot alarm" and st[0]["action"] == starts[of("robot_stopped")[0]["action_no"] - 1]["action"]
+   and st[0]["folder"] == os.path.basename(folder) and all(os.path.isfile(f"{folder}/{st[0]['cameras'][0][k]}") for k in ("photo", "video"))
+   and st[0]["resumed_at"] >= st[0]["t"] and st[0]["answer"] == "Resume", st)
 named = [l["file"] for l in of("photo") + of("video")]
 ok("one line per file, and each file is there", sorted(named) == sorted("photos/" + f for f in files), (named, files))
 ok("a video line has every frame's time and joints", len(of("video")[0]["frames"]) == 21 and all("joints" in f for f in of("video")[0]["frames"]))
@@ -164,6 +169,7 @@ ok("the scene copy is the scene", load_scene([folder + "/scene.yaml"]) == ws.sce
 cam.vision = real_vision
 del os.environ["WORKSPACE_LOG_DIR"]
 n = len(os.listdir(LOG)); f, out = run()
+ok("a new run starts with no stops", rt.episode.stops()["stops"] == [], rt.episode.stops())
 ok("no run folder: nothing written, the run is the same", f is None and len(os.listdir(LOG)) == n and out["s"].name == "SUCCESS")
 
 # ── how long runs are kept ────────────────────────────────────────────

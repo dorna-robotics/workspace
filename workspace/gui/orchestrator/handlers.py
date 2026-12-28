@@ -767,7 +767,7 @@ class ProjectFilesHandler(AuthedHandler):
     ``GET  …/files/<root>?path=f.csv&download=1`` → the file, streamed
     ``GET  …/files/<root>?path=sub/dir&zip=1``    → the folder, streamed as a zip
     ``GET  …/files/<root>?path=f.csv&preview=1``  → parsed rows / text (capped)
-    ``GET  …/files/<root>?path=a.jpg&raw=1``      → the file inline, typed (image preview)
+    ``GET  …/files/<root>?path=a.jpg&raw=1``      → the file inline, typed (image, video, PDF preview)
     """
 
     PREVIEW_BYTES = 2 << 20      # a preview reads at most this much of a file
@@ -802,7 +802,7 @@ class ProjectFilesHandler(AuthedHandler):
                 return
             if self.get_argument("raw", ""):
                 # Inline, typed by extension: what the preview pane's
-                # <img> loads for an image (captures/).
+                # <img> or <video> loads.
                 import mimetypes
                 await fslive.send_file(self, target, inline=True,
                                        ctype=mimetypes.guess_type(target.name)[0])
@@ -916,15 +916,21 @@ class ProjectFilesHandler(AuthedHandler):
 
         def on_header(line: str):
             k, _, v = line.partition(":")
-            if k.strip().lower() in ("content-type", "content-disposition", "content-length"):
+            if line.startswith("HTTP/"):
+                self.set_status(int(line.split()[1]))
+            elif k.strip().lower() in ("content-type", "content-disposition", "content-length",
+                                       "content-range", "accept-ranges"):
                 self.set_header(k.strip(), v.strip())
 
         def on_chunk(chunk: bytes):
             self.write(chunk)
             self.flush()
 
+        headers = dict(self.orch._auth_headers())
+        if "Range" in self.request.headers:         # a video, asked for in parts
+            headers["Range"] = self.request.headers["Range"]
         await AsyncHTTPClient().fetch(HTTPRequest(
-            url, headers=self.orch._auth_headers(), header_callback=on_header,
+            url, headers=headers, header_callback=on_header,
             streaming_callback=on_chunk, request_timeout=3600))
 
 

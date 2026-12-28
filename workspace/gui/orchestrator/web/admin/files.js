@@ -22,6 +22,7 @@
 // opens — nothing about which folders exist is hardcoded here.
 
 const IMG_EXT = /\.(jpe?g|png|bmp|gif|webp|tiff?)$/i;
+const VIDEO_EXT = /\.(mp4|m4v|webm|mov)$/i;
 const PDF_EXT = /\.pdf$/i;
 
 const api = (ws, root, tail = "") =>
@@ -211,6 +212,7 @@ export function openFileBrowser(opts = {}) {
     preview.hidden = !on;
     split.hidden = !on;
     if (on) applySplit(readSplit());
+    else preview.innerHTML = "";         // a video ends with its pane
   }
 
   if (!split.dataset.wired) {
@@ -456,18 +458,21 @@ export function openFileBrowser(opts = {}) {
   // ---- preview ----
   async function showPreview(e) {
     showPane(true);
-    if (IMG_EXT.test(e.name)) {
-      // An image shows itself, fitted — the same pane a table or text
-      // uses. mtime in the URL: a file overwritten in place reloads.
+    const isVideo = VIDEO_EXT.test(e.name);
+    if (isVideo || IMG_EXT.test(e.name)) {
+      // An image or a video shows itself, fitted — the same pane a table
+      // or text uses. mtime in the URL: a file overwritten in place reloads.
       const esc = (v) => String(v).replace(/[<&"]/g, (c) => ({ "<": "&lt;", "&": "&amp;", '"': "&quot;" }[c]));
+      const src = api(wsName, root, `?path=${encodeURIComponent(e.path)}&raw=1&t=${e.mtime}`);
       preview.innerHTML =
         `<div class="fb-pv-head"><span class="fb-pv-name">${esc(e.name)}</span>` +
         `<span class="fb-pv-meta">${fmtSize(e.size)} · ${fmtWhen(e.mtime)}</span></div>` +
-        `<div class="fb-pv-scroll fb-pv-img"><img alt="${esc(e.name)}" src="${api(wsName, root,
-          `?path=${encodeURIComponent(e.path)}&raw=1&t=${e.mtime}`)}"/></div>`;
-      preview.querySelector("img").onerror = () => {
+        `<div class="fb-pv-scroll fb-pv-img">${isVideo
+          ? `<video src="${src}" controls autoplay loop muted playsinline></video>`
+          : `<img alt="${esc(e.name)}" src="${src}"/>`}</div>`;
+      preview.querySelector("img, video").onerror = () => {
         const box = preview.querySelector(".fb-pv-img");
-        if (box) box.outerHTML = `<div class="fb-error">Could not load the image</div>`;
+        if (box) box.outerHTML = `<div class="fb-error">Could not load the ${isVideo ? "video" : "image"}</div>`;
       };
       return;
     }
@@ -591,6 +596,7 @@ export function openFileBrowser(opts = {}) {
   // ---- open / close ----
   function done(entry) {
     sock.close();                        // the server stops watching
+    showPane(false);
     el.classList.remove("show");
     const r = resolveFn; resolveFn = null;
     // The pick carries the folder it was made in: a caller reads the

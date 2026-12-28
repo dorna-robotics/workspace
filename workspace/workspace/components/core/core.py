@@ -2008,7 +2008,7 @@ class Core:
                 return
             print(f"[robot] {self.name}: controller alarm "
                   f"{json.dumps(rec['msg'], separators=(',', ':'))}", flush=True)
-            self.workspace.rt.episode.robot_stopped("alarm", rec["ts"], robot=self.name, alarm=rec["msg"])
+            self.workspace.rt.episode.robot_stopped("alarm", rec["ts"], "Robot alarm", robot=self.name, alarm=rec["msg"])
             self._robot_error_write(rec)
         except Exception:
             pass

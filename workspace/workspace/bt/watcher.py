@@ -23,7 +23,7 @@ stop is not a failure of the step. NOTHING IS REMEMBERED: still there
 after Resume, and the robot stops again.
 
 Only the robot is halted; a device's own step (a pump, a shaker) ends by
-itself. In the pendant's Watcher section, during the run too, the
+itself. In the pendant's Watch section, during the run too, the
 operator switches a watcher off and on (kept until the next launch) and
 draws the area it watches (kept in the detection's config file).
 
@@ -48,7 +48,7 @@ class Watcher:
     action's: runtime, recipes, workspace."""
 
     recipe: str = ""            # its WatcherCamera in recipes.j2
-    name: str = ""              # in the Watcher section and the steps
+    name: str = ""              # in the Watch section and the steps
     title: str = ""             # the question's title ...
     text: str = ""              # ... and what the operator does before Resume
     on: bool = True             # when a run starts for the first time after a launch
@@ -81,7 +81,7 @@ class Watchers:
                 w.start()
 
     def publish(self) -> None:
-        """The Watcher section's content (rt.op ``watchers``)."""
+        """The Watch section's content (rt.op ``watchers``)."""
         self.rt._op_write({"watchers": [w.shown() for w in self.all]})
 
     def _get(self, key: str) -> "_Watch":
@@ -123,15 +123,14 @@ class _Watch(threading.Thread):
         self.area = None                    # which of AREAS; None = not found yet
         self._find = threading.Event()      # the area is to be found (again)
         self._find.set()
-        self.stops, self.stopped_at = 0, None
         self.stopped = False                # by this watcher, and not resumed yet
         self._end = threading.Event()
         self._changed = threading.Event()
 
     def shown(self) -> dict:
         return {"key": self.key, "name": self.watcher.name, "on": self.on, "state": self.state, "why": self.why,
-                "img": self.img, "size": self.camera.size, "confirm": self.camera.confirm,
-                "area": self.area, "corners": self.camera.outlines, "own": self.camera.own, "stops": self.stops, "stopped_at": self.stopped_at}
+                "img": self.img, "size": self.camera.size,
+                "area": self.area, "corners": self.camera.outlines, "own": self.camera.own}
 
     def _say(self, state: str, why: str = "") -> None:
         if (state, why) != (self.state, self.why):
@@ -205,7 +204,7 @@ class _Watch(threading.Thread):
             if seen >= self.camera.confirm and self.on:
                 seen = 0
                 if self.rt.halt_robot(self.watcher.title, self.watcher.text, img=jpeg,
-                                      watcher=self.key, found=results, photo_t=last):
-                    self.stops, self.stopped_at, self.stopped = self.stops + 1, last, True
+                                      watcher=self.key, camera=self.camera.camera.name, found=results, photo_t=last):
+                    self.stopped = True
                     self.state = "stopped"
                     self.owner.publish()

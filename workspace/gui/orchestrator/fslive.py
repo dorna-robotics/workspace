@@ -48,6 +48,7 @@ import ctypes.util
 import errno
 import json
 import os
+import re
 import shutil
 import struct
 import threading
@@ -251,21 +252,41 @@ class Watcher:
 
 # ── Bytes out: a file, a folder as a zip ─────────────────────────────
 
+_RANGE = re.compile(r"bytes=(\d*)-(\d*)")      # one part; anything else gets the whole file
+
+
 async def send_file(handler: tornado.web.RequestHandler, path: Path, *,
                     inline: bool = False, ctype: Optional[str] = None) -> None:
     """Stream ``path`` in CHUNK pieces, each flushed before the next is
-    read: one chunk of memory per download."""
+    read: one chunk of memory per download. A ``Range`` is answered with
+    that part: how a browser plays and seeks a video."""
     handler.set_header("Content-Type", ctype or "application/octet-stream")
     if not inline:
         handler.set_header("Content-Disposition", f'attachment; filename="{path.name}"')
     size = (await _run(os.path.getsize, path))
-    handler.set_header("Content-Length", str(size))
+    start, end = 0, size
+    handler.set_header("Accept-Ranges", "bytes")
+    asked = _RANGE.fullmatch(handler.request.headers.get("Range", ""))
+    if asked and any(asked.groups()):
+        a, b = asked.groups()
+        start = int(a) if a else max(0, size - int(b))
+        end = min(size, int(b) + 1) if a and b else size
+        if start >= end:
+            handler.set_status(416)
+            handler.set_header("Content-Range", f"bytes */{size}")
+            return
+        handler.set_status(206)
+        handler.set_header("Content-Range", f"bytes {start}-{end - 1}/{size}")
+    handler.set_header("Content-Length", str(end - start))
     fp = await _run(open, path, "rb")
     try:
-        while True:
-            chunk = await _run(fp.read, CHUNK)
+        await _run(fp.seek, start)
+        left = end - start
+        while left:
+            chunk = await _run(fp.read, min(CHUNK, left))
             if not chunk:
                 break
+            left -= len(chunk)
             handler.write(chunk)
             await handler.flush()
     finally:

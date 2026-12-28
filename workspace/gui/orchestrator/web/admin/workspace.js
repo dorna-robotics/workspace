@@ -1106,23 +1106,32 @@ function applyOpState(payload) {
                   inst.detailBind ? _opValues[inst.detailBind] : undefined);
     }
   }
-  // ``watchers`` changes with every picture and is the platform's own:
-  // the project's screen is not redrawn for it.
-  if (payload.snapshot || [...Object.keys(payload.set || {}), ...(payload.unset || [])].some(k => k !== "watchers")) applyProjectHmiValues();
-  if (payload.snapshot || "watchers" in (payload.set || {}) || (payload.unset || []).includes("watchers")) renderWatchers();
+  // The Watch tab's two keys are the platform's own, and ``watchers``
+  // changes with every picture: the project's screen is not redrawn for them.
+  const changed = [...Object.keys(payload.set || {}), ...(payload.unset || [])];
+  const watch = k => k === "watchers" || k === "robot_stops";
+  if (payload.snapshot || !changed.every(watch)) applyProjectHmiValues();
+  if (payload.snapshot || changed.some(watch)) renderWatch();
   if (payload.snapshot || "notice" in (payload.set || {}) || (payload.unset || []).includes("notice")) {
     renderNotice();
   }
 }
 
-// ── Watcher tab (pendant) ───────────────────────────────────────────
-// ``watchers`` is the platform's rt.op key (workspace.bt.watcher): one
-// entry per watcher of the run. The section is there while the run has
-// any. The picture changes every second; the side panel is rebuilt only
-// when something it says changed, so a finger never loses its button.
-let _wtSel = null;          // the watcher shown
+// ── Watch tab (pendant) ─────────────────────────────────────────────
+// The Devices tab's shape: a list on the left, the selected one on the
+// right. In the list: LIVE, one entry per watcher of the run (rt.op
+// ``watchers``, workspace.bt.watcher), and THIS RUN, everything that
+// stopped the robot — a watcher, an alarm, a hit — newest first (GET
+// /stops, workspace.episode; rt.op ``robot_stops`` is a new number each
+// time they change). Each part is drawn only when what it says changed,
+// so a finger never loses its button and a video is not started again.
+let _wtSel = null;          // "w:<watcher>" | "s:<the stop's time>"
 let _wtEdit = null;         // {key, corners} while its area is drawn; the picture is held still
-let _wtSide = "", _wtPick = "";
+let _wtStops = [], _wtStopsN = null, _wtAsking = false;
+const _wtFolded = new Set();                // "live" | "stops"
+const _wtSig = {};
+const _wtPut = (id, html) => { if (_wtSig[id] !== html) { _wtSig[id] = html; $(id).innerHTML = html; } };
+const _wtBase = () => (_devicesUrl || "").replace(/\/$/, "");
 let _wtSrc = null, _wtLoading = false;      // the newest picture there is; one is on its way
 // One picture at a time, then the newest there is by then: on a slow
 // network the pictures come slower, never not at all.
@@ -1137,16 +1146,17 @@ for (const done of ["load", "error"]) $("wtImg").addEventListener(done, () => {
   _wtLoading = false;
   if (_wtShown()) _wtPicture(_wtSrc);
 });
-const _wtShown = () => _pendantMode && _pendantTab === "watcher";
-const _wtNow = () => { const l = _opValues.watchers || []; return l.find(w => w.key === _wtSel) || l[0] || null; };
+const _wtShown = () => _pendantMode && _pendantTab === "watch";
+const _wtLive = () => (_opValues.watchers || []).find(w => `w:${w.key}` === _wtSel) || null;
+const _wtStop = () => _wtStops.find(s => `s:${s.t}` === _wtSel) || null;
 const _wtLayer = roiLayer($("wtRoi"), {
-  size: () => _wtNow()?.size || null,
-  regions: () => _wtEdit ? (_wtEdit.corners.length ? [_wtEdit.corners] : []) : _wtNow()?.corners || [],
+  size: () => _wtLive()?.size || null,
+  regions: () => _wtEdit ? (_wtEdit.corners.length ? [_wtEdit.corners] : []) : _wtLive()?.corners || [],
   editable: () => !!_wtEdit,
-  change: (c) => { _wtEdit.corners = c; renderWatchers(); },
-  done: () => $("wtSide").querySelector('[data-wt-do="save"]').click(),
+  change: (c) => { _wtEdit.corners = c; renderWatch(); },
+  done: () => $("wtTop").querySelector('[data-wt-do="save"]').click(),
 });
-// state -> the pill, its word, what the panel says, what the empty stage says
+// a watcher's state -> its colour, its word, what the page says, what the empty stage says
 const WT_STATE = {
   starting: ["off", "Starting", "Finding the area to watch.", "Waiting for the first picture."],
   watching: ["ok", "Watching", "", "Waiting for the first picture."],
@@ -1155,71 +1165,119 @@ const WT_STATE = {
   down: ["bad", "Not watching", "", "No picture: the camera does not answer."],
   sim: ["sim", "Simulation", "", "The camera is simulated: nothing is watched."],
 };
-const WT_AREA = {
-  own: ["Drawn polygon", ""],
-  plates: ["Fixture plates", ""],
-  whole: ["Whole picture", "The fixture plates were not found. Draw the polygon."],
+
+// The run's stops, asked for when they changed and somebody looks.
+async function _wtAsk() {
+  const n = _opValues.robot_stops;
+  if (_wtAsking || n === undefined || n === _wtStopsN) return;
+  _wtAsking = true;
+  try {
+    const r = await (await fetch(`${_wtBase()}/stops`)).json();
+    _wtStops = r.stops.reverse(); _wtStopsN = r.n;
+  } catch { setTimeout(() => { if (_wtShown()) _wtAsk(); }, 1000); return; }
+  finally { _wtAsking = false; }
+  if (_wtShown()) renderWatch();
+}
+
+const _wtItem = (key, cls, name, sub) => `<div class="dv-item${key === _wtSel ? " sel" : ""}" role="tab" tabindex="0" aria-selected="${key === _wtSel}" data-wt="${escAttr(key)}">
+    ${cls ? `<span class="dot ${cls}"></span>` : ""}<div class="dv-it"><div class="nm">${escHtml(name)}</div><div class="sb">${escHtml(sub)}</div></div></div>`;
+// A foldable group of the list: its name, how many it holds, its items.
+const _wtGroup = (key, name, items, none) => {
+  const shut = _wtFolded.has(key);
+  return `<section class="wt-g"><button class="dv-gh" data-wt-fold="${key}" aria-expanded="${!shut}">${_dvChev(!shut)}<span>${name}</span><span class="n">${items.length}</span></button>
+    <div class="fold${shut ? " shut" : ""}"><div class="fold-in">${items.join("") || `<div class="dv-empty">${none}</div>`}</div></div></section>`;
 };
 
-function renderWatchers() {
-  const list = _opValues.watchers || [], w = _wtNow();
-  if ($("pendantTabWatcher").hidden !== !list.length) _applyPendantTab();
+const _wtList = () => _wtGroup("live", "Live", (_opValues.watchers || []).map(x =>
+      _wtItem(`w:${x.key}`, WT_STATE[x.state][0], x.name, WT_STATE[x.state][1])), "No watcher in this run")
+    + _wtGroup("stops", "Stops in this run", _wtStops.map(x => _wtItem(`s:${x.t}`, "", x.title,
+      `${DornaTime.clock(x.t, true)}${x.action ? ` · ${x.action}` : ""}`)), "No stops yet");
+
+function renderWatch() {
+  if (!_wtShown()) return;
+  _wtAsk();
+  const watchers = _opValues.watchers || [];
+  if (!_wtLive() && !_wtStop()) {
+    _wtSel = watchers.length ? `w:${watchers[0].key}` : _wtStops.length ? `s:${_wtStops[0].t}` : null;
+  }
+  const w = _wtLive(), s = _wtStop();
   if (_wtEdit && _wtEdit.key !== w?.key) _wtEdit = null;
-  if (!_wtShown() || !w) return;
+  _wtPut("wtItems", _wtList());
+  $("wtStage").hidden = !w;
+  $("wtClip").hidden = !s;
+  if (!s) _wtPut("wtClip", "");                  // the video ends with its page
+  if (w) _wtDrawLive(w);
+  else if (s) _wtDrawStop(s);
+  else {
+    _wtPut("wtTop", ""); _wtPut("wtFrom", "");
+    _wtPut("wtWhy", "Nothing has stopped the robot in this run.");
+  }
+}
 
-  const names = list.length < 2 ? "" : list.map(x =>
-    `<button role="tab" aria-selected="${x === w}" class="${x === w ? "on" : ""}" data-wt="${escAttr(x.key)}">${escHtml(x.name)}</button>`).join("");
-  if (names !== _wtPick) { _wtPick = names; $("wtPick").innerHTML = names; $("wtPick").hidden = !names; }
-
+function _wtDrawLive(w) {
   const [cls, word, says, none] = WT_STATE[w.state];
   const stage = $("wtStage");
   stage.classList.toggle("empty", !w.img);
   stage.classList.toggle("still", w.state === "off" || w.state === "down");
   $("wtNone").textContent = none;
-  if (w.size) $("wtPic").style.setProperty("--wt-ratio", (w.size[0] / w.size[1]).toFixed(4));
-  if (w.img && !_wtEdit) _wtPicture((_devicesUrl || "").replace(/\/$/, "") + w.img);
+  if (w.size) stage.style.setProperty("--wt-ratio", (w.size[0] / w.size[1]).toFixed(4));
+  if (w.img && !_wtEdit) _wtPicture(_wtBase() + w.img);
   _wtLayer.draw();
 
-  const [area, about] = WT_AREA[w.area] || ["Not found yet", ""];
   const n = _wtEdit?.corners.length;
   const icon = (d) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const areaCard = _wtEdit ? `<div><div class="k">Area</div><div class="v">${n} point${n === 1 ? "" : "s"}</div></div>
-      <div class="wt-why">Tap the picture to add a point. Drag a point to move it. Hold it to remove it.</div>
-      <div><button class="btn btn-primary" data-wt-do="save"${n >= 3 ? "" : " disabled"}>${icon('<polyline points="20 6 9 17 4 12"/>')}Save polygon</button></div>
-      <div class="wt-two"><button class="btn" data-wt-do="clear"${n ? "" : " disabled"}>Clear all</button>
-      <button class="btn" data-wt-do="cancel">Cancel</button></div>`
-    : `<div><div class="k">Area</div><div class="v">${area}</div></div>
-      ${about ? `<div class="wt-why"><span class="msg-mark sm" data-level="warn">!</span>${about}</div>` : ""}
-      <div><button class="btn" data-wt-do="edit"${w.img && w.size ? "" : " disabled"}>${icon('<path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/>')}Edit polygon</button></div>
-      ${w.area === "own" ? `<div><button class="btn" data-wt-do="plates">Use the fixture plates</button></div>` : ""}`;
-  const last = w.stopped_at ? new Date(w.stopped_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "None";
-  const html = `<div class="dv-top"><div class="dv-hd"><h2>${escHtml(w.name)}</h2>
-        <div class="meta"><span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span></div></div><div class="spacer"></div>
-      <label class="switch" title="Switch ${escAttr(w.name)} on or off"><input type="checkbox" data-wt-on aria-label="${escAttr(w.name)}"${w.on ? " checked" : ""}></label></div>
-    ${w.why || says ? `<div class="wt-why">${escHtml(w.why || says)}</div>` : ""}
-    ${w.state === "sim" ? "" : `<div class="dv-facts wt-area">${areaCard}</div>`}
-    ${_wtEdit ? "" : `<div class="dv-facts">
-      <div><div class="k">Stops</div><div class="v">${w.stops}</div></div>
-      <div><div class="k">Last stop</div><div class="v">${last}</div></div>
-      <div class="wide"><div class="k">Stops the robot after</div><div class="v">${w.confirm} photo${w.confirm === 1 ? "" : "s in a row"}</div></div></div>`}`;
-  if (html !== _wtSide) { _wtSide = html; $("wtSide").innerHTML = html; }
+  const buttons = _wtEdit ? `<button class="btn" data-wt-do="cancel">Cancel</button>
+      <button class="btn" data-wt-do="clear"${n ? "" : " disabled"}>Clear all</button>
+      <button class="btn btn-primary" data-wt-do="save"${n >= 3 ? "" : " disabled"}>${icon('<polyline points="20 6 9 17 4 12"/>')}Save polygon</button>`
+    : (w.state === "sim" ? "" : `${w.area === "own" ? `<button class="btn" data-wt-do="plates">Use the fixture plates</button>` : ""}
+      <button class="btn" data-wt-do="edit"${w.img && w.size ? "" : " disabled"}>${icon('<path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/>')}Edit polygon</button>`)
+      + `<label class="switch" title="Switch ${escAttr(w.name)} on or off"><input type="checkbox" data-wt-on aria-label="${escAttr(w.name)}"${w.on ? " checked" : ""}></label>`;
+  _wtPut("wtTop", `<div class="dv-hd"><h2>${escHtml(w.name)}</h2>
+      <div class="meta"><span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span></div></div><div class="spacer"></div><div class="wt-acts">${buttons}</div>`);
+  const why = _wtEdit ? "Tap the picture to add a point. Drag a point to move it. Hold it to remove it." : w.why || says;
+  _wtPut("wtWhy", escHtml(why) || (w.area === "whole" ? `<span class="msg-mark sm" data-level="warn">!</span>The fixture plates were not found: the whole picture is watched. Draw the polygon.` : ""));
+  _wtPut("wtFrom", "");
+}
+
+// One video: the watcher's own camera's, else the first camera's that has
+// one. What the other cameras saw is in Files.
+function _wtDrawStop(s) {
+  const cam = s.cameras.find(c => !c.error) || s.cameras[0];
+  const waiting = !s.resumed_at && _lastState === "PAUSED";
+  _wtPut("wtTop", `<div class="dv-hd"><h2>${escHtml(s.title)}</h2>
+      <div class="meta"><span class="id">${escHtml([DornaTime.clock(s.t, true), s.action,
+        s.resumed_at && `paused ${DornaTime.took(s.resumed_at - s.t)}, then ${s.answer}`].filter(Boolean).join(" · "))}</span></div></div>
+      <div class="spacer"></div>${waiting ? `<span class="pill warn"><span class="dot warn"></span>Waiting for you</span>` : ""}`);
+  _wtPut("wtWhy", cam?.error ? escHtml(`No video of this stop: ${cam.error}`) : "");
+  if (cam?.size) $("wtClip").style.setProperty("--wt-ratio", (cam.size[0] / cam.size[1]).toFixed(4));
+  $("wtClip").classList.toggle("empty", !cam?.video);
+  _wtPut("wtClip", cam?.video
+    ? `<div class="wt-pic"><video src="${escAttr(`${_wtBase()}/log/${s.folder}/${cam.video}`)}" controls autoplay loop muted playsinline></video></div>`
+    : `<div class="wt-none">${!cam ? "No camera recorded this stop." : cam.error ? "No picture." : "Saving the video…"}</div>`);
+  const type = _opComponents.find(x => x.name === cam?.name)?.type;
+  _wtPut("wtFrom", cam ? escHtml([cam.name, type].filter(Boolean).join(" · ")) : "");
 }
 
 async function _wtSend(key, body) {
   try { return await sendCmd("watcher", undefined, { key, ...body }); }
   catch (ex) { toast(ex.message, "warn"); return null; }
 }
-$("wtPick").addEventListener("click", e => {
+const _wtPick = e => {
+  const fold = e.target.closest("[data-wt-fold]");
+  if (fold) { _dvFlip(fold, _wtFolded, fold.dataset.wtFold, true); _wtSig.wtItems = _wtList(); return; }
   const b = e.target.closest("[data-wt]");
-  if (b) { _wtSel = b.dataset.wt; renderWatchers(); }
+  if (b && b.dataset.wt !== _wtSel) { _wtSel = b.dataset.wt; renderWatch(); }
+};
+$("wtItems").addEventListener("click", _wtPick);
+$("wtItems").addEventListener("keydown", e => { if (e.target.matches("[data-wt]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); _wtPick(e); } });
+$("wtTop").addEventListener("change", async e => {
+  const w = _wtLive();
+  if (!w || !e.target.matches("[data-wt-on]")) return;
+  await _wtSend(w.key, { on: e.target.checked });
+  delete _wtSig.wtTop; renderWatch();              // refused: back to what the run says
 });
-$("wtSide").addEventListener("change", async e => {
-  if (!e.target.matches("[data-wt-on]")) return;
-  await _wtSend(_wtNow().key, { on: e.target.checked });
-  _wtSide = ""; renderWatchers();                 // refused: back to what the run says
-});
-$("wtSide").addEventListener("click", async e => {
-  const b = e.target.closest("[data-wt-do]"), w = _wtNow();
+$("wtTop").addEventListener("click", async e => {
+  const b = e.target.closest("[data-wt-do]"), w = _wtLive();
   if (!b || !w) return;
   const act = b.dataset.wtDo;
   if (act === "edit") {
@@ -1238,9 +1296,9 @@ $("wtSide").addEventListener("click", async e => {
       _wtEdit = null;
       if (!r.saved) toast("Used for this run only: this detection has no config file to keep it in.", "warn");
     }
-    _wtSide = "";
+    delete _wtSig.wtTop;
   }
-  renderWatchers();
+  renderWatch();
 });
 
 // The section rail's Devices badge: how many of the Devices tab's dots
@@ -4217,16 +4275,14 @@ function _applyPendantTab() {
   else if (gated && launched && _pendantTab === "params") _pendantTab = "project";
   const is3d = _pendantTab === "3d";
   const isDevices = _pendantTab === "devices";
-  const watched = !!(_opValues.watchers || []).length;
-  if (_pendantTab === "watcher" && !watched) _pendantTab = "project";
-  const isWatcher = _pendantTab === "watcher";
+  const isWatch = _pendantTab === "watch";
   const isParams = _pendantTab === "params";
   document.querySelectorAll(".pendant-tab").forEach(t => {
     const on = t.dataset.ptab === _pendantTab;
     t.classList.toggle("active", on);
     t.setAttribute("aria-selected", on ? "true" : "false");
     const isP = t.dataset.ptab === "params";
-    t.hidden = t.dataset.ptab === "watcher" ? !watched : gated && launched && isP;
+    t.hidden = gated && launched && isP;
     const wait = gated && !launched && !isP;
     t.disabled = wait;
     t.setAttribute("aria-disabled", wait ? "true" : "false");
@@ -4243,15 +4299,16 @@ function _applyPendantTab() {
   // without one shows a note before launch; once up, the frame's ACTIVE
   // ROUTINE panel below. Parameters is the run setup before launch and,
   // frozen, what the run was started with after.
-  const isMain = !is3d && !isDevices && !isParams && !isWatcher;
+  const isMain = !is3d && !isDevices && !isParams && !isWatch;
   if (pp) pp.style.display = isParams ? "" : "none";
   if (hmi) hmi.style.display = (isMain && hasScreen) ? "" : "none";
   const idle = $("pendantMainIdle");
   if (idle) idle.style.display = (isMain && !hasScreen && !launched) ? "" : "none";
   if (pane) pane.style.display = is3d ? "" : "none";
   if (dev) dev.style.display = isDevices ? "" : "none";
-  $("pendantWatcherPane").style.display = isWatcher ? "" : "none";
-  if (isWatcher) renderWatchers();
+  $("pendantWatchPane").style.display = isWatch ? "" : "none";
+  if (isWatch) renderWatch();
+  else _wtPut("wtClip", "");                       // its video stops too
   // The Devices tab asks for facts only while it is on screen.
   const dvUp = _pendantMode && isDevices;
   if (dvUp !== _dvShown) { _dvShown = dvUp; dvVisible(dvUp); }
@@ -4370,6 +4427,7 @@ function updatePendantUI() {
   const variant = stateVariant(state);
   const running = isRunning(state);
   const launched = isLaunched(state);
+  renderWatch();                                   // a stop may be waiting for its answer
 
   // Status-coloured underline on the pendant's head row — the desktop
   // head row's rule (base.css .page-head[data-state]), same cue.

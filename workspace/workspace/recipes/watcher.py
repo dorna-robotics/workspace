@@ -19,7 +19,7 @@ class WatcherCamera(Recipe):
     ``confirm``           photos in a row that must show it
 
     THE AREA is the preset's ``roi`` when it has ``corners`` — written in
-    its config file, or drawn there in the pendant's Watcher section; else
+    its config file, or drawn there in the pendant's Watch section; else
     the fixture plates, where the camera sees them (:meth:`find_area`).
 
     It reads the photos the vision server already has in memory

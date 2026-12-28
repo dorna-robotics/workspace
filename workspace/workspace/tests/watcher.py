@@ -48,6 +48,7 @@ class Camera:
     simulation, confirm = False, 2
     hand = blink = broken = False
     n = 0
+    class camera: name = "inspection_oak_w_1"
     own, outlines, size, preset = None, [], [4000, 3000], {"config": "/p/vision/hand.yaml"}
     def find_area(self):
         self.outlines = [self.own["corners"]] if self.own else [[[0, 0], [9, 0], [9, 9]], [[5, 5], [8, 5], [8, 8]]]
