@@ -320,6 +320,7 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
   color: var(--text); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
 .dv-speed:focus-visible { outline: none; box-shadow: var(--glow); }
 .dv-speed:disabled { opacity: .5; cursor: default; }
+.dv-speed[hidden] { display: none; }
 [data-theme="light"] .dv-speed { background: rgba(0,0,0,0.07); }
 /* What gives way is measured, not a fixed width (dev.js fitBar): data-fit
    lists the steps the bar needed to fit, in this order. */
@@ -349,7 +350,6 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 /* Save (Scene): a dot while the builder holds changes not saved to the project */
 .dv-run .btn { flex: none; gap: var(--space-2); }
 .dv-run-note { font-size: var(--text-sm); font-weight: 600; color: var(--muted); padding: 0 var(--space-2); }
-.dv-launch .modal-body { max-height: min(70vh, 720px); overflow-y: auto; }
 
 /* the run controls, in the Run and Sandbox tabs' tools (dev.js setLaunch) */
 .dv-run { display: flex; align-items: center; gap: var(--space-2); flex: none; }
@@ -384,10 +384,10 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-about-text p, .dv-about-text ul, .dv-about-text ol { margin: 0 0 var(--space-2); }
 .dv-about-text ul, .dv-about-text ol { padding-left: 1.3em; }
 .dv-about-foot { font-size: var(--text-xs); color: var(--muted); line-height: 1.5; }
-.dv-launch-devs { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
-.dv-launch-devs .section-label { margin: 0; }
-.dv-launch-dev { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
-.dv-launch-dev .sb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-side-devs { display: grid; gap: var(--space-1); padding: 0 var(--space-4) var(--space-4); border-top: 1px solid var(--border2); }
+.dv-side-devs .dv-sbx-head { padding-inline: 0; }
+.dv-side-dev { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: var(--text-sm); }
+.dv-side-dev .sb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dv-run-slot { display: contents; }
 
 /* Sandbox: the tests on the left (the Devices list's grammar: .dv-items /

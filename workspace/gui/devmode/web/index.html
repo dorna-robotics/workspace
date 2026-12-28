@@ -106,8 +106,8 @@
             <button data-rv="project" title="The run screen the operator sees while the project runs">Main</button>
             <button data-rv="replay" title="Play back a recorded run in the 3D view">Replay</button>
           </div>
-          <!-- running the project: Launch (its parameters first), then Start, Pause, Park, Replan, Kill -->
-          <div class="dv-run-slot"><div class="dv-run" id="dvRun"></div></div>
+          <!-- the simulation's speed while a simulated run is up (Launch, Start... are the screens' own) -->
+          <div class="dv-run-slot"><select class="dv-speed" id="dvSpeed" hidden title="Simulation speed: how fast the run's time passes (not the arm's speed)" aria-label="Simulation speed"></select></div>
           <button class="btn" id="runView" aria-pressed="false" title="The bench in 3D beside the screen: the running project's live view once launched"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span>Show 3D</span></button>
         </div>
         <div class="dv-tools" data-for="calibration">
@@ -115,7 +115,6 @@
           <button class="btn" id="calView" aria-pressed="false" title="The bench in 3D beside the calibration page, following the real system"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span>Show 3D</span></button>
         </div>
         <div class="dv-tools" data-for="sandbox">
-          <!-- the run controls (#dvRun) move here on this tab: they run the test picked -->
           <div class="dv-run-slot"></div>
           <label class="switch" id="sbxSimSw" title="Every device simulated while the test runs, whatever the project's scene says"><input type="checkbox" id="sbxSim" aria-label="Simulation"/><span>Simulation</span></label>
           <button class="btn" id="sbxView" aria-pressed="false" title=""><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span>Show 3D</span></button>

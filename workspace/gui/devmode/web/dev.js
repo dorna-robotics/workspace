@@ -6,8 +6,7 @@
 // simulation switches), the workflow's description, and the builder's
 // Recipes and Replay, with the run controls on the bar.
 // Calibration is its own page; Sandbox holds the project's tests.
-import { apiFetch, esc, stateVariant, stateLabel, isLaunched, isBooting, isRunning, isStarted, canStart, deviceFaultGate, wireCommand, toast, notify, unnotify } from "/orchestrator/api.js";
-import { renderKwargsForm, readKwargsForm, validateKwargsForm } from "/orchestrator/kwargs.js";
+import { apiFetch, esc, stateVariant, stateLabel, isLaunched, toast, notify, unnotify } from "/orchestrator/api.js";
 import { openCameraWindow } from "/dev/camwin.js";
 import { openFileBrowser } from "/orchestrator/files.js";
 import { openGithub } from "/orchestrator/github.js";
@@ -61,8 +60,8 @@ function showTab(t) {
   history.replaceState(null, "", `?project=${encodeURIComponent(PROJECT)}#${t}`);
   setAiContext();
   // the run controls sit in the open tab's tools (Run: the project; Sandbox: the test picked)
-  $(`.dv-tools[data-for="${t}"] .dv-run-slot`)?.appendChild($("#dvRun"));
-  if (t === "run" || t === "sandbox") { runKey = ""; status = {}; pollStatus(); }
+  $(`.dv-tools[data-for="${t}"] .dv-run-slot`)?.appendChild($("#dvSpeed"));
+  if (t === "run" || t === "sandbox") { speedKey = ""; status = {}; pollStatus(); }
   ({ scene: openScene, run: openRun, calibration: openCalibration, sandbox: openSandbox })[t]();
   setCv();
   syncFrame();
@@ -789,6 +788,38 @@ async function loadAbout() {
         : `<div class="dv-about-foot">No description yet. Dorna AI writes one (workflow.md) when it builds or changes the workflow.</div>`}
     </div>`;
   el.querySelector("[data-about-ask]").onclick = askAbout;
+  renderSideDevs();
+}
+// beside Parameters, under Workflow: each device simulated or real, saved to
+// the project's scene (a launched project keeps the old setting until relaunched)
+function renderSideDevs() {
+  const el = $("#runAbout"), devs = (info?.components || []).filter(c => c.device);
+  el.querySelector(".dv-side-devs")?.remove();
+  if (!devs.length) return;
+  const box = document.createElement("div");
+  box.className = "dv-side-devs";
+  box.innerHTML = `<div class="dv-sbx-head"><div class="section-label">Devices</div></div>` + devs.map(c => {
+    const why = c.simulation && c.no_connection?.text;
+    return `<div class="dv-side-dev"><span class="sb">${esc(c.name)}</span>
+      ${why ? `<button class="btn" data-dev-conn="${esc(c.name)}" title="${esc(why)}">Set connection</button>` : ""}
+      <label class="switch" title="${esc(why ? `Can't switch to real: ${why}` : "Simulation, saved to the project's scene")}"><span>${c.simulation ? "Sim" : "Real"}</span>
+        <input type="checkbox" data-dev-sim="${esc(c.name)}" ${c.simulation ? "checked" : ""} ${why ? "disabled" : ""} aria-label="Simulate ${esc(c.name)}"/></label></div>`;
+  }).join("");
+  el.appendChild(box);
+  box.querySelectorAll("[data-dev-sim]").forEach(inp => inp.onchange = async () => {
+    const id = inp.dataset.devSim, on = inp.checked;
+    inp.disabled = true;
+    try {
+      const r = await post("/simulation", { components: [id], on });
+      if (r && r.ok === false) throw new Error(r.error || Object.values(r.errors || {}).join("; "));
+      const c = info.components.find(x => x.name === id);
+      if (c) c.simulation = on;
+      inp.previousElementSibling.textContent = on ? "Sim" : "Real";
+      if (r?.relaunch) toast("Saved. The launched project keeps the old setting until it is relaunched.", "info");
+    } catch (e) { inp.checked = !on; toast(`${id}: ${e.message || e}`, "bad"); }
+    inp.disabled = false;
+  });
+  box.querySelectorAll("[data-dev-conn]").forEach(b => b.onclick = () => window.__dvOpenSettings?.(b.dataset.devConn));
 }
 function askAbout() {
   const ai = window.aiChat;
@@ -1033,181 +1064,32 @@ async function ghDot() {
 }
 window.addEventListener("github-changed", ghDot);
 
-// ── Running the project: the bar's left end, on every tab ────────────
-// Launch (the run's parameters first, when the project has any), then the
-// run controls, as on the project page (workspace.js renderControls), on
-// the Run tab's bar beside every view of it (the screens, Recipes, Replay).
-// Park and Kill are hold-to-activate (wireCommand).
-const cmdApi = () => `/workspace/${encodeURIComponent(runName())}/cmd`;
-const sendCmd = (cmd, kwargs) => apiFetch(cmdApi(), { method: "POST", body: JSON.stringify(kwargs ? { cmd, kwargs } : { cmd }) });
-let runKey = "";
-function setLaunch(s) {
-  const st = String(s || "").toUpperCase(), booting = isBooting(st) || status._orch?.boot?.phase === "starting";
-  const up = isLaunched(st), parking = st === "PARKING", active = isRunning(st) || parking;
-  const key = `${runName()}|${st}|${booting}|${!!status.replan}|${status.speed_ok ? Number(status.speed) || 1 : ""}`;
-  if (key === runKey) return;
-  runKey = key;
-  const box = $("#dvRun");
-  box.innerHTML = "";
-  const add = (label, cmd, cls, opts = {}) => {
-    const b = document.createElement("button");
-    b.className = `btn ${cls || ""}`.trim();
-    b.innerHTML = `<span class="dv-blbl">${esc(label)}</span>`;
-    b.setAttribute("aria-label", label);
-    if (opts.title) b.title = opts.title;
-    if (opts.disabled) b.disabled = true;
-    wireCommand(b, cmd, opts.run || (async () => { await sendCmd(cmd); await pollStatus(); }));
-    box.appendChild(b);
-    return b;
-  };
-  if (st === "UNKNOWN" || !runName()) return;
-  if (booting) {
-    box.innerHTML = `<span class="dv-run-note">Starting…</span>`;
-    return;
-  }
-  if (!up) {
-    const b = document.createElement("button");
-    b.className = "btn btn-primary";
-    b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg><span class="dv-blbl">Launch</span>`;
-    b.title = tab === "sandbox" ? "Launch the test: set its parameters, then it is ready to Start" : "Launch the project: set its run parameters, then it is ready to Start";
-    b.setAttribute("aria-label", "Launch");
-    b.onclick = launchFlow;
-    box.appendChild(b);
-    return;
-  }
-  add(isStarted(st) ? "Resume" : "Start", "start", "btn-primary", { disabled: !canStart(st), run: async () => {
-    if (!await deviceFaultGate(runName(), isStarted(st) ? "Resume" : "Start")) return false;
-    let kw;
-    try { kw = (await apiFetch(`/workspace/${encodeURIComponent(runName())}/launch_config`)).kwargs_values; } catch (_) {}
-    await sendCmd("start", kw && Object.keys(kw).length ? kw : undefined);
-    await pollStatus();
-  } });
-  add("Pause", "pause", "", { disabled: !active });
-  add("Park", "park", "btn-warn", { disabled: !active || parking });
-  add("Replan", "replan", "", { disabled: !active, title: "Take items out of the run and plan again (its choice opens on the Main screen)", run: async () => {
-    // the Replan choice is the HMI's: on its Main screen, press its own Replan
-    goRunScreen();
-    const rb = hmiDoc()?.getElementById("pendantReplan");
-    rb && !rb.disabled ? rb.click() : toast("Replan isn't available right now", "warn");
-    return false;
-  } });
-  // Sim speed: how fast a simulation run's time passes (motion, device timing,
-  // waits). Only while everything is in sim; real hardware always runs at 1x.
-  if (status.speed_ok) {
-    const cur = Number(status.speed) || 1, sel = document.createElement("select");
-    sel.className = "dv-speed";
-    sel.title = "Simulation speed: how fast the run's time passes (not the arm's speed)";
-    sel.setAttribute("aria-label", "Simulation speed");
-    sel.innerHTML = SIM_SPEEDS.map((v) => `<option value="${v}"${v === cur ? " selected" : ""}>${v}x</option>`).join("");
-    sel.onchange = async () => {
-      sel.disabled = true;
-      try { await apiFetch(cmdApi(), { method: "POST", body: JSON.stringify({ cmd: "speed", speed: Number(sel.value) }) }); }
-      catch (e) { toast(`Speed: ${e.message || e}`, "bad"); }
-      runKey = "";
-      await pollStatus();
-    };
-    box.appendChild(sel);
-  }
-  add("Kill", "kill", "btn-danger", { title: "Stop the run and close the project's program (hold)" });
-}
+// ── Running the project ──────────────────────────────────────────────
+// Launch, Start, Pause, Park, Replan and Kill are the screens' own, as on the
+// tablet (Parameters' Set & Launch, the run bar under Main). The bar keeps the
+// simulation's speed: how fast a simulated run's time passes (motion, device
+// timing, waits); real hardware always runs at 1x.
 const SIM_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
-
-// Launch: the scene saved first if it has edits, then the run's parameters (the
-// project's own setup screen or the form from launch.yaml) over the page, then
-// launch. A project with no parameters launches straight away.
-let launchOv = null;
-async function launchFlow() {
-  if (sceneUnsaved() && !(await saveScene(true))) return;   // the scene saves itself; Launch makes sure
-  const who = runName();
-  let cfg;
-  try { cfg = await apiFetch(`/workspace/${encodeURIComponent(who)}/launch_config`); }
-  catch (e) { toast(`Couldn't read the run's parameters: ${e.message || e}`, "bad"); return; }
-  const schema = cfg.kwargs_schema || {};
-  const hasParams = !!schema._setup || Object.keys(schema).some((k) => !k.startsWith("_"));
-  const devs = who === PROJECT ? (info?.components || []).filter(c => c.device) : [];
-  if (!hasParams && !devs.length) return doLaunch(null, who);
-  if (!launchOv) {
-    launchOv = document.createElement("div");
-    launchOv.className = "modal-overlay";
-    launchOv.innerHTML = `<div class="modal dv-launch" role="dialog" aria-modal="true" aria-labelledby="dvLaunchTitle">
-        <div class="modal-head"><h3 id="dvLaunchTitle"></h3>
-          <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
-        <div class="modal-body"><div class="hint" id="dvLaunchHint"></div>
-          <div class="kwargs-form" id="dvLaunchForm"></div>
-          <div class="dv-launch-devs" id="dvLaunchDevs"></div></div>
-        <div class="modal-foot"><button class="btn" data-close>Cancel</button><div class="spacer"></div>
-          <button class="btn" id="dvLaunchReset">Reset all</button><button class="btn btn-primary" id="dvLaunchGo">Set &amp; Launch</button></div></div>`;
-    document.body.appendChild(launchOv);
-    const shut = () => launchOv.classList.remove("show");
-    launchOv.addEventListener("click", (e) => { if (e.target === launchOv || e.target.closest("[data-close]")) shut(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && launchOv.classList.contains("show")) shut(); });
-  }
-  const form = $("#dvLaunchForm");
-  $("#dvLaunchTitle").textContent = `Launch ${who === PROJECT ? info?.title || PROJECT : sbxTest()?.title || who}`;
-  form._kwargsSig = null;
-  form.hidden = !hasParams;
-  $("#dvLaunchReset").hidden = !hasParams;
-  $("#dvLaunchHint").textContent = hasParams
-    ? "Set the run's parameters and pick which devices are simulated. Set & Launch saves them and launches; then Start begins the run."
-    : "Pick which devices are simulated. Launch saves it and launches; then Start begins the run.";
-  if (hasParams) renderKwargsForm(form, schema, cfg.kwargs_values || {}, false, who);
-  renderLaunchDevs(devs);
-  $("#dvLaunchReset").onclick = () => { form._kwargsSig = null; renderKwargsForm(form, schema, {}, false, who); };
-  const go = $("#dvLaunchGo");
-  go.onclick = async () => {
-    const errs = hasParams ? validateKwargsForm(form, schema) : [];
-    if (errs.length) { toast(errs[0].key ? `${errs[0].message} (${errs[0].key})` : errs[0].message, "bad"); return; }
-    const vals = hasParams ? readKwargsForm(form) : null;
-    go.disabled = true; go.textContent = "Launching…"; form.inert = true;
-    try {
-      if (await doLaunch(vals, who)) launchOv.classList.remove("show");
-    } finally { go.disabled = false; go.textContent = hasParams ? "Set & Launch" : "Launch"; form.inert = false; }
-  };
-  go.textContent = hasParams ? "Set & Launch" : "Launch";
-  launchOv.classList.add("show");
+let speedKey = "";
+function setSpeed() {
+  const sel = $("#dvSpeed"), on = !!status.speed_ok, cur = Number(status.speed) || 1;
+  const key = `${runName()}|${on}|${cur}`;
+  if (key === speedKey) return;
+  speedKey = key;
+  sel.hidden = !on;
+  if (on) sel.innerHTML = SIM_SPEEDS.map((v) => `<option value="${v}"${v === cur ? " selected" : ""}>${v}x</option>`).join("");
 }
-// the Launch window's devices: each simulated or real, saved to the project's scene
-function renderLaunchDevs(devs) {
-  const box = $("#dvLaunchDevs");
-  box.hidden = !devs.length;
-  box.innerHTML = devs.length ? `<div class="section-label">Devices</div>` + devs.map(c => {
-    const why = c.simulation && c.no_connection?.text;
-    return `<div class="dv-launch-dev"><span class="sb">${esc(c.name)}</span>
-      ${why ? `<button class="btn" data-launch-conn="${esc(c.name)}" title="${esc(why)}">Set connection</button>` : ""}
-      <label class="switch" title="${esc(why ? `Can't switch to real: ${why}` : "Simulation, saved to the project's scene")}"><span>${c.simulation ? "Sim" : "Real"}</span>
-        <input type="checkbox" data-launch-sim="${esc(c.name)}" ${c.simulation ? "checked" : ""} ${why ? "disabled" : ""} aria-label="Simulate ${esc(c.name)}"/></label></div>`;
-  }).join("") : "";
-  box.querySelectorAll("[data-launch-sim]").forEach(inp => inp.onchange = async () => {
-    const id = inp.dataset.launchSim, on = inp.checked;
-    inp.disabled = true;
-    try {
-      const r = await post("/simulation", { components: [id], on });
-      if (r && r.ok === false) throw new Error(r.error || Object.values(r.errors || {}).join("; "));
-      const c = info.components.find(x => x.name === id);
-      if (c) c.simulation = on;
-      inp.previousElementSibling.textContent = on ? "Sim" : "Real";
-    } catch (e) { inp.checked = !on; toast(`${id}: ${e.message || e}`, "bad"); }
-    inp.disabled = false;
-  });
-  box.querySelectorAll("[data-launch-conn]").forEach(b => b.onclick = () => {
-    launchOv.classList.remove("show");
-    window.__dvOpenSettings?.(b.dataset.launchConn);
-  });
-}
-// the HMI's Launch (hosted): the scene saved first, then launched with the
-// parameters its Parameters screen set
-window.__dvLaunch = async () => {
-  if (sceneUnsaved() && !(await saveScene(true))) return false;
-  return doLaunch(null, PROJECT);
+$("#dvSpeed").onchange = async (e) => {
+  const sel = e.target;
+  sel.disabled = true;
+  try { await apiFetch(`/workspace/${encodeURIComponent(runName())}/cmd`, { method: "POST", body: JSON.stringify({ cmd: "speed", speed: Number(sel.value) }) }); }
+  catch (err) { toast(`Speed: ${err.message || err}`, "bad"); }
+  sel.disabled = false;
+  speedKey = "";
+  await pollStatus();
 };
-async function doLaunch(vals, who = runName()) {
-  try {
-    if (vals) await apiFetch(`/workspace/${encodeURIComponent(who)}/kwargs`, { method: "POST", body: JSON.stringify({ kwargs_values: vals }) });
-    await apiFetch(`/workspace/${encodeURIComponent(who)}/cmd`, { method: "POST", body: JSON.stringify({ cmd: "launch" }) });
-    await pollStatus();
-    return true;
-  } catch (e) { toast(`Not launched: ${e.message || e}`, "bad"); return false; }
-}
+// the screens' Set & Launch (hosted): the builder's scene edits saved first
+window.__dvSaveScene = async () => !sceneUnsaved() || !!(await saveScene(true));
 
 // The scene as last loaded or saved: Launch asks first when the builder holds edits not saved.
 // (sceneSnap is declared at the top: loadScene clears it)
@@ -1292,7 +1174,7 @@ function noConnection() {
 
 async function pollStatus() {
   const who = runName();
-  if (!who) { status = {}; setLaunch("UNKNOWN"); return; }
+  if (!who) { status = {}; setSpeed(); return; }
   let st;
   try { st = await apiFetch(`/workspace/${encodeURIComponent(who)}/status`); }
   catch (_) { st = { state: "UNKNOWN" }; }
@@ -1304,7 +1186,7 @@ async function pollStatus() {
   pill.className = `pill ${stateVariant(s)}`;
   pill.title = stateLabel(s);                 // a narrow bar shows the dot only
   pill.innerHTML = `<span class="dot ${stateVariant(s)}"></span><span>${esc(stateLabel(s))}</span>`;
-  setLaunch(s);
+  setSpeed();
   // launched or not: Run's Show 3D is the live view or the builder's
   const lk = `${isLaunched(s)}:${status._orch?.port || ""}`;
   if (lk !== liveKey) { liveKey = lk; if (cvOn[tab]) setCv(); if (tab === "sandbox") renderTests(); }
@@ -1436,7 +1318,7 @@ $("#sbxList").addEventListener("click", (e) => {
   if (!it || it.dataset.sbx === sbxSel) return;
   sbxSel = it.dataset.sbx;
   try { localStorage.setItem(`dv_sbx::${PROJECT}`, sbxSel); } catch (_) {}
-  runKey = ""; status = {};
+  speedKey = ""; status = {};
   renderTests();
   pollStatus();
 });

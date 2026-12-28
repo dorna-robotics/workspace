@@ -34,13 +34,10 @@
     /* Developer mode's HMI tab (?hosted=1): its bar names the project and its
        state, so the pendant's own head row goes too (two bars at most) */
     html.hosted:not(.embedded) .pendant-head { display: none !important; }
-    /* ...and it is for editing the project's two screens: Developer mode's bar
-       switches Main / Parameters, so the pendant's own rail (View, Devices,
-       the log) and its run bar are not here */
-    html.hosted:not(.embedded) .pendant-rail,
-    html.hosted:not(.embedded) .pendant-bar,
-    html.hosted:not(.embedded) #ppSetLaunch { display: none !important; }
-    /* (Launch is Developer mode's bar's; Set & Launch stays on the real operator screen) */
+    /* ...and Developer mode's bar switches Parameters / Main, so the pendant's
+       own rail (View, Devices, the log) is not here. Its run bar and Set &
+       Launch are, as on the tablet. */
+    html.hosted:not(.embedded) .pendant-rail { display: none !important; }
     /* Developer mode's Workflow panel is as wide as its Scene panel (the
        builder's side menu: the width dragged there, 340 px by default) */
     html.embedded .sidebar { width: var(--sbw, 340px) !important; min-width: var(--sbw, 340px) !important; max-width: none !important; }

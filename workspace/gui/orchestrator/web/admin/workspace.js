@@ -294,6 +294,9 @@ function mountParams(host, schema, values, frozen, wsName) {
       _invalidateLaunchConfig();
       try { _launchGate?.(); } catch (_) {}
       if (launch) {
+        // hosted in Developer mode: the builder's scene edits saved first
+        const save = (() => { try { return window.parent !== window && window.parent.__dvSaveScene; } catch (_) { return null; } })();
+        if (save && !(await save())) throw new Error("Not launched: the scene wasn't saved");
         await sendCmd("launch");
       }
       done();
