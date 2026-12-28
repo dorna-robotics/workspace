@@ -92,17 +92,18 @@
         </div>
         <div class="dv-sep"></div>
         <div class="dv-tools" data-for="scene">
+          <div class="seg" id="sceneSeg" role="tablist" aria-label="Scene view">
+            <button data-scv="scene" class="on" title="The scene's objects: add, move and set them">Objects</button>
+            <button data-scv="recipes" title="The project's recipes (recipes.j2): pick one to pose the arm at its reference">Recipes</button>
+          </div>
         </div>
         <div class="dv-tools" data-for="run">
           <select class="dv-select" id="runSel" aria-label="Run view">
-            <option value="project">Main</option><option value="params">Parameters</option><option value="devices">Devices</option><option value="workflow">Workflow</option><option value="recipes">Recipes</option><option value="replay">Replay</option>
+            <option value="params">Parameters</option><option value="project">Main</option><option value="replay">Replay</option>
           </select>
           <div class="seg" id="runSeg" role="tablist" aria-label="Run view">
-            <button data-rv="project" class="on" title="The run screen the operator sees while the project runs">Main</button>
-            <button data-rv="params" title="The setup screen the operator fills in before a run">Parameters</button>
-            <button data-rv="devices" title="The devices: simulated or real, their state, Recover and their controls">Devices</button>
-            <button data-rv="workflow" title="What the workflow does, in a few lines Dorna AI keeps up to date">Workflow</button>
-            <button data-rv="recipes" title="The project's recipes (recipes.j2): pick one to pose the arm at its reference">Recipes</button>
+            <button data-rv="params" class="on" title="The setup screen the operator fills in before a run, with what the workflow does beside it">Parameters</button>
+            <button data-rv="project" title="The run screen the operator sees while the project runs">Main</button>
             <button data-rv="replay" title="Play back a recorded run in the 3D view">Replay</button>
           </div>
           <!-- running the project: Launch (its parameters first), then Start, Pause, Park, Replan, Kill -->
@@ -114,11 +115,6 @@
           <button class="btn" id="calView" aria-pressed="false" title="The bench in 3D beside the calibration page, following the real system"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span>Show 3D</span></button>
         </div>
         <div class="dv-tools" data-for="sandbox">
-          <div class="seg" id="sbxSeg" role="tablist" aria-label="Test view">
-            <button data-sv="project" class="on" title="The test's run screen">Main</button>
-            <button data-sv="params" title="The test's settings, set before it runs">Parameters</button>
-            <button data-sv="devices" title="The devices while the test runs: their state, Recover and their controls">Devices</button>
-          </div>
           <!-- the run controls (#dvRun) move here on this tab: they run the test picked -->
           <div class="dv-run-slot"></div>
           <label class="switch" id="sbxSimSw" title="Every device simulated while the test runs, whatever the project's scene says"><input type="checkbox" id="sbxSim" aria-label="Simulation"/><span>Simulation</span></label>
@@ -149,8 +145,11 @@
       <!-- Run: the operator's screens (Main, Parameters, Devices), exactly as Open HMI
            shows them, and the workflow's description -->
       <section class="dv-pane" data-pane="run">
-        <iframe class="dv-frame" id="hmiFrame" title="HMI"></iframe>
-        <div class="dv-about" id="runAbout"></div>
+        <div class="dv-sbx dv-runp">
+          <!-- beside Parameters: what the workflow does (workflow.md, kept by Dorna AI) -->
+          <aside class="dv-sbx-side" id="runAbout"></aside>
+          <div class="dv-sbx-main"><iframe class="dv-frame" id="hmiFrame" title="HMI"></iframe></div>
+        </div>
       </section>
 
       <!-- Sandbox: the project's tests (sandbox/<slug>/) on the left, the one

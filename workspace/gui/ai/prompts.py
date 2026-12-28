@@ -28,7 +28,7 @@ LAUNCHED project keeps running the files it was launched with: when the project 
 that a relaunch puts the change into the run (and offer it when no job is running); when it is not launched, \
 say nothing about relaunching.
 - workflow.md (the project root) is the workflow in a few short lines for the person: what the run does, \
-in order, in plain words (the steps, the devices, what repeats), shown on the Run tab's Workflow view. \
+in order, in plain words (the steps, the devices, what repeats), shown beside the Run tab's Parameters. \
 Whenever you change the workflow (actions.py or the actions/ package, phases), write workflow.md again in \
 the same turn so it says what the run does now; the view marks it out of date when those files change \
 after it. No code, no class names, a dozen lines at most.

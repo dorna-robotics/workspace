@@ -127,7 +127,16 @@ addEventListener("resize", () => {
 // the 3D view alone (.sb-viewonly) beside a page.
 let sbReady = false, sbSel = null, thumbDone = false;
 let baseSig = "";         // the scene files as the builder loaded them (Save refuses on a mismatch)
-let side = null;          // "recipes" | "replay": Run's views in the builder
+let side = null;          // "replay": Run's view in the builder
+let scv = "scene";        // Scene's view: the builder's Objects or Recipes panel
+
+// Scene's switch: the builder's Objects panel or its Recipes panel
+function setScv(v) {
+  scv = v === "recipes" ? "recipes" : "scene";
+  $$("#sceneSeg button").forEach(b => b.classList.toggle("on", b.dataset.scv === scv));
+  syncFrame();
+}
+$$("#sceneSeg button").forEach(b => b.onclick = () => setScv(b.dataset.scv));
 
 async function openScene() {
   if (sbReady || !info) return;
@@ -145,7 +154,7 @@ function syncFrame() {
   // told so, its own Scene sidebar would show squeezed over the page, so it stays hidden
   frame.style.visibility = ready || tab === "scene" ? "" : "hidden";
   if (!ready) return;                                     // not loaded yet: its load handler calls again
-  const sd = tab === "run" ? side : null;
+  const sd = tab === "run" ? side : tab === "scene" && scv === "recipes" ? "recipes" : null;
   const want = sd || "scene";
   if (doc.documentElement.getAttribute("data-sbtab") !== want) doc.querySelector(`#sbTabs button[data-tab="${want}"]`)?.click();
   doc.documentElement.classList.toggle("sb-viewonly", tab !== "scene" && !sd);
@@ -702,9 +711,9 @@ document.addEventListener("change", e => {
 // project runs): Main, Parameters and Devices, its own tabs pressed from
 // the bar's switch. Workflow: what the run does, in a few lines Dorna AI
 // keeps (workflow.md). Recipes and Replay: the builder's panels.
-const RUN_VIEWS = ["project", "params", "devices", "workflow", "recipes", "replay"];
-const PTABS = ["project", "params", "devices"];       // the pendant's own tabs
-let rv = "project";
+const RUN_VIEWS = ["params", "project", "replay"];
+const PTABS = ["params", "project"];                  // the pendant's own tabs
+let rv = "params";
 try { if (RUN_VIEWS.includes(localStorage.getItem("dv_rv"))) rv = localStorage.getItem("dv_rv"); } catch (_) {}
 const pageUrl = () => `/orchestrator/workspace.html?name=${encodeURIComponent(PROJECT)}`;
 const hmiUrl = () => `${pageUrl()}&pendant=1&hosted=1`;
@@ -716,6 +725,7 @@ function loadHmi() {
 }
 function openRun() {
   loadHmi();
+  loadAbout();
   setView(rv, true);
 }
 function setView(v, force = false) {
@@ -724,12 +734,11 @@ function setView(v, force = false) {
   rv = v;
   try { localStorage.setItem("dv_rv", v); } catch (_) {}
   $("#dvMain").dataset.rv = v;
-  side = v === "recipes" || v === "replay" ? v : null;
+  side = v === "replay" ? v : null;
   if (side) openScene();
   $$("#runSeg button").forEach(b => b.classList.toggle("on", b.dataset.rv === v));
   $("#runSel").value = v;
   if (PTABS.includes(v)) hmiDoc()?.querySelector(`.pendant-tab[data-ptab="${v}"]`)?.click();
-  if (v === "workflow") loadAbout();
   setCv();
   showWfMsg();
 }
@@ -770,11 +779,10 @@ async function loadAbout() {
   try { d = await api("/workflow"); } catch (e) { d = { text: "", error: e.message }; }
   const stale = !!d.stale && !!d.text;
   const when = d.written ? window.DornaTime?.ago(d.written * 1000) || "" : "";
-  el.innerHTML = `<div class="dv-about-card${stale ? " is-stale" : ""}">
-      <div class="dv-about-head"><div class="section-label">Workflow</div>
-        ${stale ? `<span class="pill warn" title="The workflow's files changed after this was written">Out of date</span>` : ""}
-        <div class="spacer"></div>
-        <button class="btn" data-about-ask title="Dorna AI reads the workflow and writes this again">${d.text ? "Update" : "Write it"} with Dorna AI</button></div>
+  el.innerHTML = `<div class="dv-sbx-head"><div class="section-label">Workflow</div><div class="spacer"></div>
+      ${stale ? `<span class="pill warn" title="The workflow's files changed after this was written">Out of date</span>` : ""}
+      <button class="btn" data-about-ask title="Dorna AI reads the workflow and writes this again">${d.text ? "Update" : "Write it"}</button></div>
+    <div class="dv-about">
       ${d.error ? `<div class="dv-msg bad">${esc(d.error)}</div>`
         : d.text ? `<div class="dv-about-text">${mdHtml(d.text)}</div>
           <div class="dv-about-foot">Written by Dorna AI${when ? ` ${esc(when)}` : ""}. It writes this again each time it changes the workflow.</div>`
@@ -803,7 +811,7 @@ function mdHtml(md) {
     if ((m = /^(?:[-*]|(\d+)[.)])\s+(.*)/.exec(t))) {
       endPara();
       const kind = m[1] ? "ol" : "ul";
-      if (list !== kind) { endList(); html += `<${kind}>`; list = kind; }
+      if (list !== kind) { endList(); html += kind === "ol" && m[1] !== "1" ? `<ol start="${m[1]}">` : `<${kind}>`; list = kind; }
       html += `<li>${inline(m[2])}</li>`;
       continue;
     }
@@ -1116,15 +1124,17 @@ async function launchFlow() {
   catch (e) { toast(`Couldn't read the run's parameters: ${e.message || e}`, "bad"); return; }
   const schema = cfg.kwargs_schema || {};
   const hasParams = !!schema._setup || Object.keys(schema).some((k) => !k.startsWith("_"));
-  if (!hasParams) return doLaunch(null, who);
+  const devs = who === PROJECT ? (info?.components || []).filter(c => c.device) : [];
+  if (!hasParams && !devs.length) return doLaunch(null, who);
   if (!launchOv) {
     launchOv = document.createElement("div");
     launchOv.className = "modal-overlay";
     launchOv.innerHTML = `<div class="modal dv-launch" role="dialog" aria-modal="true" aria-labelledby="dvLaunchTitle">
         <div class="modal-head"><h3 id="dvLaunchTitle"></h3>
           <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
-        <div class="modal-body"><div class="hint">Set the run's parameters. Set &amp; Launch saves them and launches the project; then Start begins the run.</div>
-          <div class="kwargs-form" id="dvLaunchForm"></div></div>
+        <div class="modal-body"><div class="hint" id="dvLaunchHint"></div>
+          <div class="kwargs-form" id="dvLaunchForm"></div>
+          <div class="dv-launch-devs" id="dvLaunchDevs"></div></div>
         <div class="modal-foot"><button class="btn" data-close>Cancel</button><div class="spacer"></div>
           <button class="btn" id="dvLaunchReset">Reset all</button><button class="btn btn-primary" id="dvLaunchGo">Set &amp; Launch</button></div></div>`;
     document.body.appendChild(launchOv);
@@ -1135,19 +1145,54 @@ async function launchFlow() {
   const form = $("#dvLaunchForm");
   $("#dvLaunchTitle").textContent = `Launch ${who === PROJECT ? info?.title || PROJECT : sbxTest()?.title || who}`;
   form._kwargsSig = null;
-  renderKwargsForm(form, schema, cfg.kwargs_values || {}, false, who);
+  form.hidden = !hasParams;
+  $("#dvLaunchReset").hidden = !hasParams;
+  $("#dvLaunchHint").textContent = hasParams
+    ? "Set the run's parameters and pick which devices are simulated. Set & Launch saves them and launches; then Start begins the run."
+    : "Pick which devices are simulated. Launch saves it and launches; then Start begins the run.";
+  if (hasParams) renderKwargsForm(form, schema, cfg.kwargs_values || {}, false, who);
+  renderLaunchDevs(devs);
   $("#dvLaunchReset").onclick = () => { form._kwargsSig = null; renderKwargsForm(form, schema, {}, false, who); };
   const go = $("#dvLaunchGo");
   go.onclick = async () => {
-    const errs = validateKwargsForm(form, schema);
+    const errs = hasParams ? validateKwargsForm(form, schema) : [];
     if (errs.length) { toast(errs[0].key ? `${errs[0].message} (${errs[0].key})` : errs[0].message, "bad"); return; }
-    const vals = readKwargsForm(form);
+    const vals = hasParams ? readKwargsForm(form) : null;
     go.disabled = true; go.textContent = "Launching…"; form.inert = true;
     try {
       if (await doLaunch(vals, who)) launchOv.classList.remove("show");
-    } finally { go.disabled = false; go.innerHTML = "Set &amp; Launch"; form.inert = false; }
+    } finally { go.disabled = false; go.textContent = hasParams ? "Set & Launch" : "Launch"; form.inert = false; }
   };
+  go.textContent = hasParams ? "Set & Launch" : "Launch";
   launchOv.classList.add("show");
+}
+// the Launch window's devices: each simulated or real, saved to the project's scene
+function renderLaunchDevs(devs) {
+  const box = $("#dvLaunchDevs");
+  box.hidden = !devs.length;
+  box.innerHTML = devs.length ? `<div class="section-label">Devices</div>` + devs.map(c => {
+    const why = c.simulation && c.no_connection?.text;
+    return `<div class="dv-launch-dev"><span class="sb">${esc(c.name)}</span>
+      ${why ? `<button class="btn" data-launch-conn="${esc(c.name)}" title="${esc(why)}">Set connection</button>` : ""}
+      <label class="switch" title="${esc(why ? `Can't switch to real: ${why}` : "Simulation, saved to the project's scene")}"><span>${c.simulation ? "Sim" : "Real"}</span>
+        <input type="checkbox" data-launch-sim="${esc(c.name)}" ${c.simulation ? "checked" : ""} ${why ? "disabled" : ""} aria-label="Simulate ${esc(c.name)}"/></label></div>`;
+  }).join("") : "";
+  box.querySelectorAll("[data-launch-sim]").forEach(inp => inp.onchange = async () => {
+    const id = inp.dataset.launchSim, on = inp.checked;
+    inp.disabled = true;
+    try {
+      const r = await post("/simulation", { components: [id], on });
+      if (r && r.ok === false) throw new Error(r.error || Object.values(r.errors || {}).join("; "));
+      const c = info.components.find(x => x.name === id);
+      if (c) c.simulation = on;
+      inp.previousElementSibling.textContent = on ? "Sim" : "Real";
+    } catch (e) { inp.checked = !on; toast(`${id}: ${e.message || e}`, "bad"); }
+    inp.disabled = false;
+  });
+  box.querySelectorAll("[data-launch-conn]").forEach(b => b.onclick = () => {
+    launchOv.classList.remove("show");
+    window.__dvOpenSettings?.(b.dataset.launchConn);
+  });
 }
 // the HMI's Launch (hosted): the scene saved first, then launched with the
 // parameters its Parameters screen set
@@ -1289,12 +1334,13 @@ async function boot() {
   }
 }
 // #scene / #run / #calibration / #sandbox, and #run-<view> (a view of Run:
-// run-params, run-devices, run-workflow, run-recipes, run-replay): also when the
+// run-params, run-project, run-replay; scene-recipes): also when the
 // address changes on an open page (Dorna AI's open_page while the person is here)
 function goHash() {
   const [t, v] = location.hash.slice(1).split("-");
   if (!TABS.includes(t)) return false;
   if (t === "run" && v) { rv = RUN_VIEWS.includes(v) ? v : rv; }
+  if (t === "scene") { scv = v === "recipes" ? "recipes" : "scene"; $$("#sceneSeg button").forEach(b => b.classList.toggle("on", b.dataset.scv === scv)); }
   showTab(t);
   return true;
 }
@@ -1342,7 +1388,7 @@ function queueFit() { if (!fitQueued) { fitQueued = true; requestAnimationFrame(
 // test picked on the right, its screen as Run shows the project's; the
 // bar's run controls run the test picked. One of the project and its
 // tests runs at a time (the orchestrator refuses a second launch).
-let sbxTests = [], sbxSel = null, sbxView = "project";
+let sbxTests = [], sbxSel = null;
 try { sbxSel = localStorage.getItem(`dv_sbx::${PROJECT}`) || null; } catch (_) {}
 const sbxTest = () => sbxTests.find(t => t.slug === sbxSel) || null;
 const sbxDoc = () => { try { return $("#sbxFrame").contentDocument; } catch (_) { return null; } };
@@ -1409,15 +1455,12 @@ $("#sbxSim").onchange = async (e) => {
   renderTests();
 };
 
-// The test's own screens: the bar's switch presses its tabs, as Run's does.
+// The test's screen: its Main screen only (its settings are set in the Launch window).
 function sbxSync() {
   const d = sbxDoc(), on = d?.querySelector(".pendant-tab.active")?.dataset.ptab;
   if (!on) return;
-  if (!PTABS.includes(on)) { d.querySelector('.pendant-tab[data-ptab="project"]')?.click(); return; }
-  sbxView = on;
-  $$("#sbxSeg button").forEach(b => b.classList.toggle("on", b.dataset.sv === on));
+  if (on !== "project") d.querySelector('.pendant-tab[data-ptab="project"]')?.click();
 }
-$$("#sbxSeg button").forEach(b => b.onclick = () => { sbxDoc()?.querySelector(`.pendant-tab[data-ptab="${b.dataset.sv}"]`)?.click(); sbxSync(); });
 $("#sbxFrame").addEventListener("load", () => {
   const d = sbxDoc();
   const rail = d?.getElementById("pendantRail");

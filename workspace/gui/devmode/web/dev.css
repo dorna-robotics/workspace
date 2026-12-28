@@ -49,11 +49,11 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .dv-main:not([data-tab="run"]) [data-pane="run"],
 .dv-main:not([data-tab="calibration"]) [data-pane="calibration"],
 .dv-main:not([data-tab="sandbox"]) [data-pane="sandbox"],
-.dv-main[data-tab="run"]:is([data-rv="recipes"], [data-rv="replay"]) [data-pane="run"],
-.dv-main[data-tab="run"]:not([data-cv]):not([data-rv="recipes"]):not([data-rv="replay"]) .dv-view,
+.dv-main[data-tab="run"][data-rv="replay"] [data-pane="run"],
+.dv-main[data-tab="run"]:not([data-cv]):not([data-rv="replay"]) .dv-view,
 .dv-main:is([data-tab="calibration"], [data-tab="sandbox"]):not([data-cv]) .dv-view,
-.dv-main[data-rv="workflow"] #hmiFrame, .dv-main:not([data-rv="workflow"]) #runAbout,
-.dv-main[data-tab="run"]:is([data-rv="recipes"], [data-rv="replay"]) #runView,
+.dv-main:not([data-rv="params"]) #runAbout, .dv-main[data-cv] #runAbout,
+.dv-main[data-tab="run"][data-rv="replay"] #runView,
 .dv-main:not([data-live]) #liveFrame, .dv-main[data-live] #sbFrame { display: none; }
 .dv-toolbar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border2); background: var(--surface); flex-wrap: nowrap; min-width: 0; }
 .dv-toolbar .btn { min-height: 44px; }
@@ -377,19 +377,17 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 /* Run ▸ Workflow: what the run does, in a few lines Dorna AI keeps up to date
    (workflow.md). One card, the card grammar (§3.1): its rail amber while the
    files changed after it was written. */
-.dv-about { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-5) var(--space-6); }
-.dv-about-card { position: relative; max-width: 760px; margin: 0 auto; background: var(--surface); border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm); padding: var(--space-5) var(--space-6); display: flex; flex-direction: column; gap: var(--space-3); overflow: hidden; }
-.dv-about-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--surface3); }
-.dv-about-card.is-stale::before { background: var(--amber); }
-.dv-about-head { display: flex; align-items: center; gap: var(--space-3); }
-.dv-about-head .section-label { margin: 0; }
-.dv-about-head .spacer { flex: 1; }
-.dv-about-text { font-size: var(--text-md); line-height: 1.6; color: var(--text); }
-.dv-about-text h3 { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-lg); }
+.dv-main:is(:not([data-rv="params"]), [data-cv]) .dv-runp { grid-template-columns: minmax(0, 1fr); }
+.dv-about { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-4) var(--space-4); display: grid; align-content: start; gap: var(--space-3); }
+.dv-about-text { font-size: var(--text-sm); line-height: 1.55; color: var(--text); }
+.dv-about-text h3 { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-md); }
 .dv-about-text p, .dv-about-text ul, .dv-about-text ol { margin: 0 0 var(--space-2); }
-.dv-about-text ul, .dv-about-text ol { padding-left: 1.4em; }
-.dv-about-foot { font-size: var(--text-sm); color: var(--muted); }
+.dv-about-text ul, .dv-about-text ol { padding-left: 1.3em; }
+.dv-about-foot { font-size: var(--text-xs); color: var(--muted); line-height: 1.5; }
+.dv-launch-devs { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
+.dv-launch-devs .section-label { margin: 0; }
+.dv-launch-dev { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
+.dv-launch-dev .sb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dv-run-slot { display: contents; }
 
 /* Sandbox: the tests on the left (the Devices list's grammar: .dv-items /
