@@ -39,7 +39,7 @@ async function api(path, opts = {}) {
   });
   if (r.status === 401) { location.href = "/dev/"; throw new Error("login required"); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.ok === false) throw new Error(j.error || r.statusText);
+  if (!r.ok || j.ok === false) throw Object.assign(new Error(j.error || Object.values(j.errors || {}).join(" ") || r.statusText), { errors: j.errors });
   return j;
 }
 const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
@@ -799,9 +799,9 @@ function renderSideDevs() {
   const box = document.createElement("div");
   box.className = "dv-side-devs";
   box.innerHTML = `<div class="dv-sbx-head"><div class="section-label">Devices</div></div>` + devs.map(c => {
-    const why = c.simulation && c.no_connection?.text;
-    return `<div class="dv-side-dev"><span class="sb">${esc(c.name)}</span>
-      ${why ? `<button class="btn" data-dev-conn="${esc(c.name)}" title="${esc(why)}">Set connection</button>` : ""}
+    const why = c.simulation && (c.missing_connection?.text || c.no_connection?.text);
+    return `<div class="dv-side-dev"><span class="sb">${esc(c.name)}${why ? `<span class="dv-side-note">Not set for real</span>` : ""}</span>
+      ${why ? `<button class="btn" data-dev-conn="${esc(c.name)}" title="${esc(why)}">Set</button>` : ""}
       <label class="switch" title="${esc(why ? `Can't switch to real: ${why}` : "Simulation, saved to the project's scene")}"><span>${c.simulation ? "Sim" : "Real"}</span>
         <input type="checkbox" data-dev-sim="${esc(c.name)}" ${c.simulation ? "checked" : ""} ${why ? "disabled" : ""} aria-label="Simulate ${esc(c.name)}"/></label></div>`;
   }).join("");
@@ -816,7 +816,16 @@ function renderSideDevs() {
       if (c) c.simulation = on;
       inp.previousElementSibling.textContent = on ? "Sim" : "Real";
       if (r?.relaunch) toast("Saved. The launched project keeps the old setting until it is relaunched.", "info");
-    } catch (e) { inp.checked = !on; toast(`${id}: ${e.message || e}`, "bad"); }
+    } catch (e) {
+      inp.checked = !on;
+      // refused for real: its connection isn't set. Say so in its row, with the way to set it
+      const c = info.components.find(x => x.name === id);
+      if (!on && c && e.errors?.[id]) {
+        c.missing_connection = { text: e.errors[id] };
+        return renderSideDevs();
+      }
+      toast(`${id}: ${e.message || e}`, "bad");
+    }
     inp.disabled = false;
   });
   box.querySelectorAll("[data-dev-conn]").forEach(b => b.onclick = () => window.__dvOpenSettings?.(b.dataset.devConn));
