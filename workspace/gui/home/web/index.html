@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/vendor/base.css"/>
   <link rel="stylesheet" href="/vendor/nav.css"/>
   <link rel="stylesheet" href="/orchestrator/style.css"/>
+  <link rel="stylesheet" href="/vendor/account.css"/>
   <link rel="stylesheet" href="/home/home.css"/>
   <script src="/vendor/kbd.js" defer></script>
 </head>
@@ -45,86 +46,106 @@
 
   <!-- Import: a project somewhere (GitHub, a zip, this system) brought onto this page -->
   <div class="modal-overlay" id="importModal">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="imTitle">
       <div class="modal-head">
-        <h3>Import a project</h3>
-        <button class="btn btn-ghost btn-sm btn-icon" data-close title="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <h3 id="imTitle">Import project</h3>
+        <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
-      <div class="modal-body">
-        <div class="seg seg-fill im-kinds" role="tablist" id="importKinds">
+      <div class="modal-body hm-body">
+        <div class="seg seg-fill" role="tablist" id="importKinds" aria-label="Where the project is">
           <button class="active" data-kind="path" role="tab">On this system</button>
           <button data-kind="zip" role="tab">Zip file</button>
-          <button data-kind="git" role="tab">GitHub link</button>
+          <button data-kind="git" role="tab">GitHub</button>
         </div>
-        <div class="hint im-where">The project is copied into the projects folder, unless it is in the projects folder already.</div>
-        <label class="switch im-gh" id="imGhRow" hidden><input type="checkbox" id="imGh" checked/><span>Also save it to GitHub</span></label>
-        <div class="field" data-pane="git" hidden>
-          <label for="imUrl">Link to the project on GitHub</label>
-          <input class="input" id="imUrl" type="url" placeholder="https://github.com/owner/repo" autocomplete="off"/>
-          <div class="im-note" id="imNoteNew">This makes a new repository for the project in Dorna's GitHub. Your repository is only read, never changed: Get latest brings in its new changes, but anything changed or saved on this system goes to the new repository, not to yours.</div>
-          <div class="im-note" id="imNoteOrg" hidden>This repository is in Dorna's organization, so the project keeps using it: Get latest brings in its changes and Save to GitHub saves to it. No new repository is made.</div>
-          <label class="switch im-gh" id="imNewRepoRow" hidden><input type="checkbox" id="imNewRepo"/><span>Create a new repository for it instead</span></label>
+        <div class="set-sec" data-pane="path">
+          <div class="set-sec-l">Project</div>
+          <div class="set-group">
+            <div id="imList" class="im-list" role="radiogroup" aria-label="Project"></div>
+            <div class="set-row">
+              <div class="set-row-main"><div class="set-row-t">Somewhere else</div><div class="set-row-d">Find the project's folder on this system.</div></div>
+              <button type="button" class="btn" id="imBrowseBtn">Browse</button>
+            </div>
+          </div>
         </div>
-        <div class="field" data-pane="zip" hidden>
-          <div class="im-drop" id="imDrop">
-            <div class="im-drop-text">Drop a zip file here, or</div>
-            <div class="file-pick">
-              <button type="button" class="btn" id="imZipBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Choose zip file</span></button>
-              <span class="file-pick-name" id="imZipName">No file chosen</span>
+        <div class="set-sec" data-pane="zip" hidden>
+          <div class="set-sec-l">Project</div>
+          <div class="set-group im-drop" id="imDrop">
+            <div class="set-row">
+              <div class="set-row-main"><div class="set-row-t" id="imZipName"></div><div class="set-row-d" id="imZipSub"></div></div>
+              <button type="button" class="btn" id="imZipBtn"></button>
               <input id="imZip" type="file" accept=".zip,application/zip" hidden/>
             </div>
           </div>
-          <div class="hint">A zipped project folder: the folder that holds main.py and launch.yaml.</div>
         </div>
-        <div class="field" data-pane="path">
-          <label id="imPickLbl">Project</label>
-          <div class="vh-row im-pick-row">
-            <div class="vh-dd" id="imDd">
-              <button type="button" class="vh-btn" id="imDdBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="imPickLbl">
-                <span class="vh-txt"><span class="vh-t" id="imDdT">Looking in the projects folder…</span><span class="vh-m" id="imDdM"></span></span>
-                <span class="vh-chev"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span></button>
-              <ul class="vh-menu" id="imDdMenu" role="listbox" hidden></ul>
+        <div class="set-sec" data-pane="git" hidden>
+          <div class="set-sec-l">Project</div>
+          <div class="set-group">
+            <div class="set-row hm-row">
+              <label class="set-row-main" for="imUrl"><span class="set-row-t">Link</span><span class="set-row-d">The project's page on GitHub.</span></label>
+              <input class="input" id="imUrl" type="url" placeholder="https://github.com/owner/repo" autocomplete="off"/>
             </div>
-            <button type="button" class="btn" id="imBrowseBtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Browse…</button>
+            <label class="set-row" id="imNewRepoRow" hidden>
+              <span class="set-row-main"><span class="set-row-t">Make a separate copy on GitHub</span><span class="set-row-d">What you change here is then saved to the copy, not to this repository.</span></span>
+              <span class="switch"><input type="checkbox" role="switch" id="imNewRepo"/></span>
+            </label>
           </div>
-          <input type="hidden" id="imPath"/>
-          <div class="hint">The projects in the projects folder that aren't on this page. To import a project from anywhere else on this system, find its folder with Browse.</div>
+          <div class="hm-note" id="imNote"></div>
         </div>
-        <div class="field" id="imNameField">
-          <label for="imName">Name <span class="label-optional">(optional)</span></label>
-          <input class="input" id="imName" type="text" placeholder="The folder's name" autocomplete="off"/>
+        <div class="set-sec">
+          <div class="set-sec-l">Details</div>
+          <div class="set-group">
+            <div class="set-row hm-row">
+              <label class="set-row-main" for="imName"><span class="set-row-t">Name</span><span class="set-row-d">Optional.</span></label>
+              <input class="input" id="imName" type="text" placeholder="The folder's name" autocomplete="off"/>
+            </div>
+            <label class="set-row" id="imGhRow" hidden>
+              <span class="set-row-main"><span class="set-row-t">Save to GitHub</span><span class="set-row-d">Its first version goes there now. You can also do this later.</span></span>
+              <span class="switch"><input type="checkbox" role="switch" id="imGh" checked/></span>
+            </label>
+          </div>
         </div>
-        <div class="home-err" id="imErr" hidden></div>
+        <div class="home-err" id="imErr" role="alert" hidden></div>
       </div>
       <div class="modal-foot">
         <button class="btn" data-close>Cancel</button>
-        <button class="btn btn-primary" id="imGo">Import</button>
+        <button class="btn btn-primary" id="imGo">Import project</button>
       </div>
     </div>
   </div>
 
   <!-- New project -->
   <div class="modal-overlay" id="newModal">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="newTitle">
       <div class="modal-head">
-        <h3>New project</h3>
-        <button class="btn btn-ghost btn-sm btn-icon" data-close title="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <h3 id="newTitle">New project</h3>
+        <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
-      <div class="modal-body">
-        <div class="chassis-pick" id="chassisPick">
-          <button class="chassis-opt active" data-chassis="core_500"><b>Core 500</b><span>500 mm rail</span></button>
-          <button class="chassis-opt" data-chassis="core_1000"><b>Core 1000</b><span>1000 mm rail</span></button>
+      <div class="modal-body hm-body">
+        <div class="set-sec">
+          <div class="set-sec-l">System</div>
+          <div class="chassis-pick" id="chassisPick" role="radiogroup" aria-label="System">
+            <label class="chassis-opt"><span class="chassis-pic"><svg viewBox="0 0 200 92" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="54" y="74" width="92" height="10" rx="3"/><path d="M62 66h76"/><rect x="89" y="56" width="22" height="10" rx="2"/><path d="M100 56V38l22-14 16 10"/><circle cx="100" cy="38" r="4"/><circle cx="122" cy="24" r="4"/><path d="M138 34v8"/></svg></span><input type="radio" name="chassis" value="core_500" checked/><span class="chassis-t"><b>Core 500</b><span>500 mm rail</span></span></label>
+            <label class="chassis-opt"><span class="chassis-pic"><svg viewBox="0 0 200 92" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="10" y="74" width="180" height="10" rx="3"/><path d="M18 66h164"/><rect x="89" y="56" width="22" height="10" rx="2"/><path d="M100 56V38l22-14 16 10"/><circle cx="100" cy="38" r="4"/><circle cx="122" cy="24" r="4"/><path d="M138 34v8"/></svg></span><input type="radio" name="chassis" value="core_1000"/><span class="chassis-t"><b>Core 1000</b><span>1000 mm rail</span></span></label>
+          </div>
         </div>
-        <div class="field">
-          <label for="newName">Name <span class="label-optional">(optional)</span></label>
-          <input class="input" id="newName" type="text" placeholder="core500 (spaces are fine)" autocomplete="off"/>
+        <div class="set-sec">
+          <div class="set-sec-l">Details</div>
+          <div class="set-group">
+            <div class="set-row hm-row">
+              <label class="set-row-main" for="newName"><span class="set-row-t">Name</span><span class="set-row-d">Optional. Spaces are fine.</span></label>
+              <input class="input" id="newName" type="text" placeholder="core500" autocomplete="off"/>
+            </div>
+            <label class="set-row" id="newGhRow" hidden>
+              <span class="set-row-main"><span class="set-row-t">Save to GitHub</span><span class="set-row-d">Its first version goes there now. You can also do this later.</span></span>
+              <span class="switch"><input type="checkbox" role="switch" id="newGh" checked/></span>
+            </label>
+          </div>
         </div>
-        <label class="switch im-gh" id="newGhRow" hidden><input type="checkbox" id="newGh" checked/><span>Also save it to GitHub</span></label>
-        <div class="home-err" id="newErr" hidden></div>
+        <div class="home-err" id="newErr" role="alert" hidden></div>
       </div>
       <div class="modal-foot">
         <button class="btn" data-close>Cancel</button>
-        <button class="btn btn-primary" id="newGo">Create</button>
+        <button class="btn btn-primary" id="newGo">Create project</button>
       </div>
     </div>
   </div>
@@ -137,7 +158,7 @@
         <div class="spacer"></div>
         <button class="btn btn-ghost btn-sm btn-icon" data-close title="Close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
-      <div class="fb-purpose">A project folder holds main.py and launch.yaml. Open folders until you reach it, then choose it.</div>
+      <div class="fb-purpose">Open folders until you reach one marked Project, then choose it.</div>
       <div class="fb-bar">
         <button class="btn btn-sm" id="pickUp" title="Up a folder"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg> Up</button>
         <div class="fb-crumbs" id="pickCrumbs"></div>
@@ -154,16 +175,16 @@
 
   <!-- Rename: a person's Rename, never a stray tap -->
   <div class="modal-overlay" id="renModal">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="renTitle">
       <div class="modal-head">
         <h3 id="renTitle">Rename project</h3>
         <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="modal-body">
-        <div class="field">
-          <label for="renName">New name</label>
+        <div class="set-sec">
+          <label class="set-sec-l" for="renName">New name</label>
           <input class="input" id="renName" type="text" autocomplete="off" spellcheck="false"/>
-          <div class="hint">The folder and its GitHub repository get the new name too.</div>
+          <div class="hm-note">Its folder and its GitHub repository get the new name too.</div>
         </div>
         <div class="home-err" id="renErr" hidden></div>
       </div>
@@ -176,19 +197,22 @@
 
   <!-- Delete -->
   <div class="modal-overlay" id="delModal">
-    <div class="modal">
-      <div class="modal-head"><h3 id="delTitle">Delete project</h3></div>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="delTitle">
+      <div class="modal-head">
+        <h3 id="delTitle">Delete project</h3>
+        <button class="btn btn-ghost btn-icon" data-close title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
       <div class="modal-body">
         <div id="delText"></div>
-        <div class="field">
-          <label for="delName" id="delLabel">Type the project's name to confirm</label>
+        <div class="set-sec">
+          <label class="set-sec-l" for="delName" id="delLabel"></label>
           <input class="input" id="delName" type="text" autocomplete="off" spellcheck="false"/>
         </div>
         <div class="home-err" id="delErr" hidden></div>
       </div>
       <div class="modal-foot">
         <button class="btn" data-close>Cancel</button>
-        <button class="btn btn-danger" id="delGo" disabled>Delete</button>
+        <button class="btn btn-danger" id="delGo" disabled>Delete project</button>
       </div>
     </div>
   </div>

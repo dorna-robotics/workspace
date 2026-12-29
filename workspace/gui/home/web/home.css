@@ -106,13 +106,24 @@
 }
 .pc-foot .btn { min-height: 44px; }
 
-/* Empty state */
+/* Empty state: the two ways to add a project */
 .home-empty {
-  grid-column: 1 / -1; text-align: center; padding: 48px var(--space-5);
-  background: var(--surface); border-radius: var(--radius-lg); color: var(--muted);
+  grid-column: 1 / -1; text-align: center; padding: 56px var(--space-5) 64px;
+  background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius-lg);
 }
-.home-empty h3 { color: var(--text); font-size: var(--text-lg); margin-bottom: var(--space-2); }
-.home-empty .btn { margin-top: var(--space-5); min-height: 44px; }
+.home-empty h3 { font-size: var(--text-xl); font-weight: 700; margin: 0 0 var(--space-5); }
+.home-ways { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); max-width: 640px; margin: 0 auto; }
+.home-way {
+  display: grid; justify-items: start; align-content: start; gap: var(--space-1); padding: var(--space-5); text-align: left;
+  border: 1px solid var(--border2); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
+}
+html:not([data-theme="light"]) .home-way { background: var(--surface2); }
+.home-way:hover { border-color: var(--accent); background: var(--accent-dim); }
+.home-way:focus-visible { outline: none; box-shadow: var(--glow); }
+.home-way svg { margin-bottom: var(--space-3); }
+.home-way b { font-size: var(--text-lg); font-weight: 600; }
+.home-way span { color: var(--muted); font-size: var(--text-md); line-height: 1.45; }
 
 /* ── Card menu ─────────────────────────────────────────────────────── */
 .menu {
@@ -135,16 +146,30 @@
 /* ── Modals ─────────────────────────────────────────────────────────── */
 [data-pane][hidden] { display: none; }
 
+/* the windows' body: Settings' sections and rows (account.css) */
+.modal-body.hm-body { gap: var(--space-5); padding-block: var(--space-4); }
+.hm-body .set-row[hidden], .hm-body .set-sec[hidden] { display: none; }
+.hm-body label.set-row { cursor: pointer; }
+.hm-row .input { width: 340px; min-height: 44px; flex: none; }
+.modal .set-sec > .input { min-height: 44px; }
+.hm-note { padding: 0 2px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+/* New project: the two systems, each drawn */
 .chassis-pick { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
 .chassis-opt {
-  display: grid; gap: 2px; text-align: left; min-height: 72px;
-  padding: var(--space-4) var(--space-5); border-radius: var(--radius-md);
-  border: 1px solid var(--border2); background: var(--surface); color: var(--text);
-  font: inherit; cursor: pointer;
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--space-4); padding: var(--space-4);
+  border: 1px solid var(--border2); border-radius: var(--radius-md); cursor: pointer;
 }
-.chassis-opt b { font-size: var(--text-lg); }
-.chassis-opt span { color: var(--muted); font-size: var(--text-sm); }
-.chassis-opt.active { border-color: var(--accent); box-shadow: var(--glow); }
+.chassis-opt:hover { border-color: var(--border); }
+.chassis-opt:has(:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.chassis-opt:has(:focus-visible) { box-shadow: var(--glow); }
+.chassis-opt input { width: 20px; height: 20px; margin: 0 0 0 var(--space-2); accent-color: var(--accent); outline: none; }
+.chassis-pic { grid-column: 1 / -1; display: grid; place-items: center; height: 132px; border-radius: var(--radius-sm); background: var(--surface2); color: var(--muted); }
+.chassis-pic svg { height: 92px; max-width: 90%; }
+.chassis-opt:has(:checked) .chassis-pic { color: var(--text); }
+.chassis-t { display: grid; gap: 2px; }
+.chassis-t b { font-size: 14.5px; font-weight: 600; }
+.chassis-t > span { font-size: 13px; color: var(--muted); }
 
 .home-err {
   display: flex; gap: var(--space-3); align-items: flex-start;
@@ -154,9 +179,8 @@
 .home-err[hidden] { display: none; }
 .home-err::before { content: "!"; flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--red); color: var(--surface); font-weight: 700; font-size: var(--text-xs); display: grid; place-items: center; }
 .modal-foot .btn { min-height: 44px; }
-.del-name { font-family: var(--mono); font-weight: 600; user-select: all;
-  /* the label is drawn in capitals; the name must read exactly as it is typed */
-  text-transform: none; letter-spacing: 0; color: var(--text); }
+.del-name { font-family: var(--mono); font-weight: 600; user-select: all; color: var(--text); }
+#delLabel { gap: 6px; }
 
 .account-slot:empty { display: none; }
 
@@ -164,46 +188,31 @@
 @media (max-width: 640px) {
   .main { padding: var(--space-5) var(--space-5) var(--space-6); }
   .proj-grid { grid-template-columns: 1fr; gap: var(--space-4); }
-  .chassis-pick { grid-template-columns: 1fr; }
-  .seg { flex-direction: column; }
+  .home-ways { grid-template-columns: 1fr; }
+  .chassis-pic { height: 92px; }
+  .chassis-pic svg { height: 64px; }
+  .chassis-opt { padding: var(--space-3); gap: var(--space-2); }
+  .hm-row { flex-wrap: wrap; gap: var(--space-3); }
+  .hm-row .set-row-main { flex-basis: 100%; }
+  .hm-row .input { width: 100%; }
 }
 #ghUser { flex: 1; min-width: 0; min-height: 44px; }
 #ghPerm { min-height: 44px; flex-shrink: 0; }
 
-/* ── Import (#importModal, home.js importKinds … imGo) ─────────────── */
-.im-kinds > button { min-height: 44px; font-size: var(--text-md); }
-.im-gh { color: var(--text); font-size: var(--text-md); align-self: flex-start; min-height: 44px; }
-.im-where { margin-top: calc(-1 * var(--space-2)); }
-/* Zip: one drop area, the file picker in it */
-.im-drop { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-6) var(--space-4);
-  border: 2px dashed var(--border2); border-radius: var(--radius-md); background: var(--surface2); text-align: center; }
-.im-drop.over { border-color: var(--accent); background: var(--accent-dim); }
-.im-drop-text { font-size: var(--text-md); color: var(--text); }
-.im-drop .file-pick { justify-content: center; max-width: 100%; }
-.im-drop .file-pick-name { color: var(--text); }
-/* dark: these sit on surface2 (the .btn's own fill), lift them one step so they read */
-html:not([data-theme="light"]) :is(.im-drop) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
-html:not([data-theme="light"]) :is(.im-drop) .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
-/* .field / .btn set display, which beats the UA's [hidden] rule */
-#importModal [hidden] { display: none !important; }
+/* ── Import ────────────────────────────────────────────────────────── */
+/* one height while its tabs switch, so the window doesn't jump */
+#importModal > .modal { height: min(780px, calc(100dvh - 40px)); }
+.im-list { max-height: 226px; overflow-y: auto; }
+.im-list .set-row + .set-row { border-top: 1px solid var(--border2); }
+html:not([data-theme="light"]) .im-list .set-row + .set-row { border-color: var(--border); }
+.im-no { cursor: default !important; }
+.im-no .set-row-t { color: var(--muted); }
+.set-group.im-drop { border: 2px dashed var(--border); }
+.set-group.im-drop.over { border-color: var(--accent); background: var(--accent-dim); }
 
-/* GitHub link: what importing does to the person's own repository */
-.im-note { margin-top: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm);
-  background: var(--accent-dim); color: var(--text); font-size: var(--text-md); line-height: 1.45; }
-
-/* Import > On this system: the projects folder's projects (the version
-   history's dropdown) and Browse… (a window laid out like the Files window) */
-.im-pick-row .vh-dd { flex: 1; }
-.vh-item.dis { cursor: default; opacity: 0.6; }
-.vh-item.dis:hover, .vh-item.dis:focus { background: none; }
+/* Browse (a window laid out like the Files window) */
 .im-fb-row { grid-template-columns: 22px 1fr auto; min-height: 52px; }
 .fb-go { color: var(--muted); font-size: 20px; padding-right: var(--space-2); }
 .fb-empty { padding: var(--space-5) var(--space-3); color: var(--muted); font-size: var(--text-md); }
 #pickModal .fb-bar { gap: var(--space-3); }
-
-/* Import and New project: big, tablet-sized windows; Import keeps one height
-   while its tabs switch, so the window doesn't jump */
-#importModal > .modal, #newModal > .modal { width: min(1000px, calc(100vw - 40px)); }
-#importModal > .modal { min-height: min(640px, calc(100dvh - 40px)); }
-#importModal > .modal > .modal-body { flex: 1 1 auto; }
-#newModal .chassis-opt { min-height: 112px; align-content: center; gap: var(--space-1); }
+#pickModal .fb-purpose { padding: var(--space-4) var(--space-4) var(--space-2); font-size: var(--text-md); }

@@ -65,6 +65,7 @@
      overlay just dims with a flat semi-transparent fill. */
 }
 .modal-overlay.show { display: flex; }
+[data-theme="light"] .modal-overlay { background: rgba(20, 20, 30, .28); }   /* the shade behind Settings */
 .modal {
   /* tablet-sized: windows are read and tapped at arm's length */
   width: min(760px, 100%);

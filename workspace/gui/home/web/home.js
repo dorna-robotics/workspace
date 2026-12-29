@@ -47,8 +47,6 @@ async function refreshAccount() {
   if (next === loggedIn && document.body.dataset.account) return;
   loggedIn = next;
   document.body.dataset.account = loggedIn ? "in" : "out";
-  $("btnNew").hidden = !loggedIn;
-  $("btnImport").hidden = !loggedIn;
   cardHtml.clear();
   render();
   loadGhSummary();
@@ -94,6 +92,8 @@ async function applyStatuses(statuses) {
 
 // ---- icons ----
 const I = {
+  plus: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  import: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   // GitHub's own mark, as in Settings
   git: `<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`,
   dev: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
@@ -152,12 +152,18 @@ function cardInner(p) {
 // ---- render ----
 function render() {
   $("projCount").textContent = projects.length ? String(projects.length) : "";
+  $("btnNew").hidden = $("btnImport").hidden = !loggedIn || !projects.length;   // an empty page offers both itself
   if (!projects.length) {
-    if (!listed) return;                 // not "No projects yet" before the first listing is in
-    grid.innerHTML = `<div class="home-empty"><h3>No projects yet</h3>
-      <p>Start one for a Core 500 or Core 1000, or bring one in from GitHub, a zip or a folder with Import (top right).</p>
-      <button class="btn btn-primary" id="emptyNew">New project</button></div>`;
-    $("emptyNew")?.addEventListener("click", openNew);
+    if (!listed) return;                 // not the empty page before the first listing is in
+    if (!grid.querySelector(".home-empty")) {
+      grid.innerHTML = `<div class="home-empty"><h3>Add your first project</h3>
+        <div class="home-ways">
+          <button type="button" class="home-way" data-way="new">${I.plus}<b>New project</b><span>Start with an empty system.</span></button>
+          <button type="button" class="home-way" data-way="import">${I.import}<b>Import project</b><span>From this system, a zip file or GitHub.</span></button>
+        </div></div>`;
+      grid.querySelector('[data-way="new"]').onclick = openNew;
+      grid.querySelector('[data-way="import"]').onclick = openImport;
+    }
     cardHtml.clear();
     return;
   }
@@ -327,7 +333,7 @@ document.addEventListener("keydown", (e) => {
   const open = [...document.querySelectorAll(".modal-overlay.show")].filter((m) => m.id !== "ghModalOverlay").pop();
   if (open) open.classList.remove("show");
 });
-function showErr(id, msg) { const el = $(id); el.textContent = msg || ""; el.hidden = !msg; }
+function showErr(id, msg) { const el = $(id); el.textContent = msg || ""; el.hidden = !msg; if (msg) el.scrollIntoView({ block: "nearest" }); }
 async function busy(btn, label, fn) {
   const was = btn.textContent;
   btn.disabled = true; btn.textContent = label;
@@ -335,13 +341,14 @@ async function busy(btn, label, fn) {
 }
 
 // Import: the person's project is somewhere (this system, a zip, GitHub); it
-// comes onto this page. "On this system": a dropdown of the projects in the
-// projects folder not on the page yet (/home/api/found), and Browse… for a
+// comes onto this page. "On this system": the projects in the projects
+// folder not on the page yet (/home/api/found), and Browse for a
 // folder anywhere else, in a window laid out like the Files window.
 let importKind = "path";
 let imFoundLoaded = false;
 let imFound = [];           // the projects folder's projects not on the page
-let imOther = null;         // a folder chosen with Browse…: {name, path}
+let imPath = "";            // the one chosen
+let imOther = null;         // a folder chosen with Browse: {name, path}
 function imSync() {
   $("imGhRow").hidden = !loggedIn;
 }
@@ -361,80 +368,38 @@ function openImport() {
   imFoundLoaded = false;                      // the folder may have changed since
   setImportKind(importKind);
   showModal("importModal");
-  setTimeout(() => { const f = importKind === "git" ? $("imUrl") : importKind === "zip" ? $("imZipBtn") : $("imDdBtn"); if (f) f.focus(); }, 50);
+  document.querySelector("#importKinds .active").focus();
 }
 
-// the dropdown: the same one as the version history's
-const IM_TICK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
+// the list: one radio row per project, the browsed folder first
 function imPick(path) {
-  $("imPath").value = path || "";
-  const p = imOther && imOther.path === path ? imOther : imFound.find((x) => x.path === path);
-  if (p) {
-    $("imDdT").textContent = p.name;
-    $("imDdM").textContent = p === imOther ? p.path : p.where;
-    $("imName").placeholder = p.name;
-  } else {
-    $("imDdT").textContent = imFound.some((x) => x.ok) ? "Choose a project" : "No new projects in the projects folder";
-    $("imDdM").textContent = imFound.some((x) => x.ok) ? "" : "Press Browse… to choose a folder elsewhere";
-    $("imName").placeholder = "The folder's name";
-  }
-  imMenu();
+  imPath = path;
+  const rows = (imOther ? [{ ...imOther, ok: true, where: imOther.path }] : []).concat(imFound);
+  $("imName").placeholder = rows.find((p) => p.path === path)?.name || "The folder's name";
+  $("imList").innerHTML = rows.map((p) => `<label class="set-row set-choice${p.ok ? "" : " im-no"}">
+      <input type="radio" name="imPath" value="${esc(p.path)}"${p.path === path ? " checked" : ""}${p.ok ? "" : " disabled"}/>
+      <span class="set-row-main"><span class="set-row-t">${esc(p.name)}</span><span class="set-row-d">${esc(p.ok ? p.where : `Can't be imported: ${p.why}`)}</span></span></label>`).join("")
+    || imLine("No other projects in the projects folder.");
 }
-function imMenu() {
-  const cur = $("imPath").value;
-  const rows = (imOther ? [{ ...imOther, ok: true, where: imOther.path, other: true }] : []).concat(imFound);
-  $("imDdMenu").innerHTML = rows.length ? rows.map((p) => `<li role="option" class="vh-item${p.path === cur ? " on" : ""}${p.ok ? "" : " dis"}" data-path="${esc(p.path)}"
-      aria-selected="${p.path === cur}" aria-disabled="${!p.ok}" tabindex="-1">
-      <span class="vh-tick">${p.path === cur ? IM_TICK : ""}</span>
-      <span class="vh-txt"><span class="vh-t">${esc(p.name)}</span><span class="vh-m">${esc(p.ok ? p.where : p.why)}</span></span>
-      ${p.other ? `<span class="pill info">Browsed</span>` : p.ok ? "" : `<span class="pill warn">Can't import</span>`}</li>`).join("")
-    : `<li class="vh-item dis" aria-disabled="true"><span class="vh-txt"><span class="vh-m">No other projects in the projects folder.</span></span></li>`;
-}
-{
-  const dd = $("imDd"), btn = $("imDdBtn"), menu = $("imDdMenu");
-  const items = () => [...menu.querySelectorAll(".vh-item:not(.dis)")];
-  const outside = (e) => { if (!dd.contains(e.target)) shut(); };
-  function shut(focus) {
-    menu.hidden = true; btn.setAttribute("aria-expanded", "false"); dd.classList.remove("open");
-    document.removeEventListener("pointerdown", outside, true);
-    if (focus) btn.focus();
-  }
-  function open() {
-    menu.hidden = false; btn.setAttribute("aria-expanded", "true"); dd.classList.add("open");
-    document.addEventListener("pointerdown", outside, true);
-    const on = menu.querySelector(".on") || items()[0];
-    if (on) { on.scrollIntoView({ block: "nearest" }); on.focus(); }
-  }
-  btn.addEventListener("click", () => (menu.hidden ? open() : shut()));
-  btn.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } });
-  menu.addEventListener("click", (e) => {
-    const li = e.target.closest(".vh-item");
-    if (!li || li.classList.contains("dis")) return;
-    shut(true); showErr("imErr", ""); imPick(li.dataset.path);
-  });
-  menu.addEventListener("keydown", (e) => {
-    const it = items(), i = it.indexOf(document.activeElement);
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(true); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); it[Math.min(it.length - 1, i + 1)]?.focus(); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); it[Math.max(0, i - 1)]?.focus(); }
-    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); document.activeElement?.click(); }
-  });
-}
+const imLine = (t) => `<div class="set-row"><div class="set-row-d">${esc(t)}</div></div>`;
+$("imList").addEventListener("change", (e) => {
+  imPath = e.target.value;
+  $("imName").placeholder = e.target.closest("label").querySelector(".set-row-t").textContent;
+  showErr("imErr", "");
+});
 async function loadFound() {
   imFoundLoaded = true;
-  $("imDdBtn").disabled = true;
-  $("imDdT").textContent = "Looking in the projects folder…"; $("imDdM").textContent = "";
+  $("imList").innerHTML = imLine("Looking in the projects folder…");
   try {
     imFound = (await home("/found")).projects || [];
   } catch (e) {
     imFoundLoaded = false; imFound = [];
     showErr("imErr", `Couldn't look in the projects folder. ${String(e.message || e)}`);
-  } finally { $("imDdBtn").disabled = false; }
-  const keep = $("imPath").value;
-  imPick(imFound.some((x) => x.ok && x.path === keep) || (imOther && imOther.path === keep) ? keep : "");
+  }
+  imPick(imFound.some((x) => x.ok && x.path === imPath) || imOther?.path === imPath ? imPath : "");
 }
 
-// Browse…: any folder on this system (/home/api/browse), laid out like the Files window
+// Browse: any folder on this system (/home/api/browse), laid out like the Files window
 const PICK_FOLDER = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>`;
 let pickHere = null, pickSel = null;
 async function pickOpen(path) {
@@ -487,9 +452,11 @@ $("imBrowseBtn").onclick = () => { showModal("pickModal"); pickOpen(imOther?.pat
 // Zip: one file picker; the whole area also takes a dropped zip
 function imSetZip(f) {
   $("imZip")._file = f || null;
-  $("imZipName").textContent = f ? f.name : "No file chosen";
-  $("imZipBtn").querySelector("span").textContent = f ? "Choose another zip" : "Choose zip file";
+  $("imZipName").textContent = f ? f.name : "Drop a zip file here";
+  $("imZipSub").textContent = f ? "Ready to import." : "The project's folder, zipped.";
+  $("imZipBtn").textContent = f ? "Change file" : "Choose file";
 }
+imSetZip(null);
 $("imZipBtn").onclick = () => $("imZip").click();
 $("imZip").onchange = () => { imSetZip($("imZip").files[0]); showErr("imErr", ""); };
 const imDrop = $("imDrop");
@@ -503,15 +470,17 @@ imDrop.addEventListener("drop", (e) => {
 });
 
 // A link to a repository in Dorna's organization: the project keeps it, unless
-// "Create a new repository for it instead" is ticked (gui/orchestrator/github.py org_repo)
+// "Make a separate copy on GitHub" is on (gui/orchestrator/github.py org_repo)
 const ORG_URL_RE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)dorna-robotics\/[\w.-]+?(?:\.git)?\/?$/i;
 function imOrgLink() { return ORG_URL_RE.test($("imUrl").value.trim()); }
 function imSyncOrg() {
   const org = imOrgLink(), fresh = org && $("imNewRepo").checked;
   $("imNewRepoRow").hidden = !org;
-  $("imNoteOrg").hidden = !org || fresh;
-  $("imNoteNew").hidden = org && !fresh;
+  $("imNote").textContent = org && !fresh
+    ? "This is one of Dorna's repositories. The project keeps using it, so what you change here is saved to it."
+    : "The original is only read, never changed. What you change here is saved to a new repository in Dorna's GitHub.";
 }
+imSyncOrg();
 $("imUrl").addEventListener("input", imSyncOrg);
 $("imNewRepo").addEventListener("change", imSyncOrg);
 
@@ -523,7 +492,8 @@ async function imImport(send) {
   try {
     const r = await send();
     hideModal("importModal");
-    ["imUrl", "imPath", "imName"].forEach((id) => { $(id).value = ""; });
+    ["imUrl", "imName"].forEach((id) => { $(id).value = ""; });
+    imPath = "";
     $("imZip").value = ""; imSetZip(null);
     imOther = null; imFoundLoaded = false;
     const names = (r.added || []).map((a) => a.name).join(", ");
@@ -553,27 +523,22 @@ $("imGo").addEventListener("click", () => busy($("imGo"), "Importing…", async 
     const new_repo = imOrgLink() && $("imNewRepo").checked;
     return imImport(() => home("/import/git", { method: "POST", body: JSON.stringify({ url, name, save_to_github, new_repo }) }));
   }
-  const path = $("imPath").value.trim();
-  if (!path) { showErr("imErr", "Choose a project from the list, or press Browse… to find its folder."); return; }
-  return imImport(() => home("/import/path", { method: "POST", body: JSON.stringify({ path, name, save_to_github }) }));
+  if (!imPath) { showErr("imErr", "Choose a project from the list, or press Browse to find its folder."); return; }
+  return imImport(() => home("/import/path", { method: "POST", body: JSON.stringify({ path: imPath, name, save_to_github }) }));
 }));
 
 // New project: Core 500 / Core 1000
-let chassis = "core_500";
-$("chassisPick").addEventListener("click", (e) => {
-  const b = e.target.closest(".chassis-opt");
-  if (!b) return;
-  chassis = b.dataset.chassis;
-  document.querySelectorAll(".chassis-opt").forEach((o) => o.classList.toggle("active", o === b));
-  $("newName").placeholder = chassis.replace("_", "");
-});
-function openNew() { showErr("newErr", ""); $("newGhRow").hidden = !loggedIn; showModal("newModal"); }
+const chassis = () => document.querySelector('[name="chassis"]:checked').value;
+$("chassisPick").addEventListener("change", () => { $("newName").placeholder = chassis().replace("_", ""); });
+function openNew() { showErr("newErr", ""); $("newGhRow").hidden = !loggedIn; showModal("newModal"); document.querySelector('[name="chassis"]:checked').focus(); }
 $("btnNew").addEventListener("click", openNew);
+for (const [field, go] of [["newName", "newGo"], ["imName", "imGo"], ["imUrl", "imGo"]])
+  $(field).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $(go).click(); } });
 $("newGo").addEventListener("click", () => busy($("newGo"), "Creating…", async () => {
   showErr("newErr", "");
   try {
     const gh = loggedIn && $("newGh").checked;
-    const r = await home("/new", { method: "POST", body: JSON.stringify({ chassis, name: $("newName").value.trim(), save_to_github: gh }) });
+    const r = await home("/new", { method: "POST", body: JSON.stringify({ chassis: chassis(), name: $("newName").value.trim(), save_to_github: gh }) });
     hideModal("newModal");
     $("newName").value = "";
     // a new project starts at its scene

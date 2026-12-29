@@ -150,6 +150,8 @@ a:hover { color: var(--accent-h); }
 .switch input:focus-visible { outline: none; box-shadow: var(--glow); }
 .switch input:disabled { opacity: 0.5; cursor: not-allowed; }
 .switch.locked, .switch.locked input { cursor: not-allowed; }
+/* dark: an unchosen radio is a dark circle, not a white one */
+html:not([data-theme="light"]) input[type="radio"] { color-scheme: dark; }
 .switch-sm { min-height: 0; gap: var(--space-2); font-size: var(--text-xs); }
 .switch-sm input { width: 34px; height: 20px; border-radius: 10px; }
 .switch-sm input::after { top: 2px; left: 2px; width: 16px; height: 16px; }
