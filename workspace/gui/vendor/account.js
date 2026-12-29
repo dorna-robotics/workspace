@@ -550,9 +550,7 @@
       if (p.status === "pending" || p.ok === false && !p.status) { ghFlow.timer = setTimeout(poll, every); return; }
       const done = p.status === "ok";
       stopGitHub();
-      if (!done) ghErr = p.error ? (/linked to another Dorna account/.test(p.error)
-          ? p.error + " Remove it on that system under Settings, Account, GitHub, then link it here."
-          : p.error) : p.status === "denied" ? "GitHub linking was cancelled." : "The code expired. Try again.";
+      if (!done) ghErr = p.error ? p.error : p.status === "denied" ? "GitHub linking was cancelled." : "The code expired. Try again.";
       if (done && status && p.github_links) { status.github_links = p.github_links; status.github = p.github || status.github; }
       toast(done ? `${p.login} linked. Accept GitHub's invitations to see your projects there`
         : p.error || (p.status === "denied" ? "GitHub linking was cancelled" : "The code expired. Try again"), done ? "ok" : "bad");
