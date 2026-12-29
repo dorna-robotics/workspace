@@ -3,9 +3,9 @@
 // random sys-… string) sits at the bottom of the left nav and opens
 // Settings, a large modal with tabs down the side: System (its ID, online or
 // not), Updates (the System page's upgrade, drawn by /orchestrator/system.js),
-// LED (the camera frame's lights, drawn by /vendor/lights.js), Account (its
-// GitHub accounts), AI (Claude Code on this system: a Claude account or an API
-// key; the Dorna AI usage), Appearance.
+// Account (its GitHub accounts), AI (Claude Code on this system: a Claude
+// account or an API key; the Dorna AI usage), Appearance (the theme, the white
+// light over the bench).
 // Pages without the left nav get it in their top bar (.topbar-actions), or
 // a fixed corner when a page has neither. Other scripts read
 // window.dornaAccount and listen for the "account-status" event.
@@ -165,6 +165,21 @@
     ["motion", "Ask only when the arm moves", "Only launching, starting, resuming, parking or stopping a project waits for your approval."],
     ["none", "Never ask", "Everything runs without approval, arm moves included. Stay at the system."],
   ];
+  // the white light over the bench (gui/orchestrator/light.py): null until asked
+  let light = null;
+  async function loadLight() {
+    try { light = await (await fetch("/api/light", { headers: hdrs(), cache: "no-store" })).json(); } catch (_) {}
+    if (settingsEl && tab === "look") paintSettings();
+  }
+  async function switchLight(on) {
+    try {
+      const r = await fetch("/api/light", { method: "POST", headers: hdrs(), body: JSON.stringify({ on }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.statusText);
+      light = j;
+    } catch (e) { toast("The light did not change: " + e.message, "bad"); }
+    if (settingsEl && tab === "look") paintSettings();
+  }
   let approvals = null;
   async function loadApprovals() {
     try {
@@ -190,44 +205,38 @@
     account: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>`,
     updates: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>`,
     ai: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>`,
-    led: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>`,
     look: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/></svg>`,
   };
-  // the system itself, then its accounts and AI, then this browser's look
-  const TABS = [["system", "System"], ["updates", "Updates"], ["led", "LED"], ["account", "Account"], ["ai", "AI"], ["look", "Appearance"]];
-  let settingsEl = null, tab = "system", painted = null, tabMod = null;
+  // the system itself, then its accounts and AI, then the look
+  const TABS = [["system", "System"], ["updates", "Updates"], ["account", "Account"], ["ai", "AI"], ["look", "Appearance"]];
+  let settingsEl = null, tab = "system", painted = null, sysMod = null;
 
-  // Tabs that draw (and poll) themselves: a module with mount(el) / unmount(), loaded when opened
-  const TAB_MODS = {
-    updates: { js: "/orchestrator/system.js", css: "/orchestrator/system.css" },
-    led: { js: "/vendor/lights.js", css: "/vendor/lights.css" },
-  };
-  function unmountTab() { tabMod?.unmount(); tabMod = null; }
-  async function mountTab(el) {
-    const which = tab;
-    css(TAB_MODS[which].css);
+  // Updates: the System page's views (/orchestrator/system.js), mounted in the tab
+  function unmountUpdates() { if (sysMod) { try { sysMod.unmount(); } catch (_) {} } }
+  async function mountUpdates(el) {
+    css("/orchestrator/system.css");
     try {
-      if (which === "updates" && !window.DornaTime) await new Promise((res, rej) => {   // system.js formats times with it
+      if (!window.DornaTime) await new Promise((res, rej) => {   // system.js formats times with it
         const sc = document.createElement("script");
         sc.src = "/vendor/time.js"; sc.onload = res; sc.onerror = () => rej(new Error("time.js didn't load"));
         document.head.appendChild(sc);
       });
-      const m = await import(TAB_MODS[which].js);
-      if (document.body.contains(el)) { tabMod = m; m.mount(el); }
+      sysMod = sysMod || await import("/orchestrator/system.js");
+      if (settingsEl && tab === "updates" && document.body.contains(el)) sysMod.mount(el);
     } catch (e) {
-      el.innerHTML = sec("Status", row("Couldn't load this page", esc(e.message || e)));
+      el.innerHTML = sec("Status", row("Couldn't load updates", esc(e.message || e)));
     }
   }
 
   function closeSettings() {
     stopClaudePoll();
-    unmountTab(); painted = null; settingsEl?.remove(); settingsEl = null; }
+    if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
   function openSettings(which) {
     closeSettings();
     if (which) tab = which;
     cl = null;                                       // the Claude row asks again
     clKeyOpen = clPick = false; clErr = clTyped = "";
-    loadApprovals();
+    loadApprovals(); loadLight();
     const ov = document.createElement("div");
     ov.className = "set-overlay";
     ov.innerHTML = `<div class="set-modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
@@ -242,7 +251,7 @@
     settingsEl = ov;
     ov.addEventListener("pointerdown", (e) => { if (e.target === ov) closeSettings(); });
     ov.querySelector(".set-x").onclick = closeSettings;
-    ov.querySelectorAll(".set-tab").forEach((b) => { b.onclick = () => { tab = b.dataset.tab; paintSettings(); }; });
+    ov.querySelectorAll(".set-tab").forEach((b) => { b.onclick = () => { tab = b.dataset.tab; paintSettings(); if (tab === "look") loadLight(); }; });
     paintSettings();
     ov.querySelector(`.set-tab[data-tab="${tab}"]`)?.focus({ preventScroll: true });
     refresh(true);                                   // the latest usage
@@ -259,10 +268,11 @@
     const n = ov.querySelector(".set-tab-n");
     if (n) { n.hidden = !updates; n.textContent = updates || ""; }
     const main = ov.querySelector(".set-main");
-    // Updates and LED draw themselves: leave them be on a status refresh; the same for AI while a sign-in code or an API key is being typed
-    if (TAB_MODS[tab] && painted === tab) return;
+    // Updates draws itself (and polls during an upgrade): leave it be on a status
+    // refresh; the same for AI while a sign-in code or an API key is being typed
+    if (tab === "updates" && painted === "updates") return;
     if (tab === "ai" && painted === "ai" && main.contains(document.activeElement) && document.activeElement.matches(".set-cl-form input")) return;
-    unmountTab();
+    if (painted === "updates") unmountUpdates();
     painted = tab;
     main.scrollTop = 0;
     if (tab === "system") {
@@ -307,9 +317,9 @@
         toast(`${login} removed. It no longer has this system's projects on GitHub`, "ok");
         paintSettings();
       }));
-    } else if (TAB_MODS[tab]) {
-      main.innerHTML = title(TABS.find((x) => x[0] === tab)[1]) + `<div class="set-sys"></div>`;
-      mountTab(main.querySelector(".set-sys"));
+    } else if (tab === "updates") {
+      main.innerHTML = title("Updates") + `<div class="set-sys"></div>`;
+      mountUpdates(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
       main.innerHTML = title("AI") + sec("Claude", claudeSection(), cl && cl.version ? "Claude Code " + esc(cl.version) : "")
         + sec("Approvals", APPROVALS.map(([v, t, d]) => `
@@ -323,7 +333,10 @@
       const cur = document.documentElement.getAttribute("data-theme") || "light";
       main.innerHTML = title("Appearance") + sec("Theme", `<div class="set-themes" role="radiogroup" aria-label="Theme">
         ${[["light", "Light"], ["dark", "Dark"]].map(([v, t]) => `<button type="button" role="radio" aria-checked="${cur === v}" class="set-theme${cur === v ? " on" : ""}" data-theme-pick="${v}">
-          <span class="set-theme-prev ${v}"><i></i><i></i><i></i></span><span>${t}</span></button>`).join("")}</div>`);
+          <span class="set-theme-prev ${v}"><i></i><i></i><i></i></span><span>${t}</span></button>`).join("")}</div>`)
+        + (light && light.found ? sec("Lights", row("White light", "The work light over the bench",
+          `<label class="switch"><input type="checkbox" role="switch" class="set-light" aria-label="White light"${light.on ? " checked" : ""}/></label>`)) : "");
+      main.querySelector(".set-light")?.addEventListener("change", (e) => { e.target.disabled = true; switchLight(e.target.checked); });
       main.querySelectorAll(".set-theme").forEach((b) => {
         b.onclick = () => {
           if (typeof window.setTheme === "function") window.setTheme(b.dataset.themePick);

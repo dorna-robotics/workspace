@@ -1,9 +1,0 @@
-/* Settings → LED (lights.js); the rows are account.css's */
-.led-mark { background: var(--surface3); color: var(--muted); }
-.led-mark.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
-.led-mark.warn { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
-/* the colour on the strip now (the light's own colour, not a theme token) */
-.led-swatch { display: inline-block; width: 10px; height: 10px; margin-right: var(--space-2); border-radius: 50%; box-shadow: 0 0 0 1px var(--border); }
-.led-bri { flex: none; display: flex; align-items: center; gap: var(--space-2); }
-.led-bri .btn { width: 44px; height: 44px; padding: 0; justify-content: center; font-size: var(--text-lg); }
-.led-bri span { min-width: 48px; text-align: center; font-size: var(--text-md); font-variant-numeric: tabular-nums; }

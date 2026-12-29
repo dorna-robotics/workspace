@@ -1457,12 +1457,12 @@ def _mark_ai(session, name, args):
         github.mark_ai(str(d))
 
 
-from . import lights as _lights, show as _show, system as _system, vision as _vision  # noqa: E402  (their tools use the helpers above)
+from . import light as _light, show as _show, system as _system, vision as _vision  # noqa: E402  (their tools use the helpers above)
 
-TOOLS += _vision.TOOLS + _show.TOOLS + _system.TOOLS + _lights.TOOLS
+TOOLS += _vision.TOOLS + _show.TOOLS + _system.TOOLS + _light.TOOLS
 TOOL_NAMES = {t["name"] for t in TOOLS}
 HANDLERS = {**{n: globals()["t_" + n] for n in TOOL_NAMES if "t_" + n in globals()},
-            **_vision.HANDLERS, **_show.HANDLERS, **_system.HANDLERS, **_lights.HANDLERS}
+            **_vision.HANDLERS, **_show.HANDLERS, **_system.HANDLERS, **_light.HANDLERS}
 
 LABELS = {
     "list_projects": lambda a: "Listing the projects",
@@ -1506,7 +1506,7 @@ LABELS = {
     **_vision.LABELS,
     **_show.LABELS,
     **_system.LABELS,
-    **_lights.LABELS,
+    **_light.LABELS,
 }
 
 

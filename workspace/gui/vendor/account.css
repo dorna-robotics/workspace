@@ -131,7 +131,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 .set-theme-prev.dark { background: #000; }
 .set-theme-prev.dark i { background: #2c2c2e; }
 
-/* Updates, LED: their modules' sections stack like the other tabs' */
+/* Updates: system.js's sections stack like the other tabs' */
 .set-sys { display: grid; gap: 28px; min-width: 0; }
 
 /* tablet portrait: a slimmer side, less padding */
