@@ -88,6 +88,7 @@
   // the open / collapse button: one in each top bar's actions (the page
   // header's, and the pendant's while it shows)
   const toggles = [];
+  let isOpen = false;
   function addToggles() {
     for (const bar of document.querySelectorAll(".topbar-actions")) {
       if (bar.querySelector(".ai-toggle")) continue;
@@ -95,25 +96,24 @@
       b.type = "button"; b.className = "btn btn-ghost btn-sm btn-icon ai-toggle"; b.hidden = true;
       b.innerHTML = TILE_ICON;
       b.title = "Dorna Robotics AI"; b.setAttribute("aria-label", "Dorna Robotics AI");
-      b.onclick = () => setOpen(root.hidden);
+      b.onclick = () => setOpen(!isOpen);
       bar.append(b);
       toggles.push(b);
     }
     syncToggles();
   }
   function syncToggles() {
-    const open = enabled && !root.hidden;
     // one tile on screen: the top bar's opens the panel and steps aside while
     // it is open; the panel's ✕ takes its place, so the same spot opens and closes
     for (const b of toggles) {
-      b.hidden = !enabled || open;
-      b.setAttribute("aria-pressed", String(open));
-      b.title = open ? "Collapse Dorna Robotics AI (Esc)" : "Open Dorna Robotics AI";
+      b.hidden = !enabled || isOpen;
+      b.setAttribute("aria-pressed", String(isOpen));
+      b.title = isOpen ? "Collapse Dorna Robotics AI (Esc)" : "Open Dorna Robotics AI";
     }
   }
 
   const root = document.createElement("aside");
-  root.className = "ai-panel"; root.hidden = true;
+  root.className = "ai-panel";
   root.setAttribute("aria-label", "Dorna Robotics AI");
   root.innerHTML = `
     <div class="ai-head">
@@ -248,7 +248,7 @@
   log.addEventListener("scroll", () => { atBottom = nearBottom(); syncLatest(); }, { passive: true });
   // at the latest message, stay there while the view settles: the panel
   // opening or resizing, the composer growing, a picture loading late
-  const pinLatest = () => { if (atBottom && !root.hidden) log.scrollTop = log.scrollHeight; };
+  const pinLatest = () => { if (atBottom && isOpen) log.scrollTop = log.scrollHeight; };
   new ResizeObserver(pinLatest).observe(log);
   log.addEventListener("load", pinLatest, true);   // images in answers (load doesn't bubble: capture)
   latestBtn.onclick = () => { log.scrollTo({ top: log.scrollHeight, behavior: "smooth" }); atBottom = true; syncLatest(); };
@@ -829,20 +829,20 @@
   // the page narrowed or widened beside the panel: its 3D views and
   // JS-placed panes measure again on a resize
   const relayout = () => requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  // once the panel has come to rest (ai_chat.css)
+  root.addEventListener("transitionend", (e) => { if (e.target === root && e.propertyName === "right") relayout(); });
   function setOpen(open) {
-    root.hidden = !open || !enabled;
+    isOpen = open;
     syncToggles();
-    document.documentElement.classList.toggle("ai-open", open && enabled);
-    relayout();
+    document.documentElement.classList.toggle("ai-open", open);
     ls.set(OPEN_KEY, open ? "1" : "0");
     if (!open) { talking = false; rec?.abort(); tts?.cancel(); }
-    if (open && enabled) {
-      // opening the chat starts at the latest message (a hidden panel
-      // loses its scroll position; this is the one place it is set back)
+    if (open) {
+      // opening the chat starts at the latest message
       atBottom = true;
       requestAnimationFrame(() => scrollDown(true));
       if (!loaded) loadSession().catch((e) => { log.innerHTML = ""; assistantBubble().error("Couldn't reach Dorna Robotics AI: " + e.message); });
-      setTimeout(() => input.focus(), 50);
+      setTimeout(() => input.focus({ preventScroll: true }), 50);
     }
   }
   // Claude Code isn't installed or signed in yet: say so and turn the
@@ -873,8 +873,10 @@
     syncToggles();
     if (enabled) return;
     enabled = true;
-    document.documentElement.classList.toggle("ai-ready", true);
     setOpen(ls.get(OPEN_KEY) === "1");
+    root.getBoundingClientRect();            // the page as it loads, before .ai-ready turns the motion on
+    relayout();
+    document.documentElement.classList.add("ai-ready");
     checkClaude();
   }
 
@@ -887,7 +889,7 @@
   });
   sendBtn.onclick = () => { const t = input.value; input.value = ""; submit(t); };
   stopBtn.onclick = () => fetch(API + "/cancel", { method: "POST", headers: hdrs(true), body: JSON.stringify({ session: sid }) });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !root.hidden && !document.querySelector(".confirm-overlay.show, .set-overlay, .acct-overlay")) setOpen(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && isOpen && !document.querySelector(".confirm-overlay.show, .set-overlay, .acct-overlay")) setOpen(false); });
   // ── voice: talk to it, and hear it answer ────────────────────────
   // The mic dictates into the box (the words show as they are heard) and
   // sends when you stop talking; an answer to a spoken question is read
@@ -953,7 +955,7 @@
     tts.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = navigator.language || "en-US";
-    u.onend = () => { if (again && talking && !busy && !root.hidden) listen(); };
+    u.onend = () => { if (again && talking && !busy && isOpen) listen(); };
     tts.speak(u);
   }
   stopBtn.addEventListener("click", () => { talking = false; tts?.cancel(); rec?.abort(); });

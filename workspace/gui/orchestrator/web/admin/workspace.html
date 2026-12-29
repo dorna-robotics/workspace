@@ -31,10 +31,7 @@
     html.embedded #deskHead,
     /* Developer mode's Info window has the status, HMI > Parameters the run parameters */
     html.embedded #statusSection, html.embedded #paramsSection { display: none !important; }
-    /* Developer mode's HMI tab (?hosted=1): its bar names the project and its
-       state, so the pendant's own head row goes too (two bars at most) */
-    html.hosted:not(.embedded) .pendant-head { display: none !important; }
-    /* ...and Developer mode's bar switches Parameters / Main, so the pendant's
+    /* Developer mode's bar switches Parameters / Main, so the pendant's
        own rail (View, Devices, the log) is not here. Its run bar and Set &
        Launch are, as on the tablet. */
     html.hosted:not(.embedded) .pendant-rail { display: none !important; }
@@ -51,7 +48,7 @@
     .ws-title-block { min-width: 0; flex: 1 1 auto; overflow: hidden; position: relative; z-index: 1; }
     .ws-title    { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.3px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ws-subtitle { font-size: var(--text-sm); color: var(--muted); }
-    #deskHead[hidden], .pendant-head[hidden] { display: none !important; }
+    #deskHead[hidden] { display: none !important; }
 
     /* ---- Body ---- */
     .ws-body { display: flex; flex: 1; overflow: hidden; min-height: 0; }
@@ -704,37 +701,23 @@
      .msg-line and its cards (api.js notify). -->
 <div class="launch-card" id="launchCard" style="display:none"></div>
 <div class="pendant-overlay" id="pendantOverlay" style="display:none">
-  <!-- Top bar: the same as every page's — home, the project's name,
-       reload, fullscreen, Settings and the assistant. -->
-  <header class="pendant-nav">
+  <!-- The one bar: home and the project's name, its state (with the run
+       clock) — the loudest cue on screen — the messages,
+       then Files, reload, fullscreen, Settings and the assistant. -->
+  <header class="pendant-nav" data-state="off">
     <nav class="crumbs" data-page="operator"></nav>
-    <div class="msg-line" id="pendantMsg" hidden></div>
-    <div class="spacer"></div>
-    <div class="topbar-actions">
-      <button class="btn btn-ghost btn-sm btn-icon js-fullscreen-toggle" title="Fullscreen"></button>
-    </div>
-  </header>
-
-  <!-- The project's head row: its name, files and the desktop view left
-       of the state block (state + run timer + time left) — the loudest
-       cue on screen, flush right. -->
-  <div class="page-head pendant-head" data-state="off">
-    <span class="pendant-project" id="pendantProject"></span>
-    <div class="msg-line" id="pendantHeadMsg" hidden></div>
-    <div class="spacer"></div>
-    <div class="page-head-actions">
-      <button class="btn btn-icon" id="pendantFiles" title="Files: data, results, recordings" aria-label="Files"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
-    </div>
     <div class="pendant-state-block off" id="pendantStateBlock">
       <span class="dot" id="pendantStateDot"></span>
       <span class="pendant-state-text" id="pendantStateText">Not launched</span>
-      <span class="pendant-timer" id="pendantTimer">
-        <span class="pendant-timer-value" id="pendantTimerValue"></span>
-        <span class="pendant-timer-eta" id="pendantEta"></span>
-      </span>
+      <span class="pendant-timer-value" id="pendantTimerValue"></span>
     </div>
-  </div>
-
+    <div class="msg-line" id="pendantMsg" hidden></div>
+    <div class="spacer"></div>
+    <div class="topbar-actions">
+      <button class="btn btn-ghost btn-sm btn-icon" id="pendantFiles" title="Files: data, results, recordings" aria-label="Files"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
+      <button class="btn btn-ghost btn-sm btn-icon js-fullscreen-toggle" title="Fullscreen"></button>
+    </div>
+  </header>
 
   <div class="pendant-region">
     <!-- Section rail: the pendant's sections, left — the counterpart of
@@ -742,9 +725,6 @@
          name in each button's title and aria-label; the toggle expands it
          to icon + name (remembered per screen, workspace.js). -->
     <nav class="pendant-rail" id="pendantRail" aria-label="Pendant sections">
-      <div class="pr-head">
-        <button class="pr-toggle" id="pendantRailToggle" title="Expand" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg></button>
-      </div>
       <div class="pr-items" id="pendantTabs" role="tablist" aria-orientation="vertical">
         <button class="pendant-tab active" role="tab" aria-selected="true" data-ptab="project" id="pendantTabProject" title="Main" aria-label="Main"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="pr-label">Main</span></button>
         <button class="pendant-tab" role="tab" aria-selected="false" data-ptab="3d" title="View" aria-label="View"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span class="pr-label">View</span></button>
@@ -758,6 +738,7 @@
            is up (not a section itself); closed it leaves no strip. -->
       <div class="pr-foot">
         <button class="pr-panel" id="pendantStepsToggle" aria-pressed="false" aria-controls="pendantEvents" title="Steps" aria-label="Steps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.5" cy="6" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="4.5" cy="18" r="1.5"/></svg><span class="pr-label">Steps</span><span class="pr-badge" id="pendantStepsBadge" hidden></span></button>
+        <button class="pr-toggle" id="pendantRailToggle" title="Expand" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg></button>
       </div>
     </nav>
     <div class="pendant-body">
@@ -789,15 +770,8 @@
              it is never a dead end waiting on a desktop. Once the run is
              up it is read-only — what the run was started with. -->
         <div class="pendant-page" id="pendantParamsPane" style="display:none">
-          <div class="pp-head">
-            <span>Parameters</span>
-            <div class="spacer"></div>
-            <span id="ppRecord"></span>
-            <button class="btn btn-sm" id="ppUpload" title="Upload a parameter file from this computer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload</button>
-            <button class="btn btn-sm" id="ppOpen" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
-          </div>
+          <div class="pp-head" id="ppHead" style="display:none"><span>Parameters</span><div class="spacer"></div><span id="ppRecord"></span></div>
           <div class="pp-scroll"><div class="kwargs-form" id="pendantParamsForm"></div></div>
-          <div class="pp-foot" id="pendantParamsFoot"></div>
         </div>
         <div class="pendant-hmi" id="pendantHmi" style="display:none"></div>
         <!-- Main before launch, for a project without a screen of its own
@@ -864,15 +838,20 @@
     </aside>
   </div>
 
-  <!-- Bottom bar: the run controls. Start holds its slot always —
-       disabled like every other control until the workspace is up,
-       rather than being swapped out for a Launch button that appears
-       and vanishes. Launching is the Main tab's job (Set & Launch).
+  <!-- Bottom bar: the run controls, each in its own slot from launch to
+       kill, disabled while it can't act.
        Kill stands apart on the right; a hairline divider separates the
        run pair from the ending pair. All start disabled in the
        markup: until workspace.js knows the state (updatePendantUI sets
        each one), nothing on the first paint looks pressable. -->
-  <div class="pendant-bar">
+  <div class="pendant-bar" id="pendantBar">
+    <!-- Not launched: no run control can do anything, so the bar carries
+         the setup's buttons instead (workspace.js updatePendantUI). -->
+    <div class="pendant-setup">
+      <button class="btn" id="ppUpload" title="Upload a parameter file from this computer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload</button>
+      <button class="btn" id="ppOpen" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
+      <div class="pendant-setup-foot" id="pendantParamsFoot"></div>
+    </div>
     <button class="pendant-btn pendant-start" id="pendantStart" data-cmd="start" disabled>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
       <span>Start</span>

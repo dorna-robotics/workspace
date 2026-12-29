@@ -765,8 +765,8 @@ $("#hmiFrame").addEventListener("load", () => {
   const rail = d?.getElementById("pendantRail");
   if (rail) new MutationObserver(hmiSync).observe(rail, { subtree: true, attributes: true, attributeFilter: ["class"] });
   if (PTABS.includes(rv)) d?.querySelector(`.pendant-tab[data-ptab="${rv}"]`)?.click();
-  // hosted, the HMI's messages go to its head row's line, hidden here: they show on this page's top bar
-  watchLine(d?.getElementById("pendantHeadMsg"), (m) => { wfMsg = m; showWfMsg(); });
+  // hosted, the HMI's own bar is hidden: its messages show on this page's
+  watchLine(d?.getElementById("pendantMsg"), (m) => { wfMsg = m; showWfMsg(); });
 });
 
 // Run ▸ Workflow: workflow.md, written by Dorna AI in the same turn as each
@@ -1155,7 +1155,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest("#sbTools")) $
 // ── project + status ────────────────────────────────────────────────
 async function loadInfo() {
   info = await api("/info");
-  $("#dvProject").textContent = info.title || info.name;
+  $$(".crumb-proj").forEach((el) => { el.textContent = info.title || info.name; });
   document.title = `${info.name} · Developer mode`;
   if (info.scene_error) banner(`The scene does not load: ${esc(info.scene_error)}`, true);
   schemas.clear();
@@ -1190,11 +1190,6 @@ async function pollStatus() {
   if (who !== runName()) return;                 // another tab or test was picked meanwhile
   status = st;
   const s = status.state || "NOT_LAUNCHED";
-  const pill = $("#dvState");
-  pill.hidden = !isLaunched(s);                // "Not launched" says nothing worth a place on the bar
-  pill.className = `pill ${stateVariant(s)}`;
-  pill.title = stateLabel(s);                 // a narrow bar shows the dot only
-  pill.innerHTML = `<span class="dot ${stateVariant(s)}"></span><span>${esc(stateLabel(s))}</span>`;
   setSpeed();
   // launched or not: Run's Show 3D is the live view or the builder's
   const lk = `${isLaunched(s)}:${status._orch?.port || ""}`;
@@ -1239,11 +1234,9 @@ addEventListener("hashchange", goHash);
 boot();
 
 // ── the bar fits by measuring, not by a fixed width ──────────────────
-// Each step (dev.css data-fit) gives a little room: the long words, the state
-// pill's word, the words of Tools/Files/GitHub, of Launch/Reload/Open,
-// the tabs' padding. Only the steps needed are taken; the project's name
-// shortens only when the bar is full even then.
-const FIT_STEPS = 7;
+// Each step (dev.css data-fit) gives a little room. Only the steps needed
+// are taken; the project's name shortens only when the bar is full even then.
+const FIT_STEPS = 6;
 let fitQueued = false;
 function fitBar() {
   fitQueued = false;
@@ -1357,7 +1350,7 @@ $("#sbxFrame").addEventListener("load", () => {
   const rail = d?.getElementById("pendantRail");
   if (rail) new MutationObserver(sbxSync).observe(rail, { subtree: true, attributes: true, attributeFilter: ["class"] });
   sbxSync();
-  watchLine(d?.getElementById("pendantHeadMsg"), (m) => {
+  watchLine(d?.getElementById("pendantMsg"), (m) => {
     if (!m || tab !== "sandbox") return unnotify("sbx");
     notify({ id: "sbx", level: m.level, label: sbxTest()?.title || "Test", text: m.text });
   });

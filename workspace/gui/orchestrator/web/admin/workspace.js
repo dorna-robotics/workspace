@@ -41,6 +41,10 @@ let _pollTimer  = null;
 let _lastState  = "";
 
 // Live uptime: interpolate locally between polls
+// Before the run (its setup) or in it: true / false, null until known. A
+// failed check (OFFLINE, UNKNOWN) says neither, so it changes nothing: a
+// run's screen and its controls stay put through a blink.
+let _setup = null;
 let _uptimeBase = null;   // uptime_s from last server response
 let _uptimeAt   = null;   // performance.now() when received
 
@@ -97,17 +101,12 @@ const placeholder = $("viewerPlaceholder");
 // the first status arrives. _setFaviconForState swaps it as state changes.
 document.title = `${_TITLE_DOTS.off} ${wsName} — Dorna Workspace`;
 wsNameEl.textContent = wsName;
-// The pendant is full-screen, so it carries the workspace name too —
-// an operator with several benches open must never have to guess
-// which one this is.
-const pendantProjectEl = $("pendantProject");
-if (pendantProjectEl) pendantProjectEl.textContent = wsName;
 // its typed title ("Falcon 50 ml test") where it has one
 fetch("/home/api/projects", { cache: "no-store" }).then((r) => r.json()).then((j) => {
   const t = (j.projects || []).find((p) => p.name === wsName)?.title;
   if (!t || t === wsName) return;
   wsNameEl.textContent = t;
-  if (pendantProjectEl) pendantProjectEl.textContent = t;
+  document.querySelectorAll(".crumb-proj").forEach((el) => { el.textContent = t; });
 }).catch(() => {});
 
 // ---- Toast ----
@@ -564,22 +563,21 @@ function updateStatusUI(st) {
   // run params when going NOT_LAUNCHED → IDLE after a fresh Launch).
   const prevUpper = (_lastState || "").toUpperCase();
   const curUpper  = state.toUpperCase();
-  const wasLaunched = isLaunched(_lastState);
   _lastState = state;
+  const wasSetup = _setup;
+  if (launched || curUpper === "NOT_LAUNCHED") _setup = !launched;
   // Main and Parameters: before the run the pendant opens on Parameters
   // (set up, launch), once it is up on Main (the project's screen). A
-  // section the operator chose (View, Devices) stays put. Only
-  // NOT_LAUNCHED counts as "before": a run's status blinking OFFLINE /
-  // UNKNOWN must not throw the operator off Main.
+  // section the operator chose (View, Devices) stays put.
   const nowLaunched = isLaunched(state);
-  if (!prevUpper || (wasLaunched !== nowLaunched && (nowLaunched || curUpper === "NOT_LAUNCHED"))) {
+  if (!prevUpper || _setup !== wasSetup) {
     if (_pendantTab === "project" || _pendantTab === "params") _pendantTab = nowLaunched ? "project" : "params";
     if (curUpper === "NOT_LAUNCHED") mountMainPreview();
     _applyPendantTab();
   }
   // Crossing into or out of a launched run swaps the Parameters tab
   // between run setup (before) and what the run was started with.
-  if (_pendantMode && wasLaunched !== nowLaunched) {
+  if (_pendantMode && _setup !== wasSetup) {
     renderPendantParams(true);
     _applyPendantTab();
   }
@@ -3969,14 +3967,7 @@ setInterval(() => {
     if (str === _lastUptimeStr) return;
     _lastUptimeStr = str;
     uptimeVal.textContent = str;
-    // Keep the pendant timer in sync. Only writes if pendant is the
-    // active view — the element is hidden otherwise.
-    if (_pendantMode) {
-      const ptv = document.getElementById("pendantTimerValue");
-      if (ptv && ptv.parentElement.style.display !== "none") {
-        ptv.textContent = str || "0:00";
-      }
-    }
+    if (_pendantMode) $("pendantTimerValue").textContent = str;
   }
 }, 1000);
 
@@ -4233,11 +4224,11 @@ $("btnCopySteps").addEventListener("click", (e) => {
 
 // ---- Pendant mode ----
 let _pendantMode = false;
-// The line the messages hang under: the top bar's on screen — or, framed
-// in Developer mode (no top bar of its own), the head row's.
+// The line the messages hang under. Framed in Developer mode the pendant's
+// bar is hidden: dev.js reads its line and shows it on its own.
 const _HOSTED = document.documentElement.classList.contains("hosted");
 function _msgLine() {
-  return $(_pendantMode ? (_HOSTED ? "pendantHeadMsg" : "pendantMsg") : (_HOSTED ? "deskHeadMsg" : "deskMsg"));
+  return $(_pendantMode ? "pendantMsg" : (_HOSTED ? "deskHeadMsg" : "deskMsg"));
 }
 notifyHost(_msgLine());
 const pendantOverlay = $("pendantOverlay");
@@ -4271,8 +4262,8 @@ function _applyPendantTab() {
   // run is up it steps aside until the next one. Developer mode's HMI tab
   // (hosted) previews every section and is not gated.
   const gated = !document.documentElement.classList.contains("hosted");
-  if (gated && !launched && !isBooting(_lastState)) _pendantTab = "params";
-  else if (gated && launched && _pendantTab === "params") _pendantTab = "project";
+  if (gated && _setup !== false) _pendantTab = "params";
+  else if (gated && _pendantTab === "params") _pendantTab = "project";
   const is3d = _pendantTab === "3d";
   const isDevices = _pendantTab === "devices";
   const isWatch = _pendantTab === "watch";
@@ -4282,8 +4273,8 @@ function _applyPendantTab() {
     t.classList.toggle("active", on);
     t.setAttribute("aria-selected", on ? "true" : "false");
     const isP = t.dataset.ptab === "params";
-    t.hidden = gated && launched && isP;
-    const wait = gated && !launched && !isP;
+    t.hidden = gated && _setup === false && isP;
+    const wait = gated && _setup !== false && !isP;
     t.disabled = wait;
     t.setAttribute("aria-disabled", wait ? "true" : "false");
     t.title = wait ? "Set the parameters and launch first" : (t.getAttribute("aria-label") || "");
@@ -4413,8 +4404,7 @@ async function renderPendantParams(force) {
   if (!force && _pendantParamsFor === key) return;
   _pendantParamsFor = key;
   $("ppRecord").innerHTML = launched ? recordChip(j) : "";
-  $("ppUpload").style.display = launched ? "none" : "";
-  $("ppOpen").style.display = launched ? "none" : "";
+  $("ppHead").style.display = launched ? "" : "none";
   mountParams(
     { form, foot, id: "pp", cancel: false },            // nowhere to close TO
     j.kwargs_schema || {}, launched ? frozenValues(j) : (j.kwargs_values || {}),
@@ -4429,9 +4419,8 @@ function updatePendantUI() {
   const launched = isLaunched(state);
   renderWatch();                                   // a stop may be waiting for its answer
 
-  // Status-coloured underline on the pendant's head row — the desktop
-  // head row's rule (base.css .page-head[data-state]), same cue.
-  document.querySelector(".pendant-head")?.setAttribute("data-state", variant);
+  // The status-coloured line under the whole bar.
+  document.querySelector(".pendant-nav").setAttribute("data-state", variant);
 
   // The nav state block — solid fill by variant, state text + the
   // run clock inside. The dot pulses while waiting on the operator.
@@ -4448,18 +4437,9 @@ function updatePendantUI() {
   // (workspace.js line ~349): always visible, empty when there's
   // no uptime data, ticks live while running, freezes on the final
   // value when the run ends.
-  const timerEl = $("pendantTimer");
-  if (timerEl) {
-    timerEl.style.display = "";
-    if (_uptimeBase != null) {
-      const live = _uptimeAt != null
-        ? _uptimeBase + (performance.now() - _uptimeAt) / 1000
-        : _uptimeBase;
-      $("pendantTimerValue").textContent = fmtUptime(live) || "";
-    } else {
-      $("pendantTimerValue").textContent = "";
-    }
-  }
+  const live = _uptimeBase == null ? null
+    : _uptimeAt != null ? _uptimeBase + (performance.now() - _uptimeAt) / 1000 : _uptimeBase;
+  $("pendantTimerValue").textContent = live == null ? "" : fmtUptime(live) || "";
 
   // Step timeline in pendant — mirror the sidebar's step list, but
   // surgically. Old version rebuilt the whole innerHTML on every
@@ -4624,10 +4604,11 @@ function updatePendantUI() {
   // is disabled (no new run while parking is in flight).
   const parking = state.toUpperCase() === "PARKING";
   const active  = running || parking;
-  // Start keeps its slot whatever the state — an operator learns where
-  // the button IS. Not launched yet simply means disabled, like Pause
-  // and Park are when there is nothing to pause or park; the Main tab
-  // is where a run gets launched. Booting (LAUNCHED_NOT_READY) is
+  // Not launched, every control below is disabled (Kill too): the bar
+  // shows the setup's buttons instead.
+  $("pendantBar").classList.toggle("setup", _setup === true);
+  // Start keeps its slot from launch to kill — an operator learns where
+  // the button IS. Booting (LAUNCHED_NOT_READY) is
   // disabled too — api.js canStart, the same rule as the sidebar and
   // the project card, so the pendant can never offer Start mid-boot.
   $("pendantStart").disabled   = !questionOpen() && !canStart(state);

@@ -275,8 +275,8 @@ a:hover { color: var(--accent-h); }
 /* One size for every button in a window (dialogs, Settings) and in a
    page's tool bar: 44 px (a tablet finger), the same text as everywhere.
    One close button too: 44 px, the same ×. */
-.modal .btn, .set-modal .btn, .dv-toolbar .btn, .confirm-actions .btn, .dv-win .btn { min-height: 44px; padding-block: 0; justify-content: center; }
-.modal .btn-icon, .dv-toolbar .btn-icon { min-width: 44px; padding-inline: 0; }
+.modal .btn, .set-modal .btn, .confirm-actions .btn, .dv-win .btn { min-height: 44px; padding-block: 0; justify-content: center; }
+.modal .btn-icon { min-width: 44px; padding-inline: 0; }
 .modal-head [data-close], .set-x { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none; }
 .modal-head [data-close] svg, .set-x svg { width: 16px; height: 16px; }
 .modal-foot:empty { display: none; }
@@ -493,7 +493,7 @@ a:hover { color: var(--accent-h); }
 :is(.msg-line, .msg-card, .msg-mark)[data-level="warn"] { --msg-c: var(--amber); }
 :is(.msg-line, .msg-card, .msg-mark)[data-level="bad"]  { --msg-c: var(--red); }
 :is(.msg-line, .msg-card) .msg-mark { --msg-c: inherit; }
-.msg-line { display: flex; flex: 0 1000 620px; min-width: 0; }
+.msg-line { display: flex; flex: 1000 1 0; max-width: 620px; min-width: 0; }   /* the room that is free, never the name's */
 .msg-line[hidden] { display: none; }
 .msg-mark {
   flex: none; width: 22px; height: 22px; border-radius: 50%;
@@ -506,7 +506,7 @@ a:hover { color: var(--accent-h); }
    System page): <span class="msg-mark sm" data-level="bad">!</span> */
 .msg-mark.sm { width: 15px; height: 15px; font-size: 10px; }
 .msg-word {
-  flex: none; font-size: var(--text-xs); font-weight: 700; letter-spacing: .1em;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-weight: 700; letter-spacing: .1em;
   text-transform: uppercase; color: var(--msg-c);
 }
 .msg-chip {
@@ -608,7 +608,6 @@ a:hover { color: var(--accent-h); }
    to what they act on. */
 .page-head {
   display: flex; align-items: center; gap: var(--space-3);
-  /* 64 px: the same height as Developer mode's bar (dev.css .dv-bar) */
   height: 64px; padding: 0 var(--space-4);
   border-bottom: 1px solid var(--border2); background: var(--surface);
   flex-shrink: 0; min-width: 0; box-sizing: border-box;
@@ -677,7 +676,7 @@ html:not(.hosted) .page-head > .msg-line { display: none !important; }
 /* Page-wide covers stop at the assistant's docked panel (--aiw-on while
    it is open): nothing opens under it. Not the confirm dialog: a question
    covers the whole screen, the panel and Settings too. */
-html.ai-open :is(.modal-overlay, .launch-card.lc-page) { right: var(--aiw-on); }
+html :is(.modal-overlay, .launch-card.lc-page) { right: var(--aiw-on, 0px); }
 
 /* ── Confirm Dialog ───────────────────────────────────────────────────── */
 .confirm-overlay {

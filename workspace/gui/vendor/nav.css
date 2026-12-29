@@ -6,7 +6,9 @@
   border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: inherit; font-size: var(--text-md); font-weight: 500;
   text-decoration: none; white-space: nowrap; transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
 .crumb.here { color: var(--text); font-weight: 600; }
-.crumb-up, .crumb-tail, .crumb-sep, .crumb-pick svg { flex: none; }
+.crumb-up, .crumb-sep, .crumb-pick svg { flex: none; }
+/* a project's page: its name is the page's title */
+.crumbs:is([data-page="operator"], [data-page="developer"]) .crumb { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.3px; }
 .crumb-pick { cursor: pointer; }
 .crumb-pick span { overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
 .crumb-pick svg { color: var(--muted); }
@@ -29,6 +31,6 @@
 /* a narrow bar: the mark and the one name that matters */
 @media (max-width: 768px) {
   .crumbs { margin-left: calc(-1 * var(--space-2)); }
-  .crumb-up, .crumb-tail { display: none; }
+  .crumb-up { display: none; }
   .crumb-pick span { max-width: 38vw; }
 }

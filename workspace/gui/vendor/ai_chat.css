@@ -48,15 +48,24 @@
 
 /* ── the dock ────────────────────────────────────────────────────────── */
 /* width: what the user dragged it to (--aiw), else 420 px on a desktop and
-   340 px on a landscape tablet — always leaving the page 560 px or more */
+   340 px on a landscape tablet — always leaving the page 560 px or more.
+   It opens and closes with the Steps panel's motion (--motion-med, --ease):
+   the panel, its grip and the page beside it each ease their own edge. Not
+   while dragging the width, and not before .ai-ready: a page that loads with
+   the chat open shows it open. */
 :root { --aiw-def: 420px; }
 @media (max-width: 1279px) { :root { --aiw-def: 340px; } }
-html.ai-open { --aiw-on: max(300px, min(var(--aiw, var(--aiw-def)), calc(100vw - 560px))); }
-html.ai-open body { margin-right: var(--aiw-on); }
-html.ai-open .pendant-overlay { right: var(--aiw-on); }
+html { --aiw-w: max(300px, min(var(--aiw, var(--aiw-def)), calc(100vw - 560px))); --aiw-on: 0px; }
+html.ai-open { --aiw-on: var(--aiw-w); }
+html body { margin-right: var(--aiw-on); }
+html .pendant-overlay { right: var(--aiw-on); }
+html.ai-ready:not(:has(.ai-grip.drag)) body { transition: margin-right var(--motion-med) var(--ease); }
+html.ai-ready:not(:has(.ai-grip.drag)) .pendant-overlay { transition: right var(--motion-med) var(--ease); }
+html.ai-ready:not(:has(.ai-grip.drag)) :is(.ai-panel, .ai-grip) { transition: right var(--motion-med) var(--ease), visibility 0s var(--motion-med); }
+html.ai-ready:not(:has(.ai-grip.drag)).ai-open :is(.ai-panel, .ai-grip) { transition: right var(--motion-med) var(--ease); }
 .ai-panel {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 59995;
-  width: var(--aiw-on, 420px); min-width: 300px;
+  position: fixed; top: 0; right: calc(-1 * var(--aiw-w)); bottom: 0; z-index: 59995;
+  width: var(--aiw-w); visibility: hidden;
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
   background: var(--surface); color: var(--text); font-family: var(--font);
   border-left: 1px solid var(--border2);
@@ -64,24 +73,23 @@ html.ai-open .pendant-overlay { right: var(--aiw-on); }
 }
 /* a portrait tablet or a phone: too narrow to share, so the panel covers the page */
 @media (max-width: 900px) {
+  html { --aiw-w: 100%; }
   html.ai-open { --aiw-on: 0px; }
-  html.ai-open body { margin-right: 0; }
-  html.ai-open .pendant-overlay { right: 0; }
-  .ai-panel { width: 100vw; max-width: none; min-width: 0; border-left: 0; }
+  .ai-panel { border-left: 0; }
 }
-.ai-panel[hidden] { display: none; }
+html.ai-open .ai-panel { right: 0; visibility: visible; }
 .ai-panel [hidden] { display: none !important; }
 .ai-panel textarea, .ai-panel button, .ai-panel input { font-family: inherit; }
 /* the width grip (beside the panel, centred on its left edge): a 12 px strip
    with a mouse, 44 px on touch; the pill shows on hover, always on touch,
    blue with a line down the edge while dragging */
-.ai-grip { display: none; }
-html.ai-open .ai-grip {
-  display: block; position: fixed; top: 0; bottom: 0; z-index: 59996;
+.ai-grip {
+  visibility: hidden; position: fixed; top: 0; bottom: 0; z-index: 59996;
   right: calc(var(--aiw-on) - 6px); width: 12px; cursor: col-resize; touch-action: none;
 }
-@media (pointer: coarse) { html.ai-open .ai-grip { right: calc(var(--aiw-on) - 22px); width: 44px; } }
-@media (max-width: 900px) { html.ai-open .ai-grip { display: none; } }   /* the panel covers the page: nothing to resize */
+html.ai-open .ai-grip { visibility: visible; }
+@media (pointer: coarse) { .ai-grip { right: calc(var(--aiw-on) - 22px); width: 44px; } }
+@media (max-width: 900px) { .ai-grip { display: none; } }   /* the panel covers the page: nothing to resize */
 .ai-grip::after {
   content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 44px; transform: translate(-50%, -50%);
   border-radius: 3px; background: var(--muted); border: 2px solid var(--surface); box-shadow: var(--shadow-sm);

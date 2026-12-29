@@ -1,28 +1,27 @@
 // The top bar's left side, the same on every page: Dorna's mark (home) and
-// where you are — Projects / bna / Developer mode. The right side is
+// where you are. A project's page has ONE bar: its name here, then its
+// state or its tools (the page's own), then the right side:
 // theme.js (reload, fullscreen), account.js (Settings) and ai_chat.js.
 //
 // A page says which it is: <nav class="crumbs" data-page="…"></nav>
 //   home | project | operator | developer | builder
 // The project's name comes from the page's address (?name= / ?project=).
-// On the project page and in Developer mode it opens the list of projects,
-// each with its state, to jump to another one on the same page; the operator
-// screen only names its project, so a run is not left by a stray tap.
+// It opens the list of projects, each with its state, to jump to another one
+// on the same kind of page. Leaving a page never stops its run.
 (() => {
   const params = new URLSearchParams(location.search);
   const project = (params.get("name") || params.get("project") || "").trim();
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const CHEV = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
-  const SEP = `<span class="crumb-sep" aria-hidden="true">/</span>`;
   const up = `<a class="crumb crumb-up" href="/">Projects</a><span class="crumb-sep crumb-up" aria-hidden="true">/</span>`;
   const here = (t, cls = "") => `<h1 class="crumb here ${cls}">${esc(t)}</h1>`;
-  const pick = `<button type="button" class="crumb here crumb-pick" aria-haspopup="menu" aria-expanded="false" title="Switch to another project"><span>${esc(project)}</span>${CHEV}</button>`;
+  const pick = `<button type="button" class="crumb here crumb-pick" aria-haspopup="menu" aria-expanded="false" title="Switch to another project"><span class="crumb-proj">${esc(project)}</span>${CHEV}</button>`;
   const operatorUrl = (n) => `/orchestrator/workspace.html?name=${encodeURIComponent(n)}&pendant=1`;
   const PAGES = {
     home: { html: here("Workspace") },
-    operator: { html: up + here(project) },
+    operator: { html: pick, url: operatorUrl },
     project: { html: up + pick, url: (n) => `/orchestrator/workspace.html?name=${encodeURIComponent(n)}` },
-    developer: { html: up + pick + `<span class="crumb-sep crumb-tail" aria-hidden="true">/</span>` + here("Developer mode", "crumb-tail"),
+    developer: { html: pick,
       url: (n) => `/dev/?project=${encodeURIComponent(n)}${location.hash}` },
     builder: { html: up + here("Scene builder") },
   };
@@ -58,7 +57,7 @@
       html = `<div class="crumb-note">The projects didn't load. Open the list again.</div>`;
     }
     if (menu !== mine) return;                       // closed meanwhile
-    menu.innerHTML = html + `<a role="menuitem" class="crumb-item crumb-op" href="${esc(operatorUrl(project))}">Operator screen of ${esc(project)}</a>`;
+    menu.innerHTML = url === operatorUrl ? html : html + `<a role="menuitem" class="crumb-item crumb-op" href="${esc(operatorUrl(project))}">Operator screen of ${esc(project)}</a>`;
     menu.querySelector(".crumb-item.on")?.focus({ preventScroll: true });
   }
 
