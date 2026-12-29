@@ -156,6 +156,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 .set-cl .set-row-t { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .set-cl-mark, .set-cl-num { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; }
 .set-cl-mark { border-radius: var(--radius-sm); background: color-mix(in srgb, #d97757 14%, transparent); }
+.set-cl-mark.who { border-radius: 50%; background: var(--text); color: var(--surface); font-size: var(--text-xl); font-weight: 600; }
 .set-cl-mark svg { width: 22px; height: 22px; }
 .set-cl-num { font-size: var(--text-md); font-weight: 600; width: 28px; height: 28px; margin: 0 6px; border-radius: 50%; background: var(--surface3); color: var(--text); }
 .set-cl-acts { display: flex; gap: var(--space-2); }

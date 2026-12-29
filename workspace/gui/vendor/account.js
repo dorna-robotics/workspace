@@ -361,6 +361,8 @@
   // line, and what you do on the right, in one column (.set-cl-end) shared by all rows.
   const clRow = (mark, t, d, end) => `<div class="set-row set-cl">${mark}<div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
   const clMark = `<span class="set-cl-mark">${CLAUDE_ICON}</span>`;
+  // the signed-in account's initial (Claude Code gives no picture)
+  const clWho = (email) => `<span class="set-cl-mark who" aria-hidden="true">${esc(email[0].toUpperCase())}</span>`;
   const clNum = (n) => `<span class="set-cl-num" aria-hidden="true">${n}</span>`;
   const clCancel = (c) => `<button type="button" class="btn ${c}">Cancel</button>`;
   // what was typed stays after an error, which is said under the field
@@ -397,7 +399,7 @@
       const t = acct ? esc(cl.email || "Claude account") : "API key" + (cl.key_hint ? " " + esc(cl.key_hint) : "");
       const d = acct ? [cl.plan ? cl.plan[0].toUpperCase() + cl.plan.slice(1) + " plan" : "", cl.org && cl.org !== cl.email ? cl.org : ""].filter(Boolean).map(esc).join(" · ") || "Claude account"
         : "Billed to the key's Anthropic account";
-      return clRow(clMark, `${t} <span class="pill ok">Ready</span>`, d, clPick ? clCancel("set-cl-pickx")
+      return clRow(acct && cl.email ? clWho(cl.email) : clMark, `${t} <span class="pill ok">Ready</span>`, d, clPick ? clCancel("set-cl-pickx")
           : `<div class="set-cl-acts"><button type="button" class="btn set-cl-pick">Change</button><button type="button" class="btn set-cl-out">Sign out</button></div>`)
         + (clPick ? clWays() : "");
     }
