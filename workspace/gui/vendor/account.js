@@ -200,6 +200,7 @@
     closeSettings();
     if (which) tab = which;
     cl = null;                                       // the Claude row asks again
+    clKeyOpen = clPick = false; clErr = clTyped = "";
     loadApprovals();
     const ov = document.createElement("div");
     ov.className = "set-overlay";
@@ -283,7 +284,7 @@
       main.innerHTML = title("Updates") + `<div class="set-sys"></div>`;
       mountUpdates(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
-      main.innerHTML = title("AI") + sec("Claude", claudeSection())
+      main.innerHTML = title("AI") + sec("Claude", claudeSection(), cl && cl.version ? "Claude Code " + esc(cl.version) : "")
         + sec("Approvals", APPROVALS.map(([v, t, d]) => `
             <label class="set-row set-choice${v === "none" ? " risky" : ""}"><input type="radio" name="setApprovals" value="${v}"${(approvals || "all") === v ? " checked" : ""}/>
               <span class="set-row-main"><span class="set-row-t">${esc(t)}${v === "all" ? " <em>Default</em>" : ""}</span><span class="set-row-d">${esc(d)}</span></span></label>`).join(""),
@@ -316,7 +317,7 @@
   // account or an Anthropic API key. One at a time; sign out or switch any time.
   const CLAUDE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="#d97757" aria-hidden="true"><path d="M12 2l1.6 6.2L19 4.6l-3.6 5.4 6.6.2-6.2 2.2 4.6 4.8-6-2.6.6 6.4-3-5.8-3 5.8.6-6.4-6 2.6 4.6-4.8L2 10.2l6.6-.2L5 4.6l5.4 3.6z"/></svg>`;
   const KEYS_URL = "https://console.anthropic.com/settings/keys";
-  let cl = null, clBusy = false, clFlow = null, clTimer = null, clKeyOpen = false, clErr = "";
+  let cl = null, clBusy = false, clFlow = null, clTimer = null, clKeyOpen = false, clPick = false, clErr = "", clTyped = "";
   const claudePost = (body) => fetch("/ai/api/claude", { method: "POST", headers: hdrs(), body: JSON.stringify(body) })
     .then((r) => r.json()).catch(() => ({ ok: false, error: "Couldn't reach this system's server." }));
   async function loadClaude(force) {
@@ -348,7 +349,7 @@
   function claudeDone(r) {
     clFlow = null; stopClaudePoll();
     if (r.ok && r.status) {
-      cl = r.status; clErr = ""; clKeyOpen = false;
+      cl = r.status; clErr = clTyped = ""; clKeyOpen = clPick = false;
       window.dispatchEvent(new CustomEvent("dorna-claude", { detail: cl }));
       toast(cl.method === "key" ? "Claude is set up with your API key" : `Signed in to Claude${cl.email ? " as " + cl.email : ""}`, "ok");
     } else {
@@ -356,58 +357,57 @@
     }
     paintSettings();
   }
-  const keyForm = (label) => `<div class="set-row set-cl-key"><div class="set-row-main">
-      <div class="set-row-t">${label}</div>
-      <div class="set-row-d">Make one at <a href="${KEYS_URL}" target="_blank" rel="noopener">console.anthropic.com</a> and paste it here. Usage is billed to that key's Anthropic account. It stays on this system.</div>
-      <form class="set-cl-form"><input type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Anthropic API key">
-      <button type="submit" class="btn btn-primary">Save key</button><button type="button" class="btn set-cl-keyx">Cancel</button></form></div></div>`;
+  // Every state is rows of one shape: a 40 px mark (or a step's number), a title and one
+  // line, and what you do on the right, in one column (.set-cl-end) shared by all rows.
+  const clRow = (mark, t, d, end) => `<div class="set-row set-cl">${mark}<div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
+  const clMark = `<span class="set-cl-mark">${CLAUDE_ICON}</span>`;
+  const clNum = (n) => `<span class="set-cl-num" aria-hidden="true">${n}</span>`;
+  const clCancel = (c) => `<button type="button" class="btn ${c}">Cancel</button>`;
+  // what was typed stays after an error, which is said under the field
+  const clForm = (name, ph, label, go, type) => `<form class="set-cl-form"><div class="set-cl-end">
+      <input type="${type || "text"}" name="${name}" autocomplete="off" spellcheck="false" placeholder="${ph}" aria-label="${label}"${clErr ? ` value="${esc(clTyped)}" aria-invalid="true"` : ""}>
+      <button type="submit" class="btn btn-primary">${go}</button></div>${clError()}</form>`;
+  const clError = () => (clErr ? `<div class="set-cl-err" role="alert">${esc(clErr)}</div>` : "");
+  const clWays = () => `<div class="set-cl-ways">
+      <button type="button" class="set-cl-way set-cl-login"><span class="set-row-t">${cl.method === "account" ? "Another Claude account" : "Claude account"}</span><span class="set-row-d">Pro, Max, Team or Enterprise</span></button>
+      <button type="button" class="set-cl-way set-cl-keyopen"><span class="set-row-t">${cl.method === "key" ? "Another API key" : "API key"}</span><span class="set-row-d">Billed to the key's Anthropic account</span></button>
+    </div>${clError()}`;
   function claudeSection() {
-    const icon = `${CLAUDE_ICON}<span>Claude</span>`;
-    if (!cl) { loadClaude(); return row(icon, "Checking…"); }
-    if (cl.error && !cl.installed) return row(icon, esc(cl.error), `<button type="button" class="btn set-cl-retry">Try again</button>`);
-    const err = clErr ? `<div class="set-row set-gh-err" role="alert"><div class="set-row-main"><div class="set-row-t">Not signed in</div><div class="set-row-d">${esc(clErr)}</div></div></div>` : "";
-    const ver = cl.version ? ` Claude Code ${esc(cl.version)}.` : "";
+    if (!cl) { loadClaude(); return clRow(clMark, "Claude", "Checking…"); }
+    if (cl.error && !cl.installed) return clRow(clMark, "Claude", esc(cl.error), `<button type="button" class="btn set-cl-retry">Try again</button>`);
     if (!cl.installed) {
-      return row(icon, cl.installing ? "Installing Claude Code, Anthropic's program for the assistant. This takes a minute or two."
-          : (cl.install_error ? esc(cl.install_error) + " " : "") + "The assistant runs on Claude Code, Anthropic's program, installed once on this system. It needs the internet.",
-        cl.installing ? `<span class="pill">Installing…</span>` : `<button type="button" class="btn btn-primary set-cl-install">Install Claude Code</button>`);
+      return clRow(clMark, cl.installing ? "Installing Claude Code" : "Claude Code isn't installed",
+        cl.installing ? "This takes a minute or two." : (cl.install_error ? esc(cl.install_error) + " " : "") + "The assistant runs on it. Installed once, over the internet.",
+        cl.installing ? `<span class="pill">Installing…</span>` : `<button type="button" class="btn btn-primary set-cl-install">Install</button>`);
     }
     if (clFlow) {
-      return `<div class="set-row set-cl-steps"><div class="set-row-main">
-          <div class="set-row-t">Sign in to Claude</div>
-          <ol class="set-cl-ol">
-            <li>Claude's sign-in page opened in a new window. Sign in there and click <b>Authorize</b>.
-              <div class="set-cl-addr"><button type="button" class="btn btn-sm set-cl-reopen">Open it again</button><button type="button" class="btn btn-sm set-cl-copy">Copy address</button></div></li>
-            <li>Paste the code it shows:
-              <form class="set-cl-form"><input name="code" autocomplete="off" spellcheck="false" placeholder="Code from claude.ai" aria-label="Code from claude.ai">
-              <button type="submit" class="btn btn-primary">Continue</button></form></li>
-          </ol>
-          <div class="set-row-d">On this system's own screen it finishes by itself, without a code.</div></div>
-          <button type="button" class="btn set-cl-cancel">Cancel</button></div>` + err;
+      return clRow(clMark, "Sign in to Claude", "On this system's own screen it finishes by itself, without a code.", clCancel("set-cl-cancel"))
+        + clRow(clNum(1), "Sign in and click Authorize", "Claude's page opened in a new window.",
+            `<div class="set-cl-end two"><button type="button" class="btn set-cl-copy">Copy address</button><button type="button" class="btn set-cl-reopen">Open again</button></div>`)
+        + clRow(clNum(2), "Paste the code", "Claude shows it after you authorize.", clForm("code", "Code from claude.ai", "Code from claude.ai", "Continue"));
+    }
+    if (clKeyOpen) {
+      return clRow(clMark, "Use an API key", "Usage is billed to the key's Anthropic account. The key stays on this system.", clCancel("set-cl-keyx"))
+        + clRow(clNum(1), "Create a key", "On console.anthropic.com, under API keys.",
+            `<div class="set-cl-end one"><a class="btn" href="${KEYS_URL}" target="_blank" rel="noopener">Open the console</a></div>`)
+        + clRow(clNum(2), "Paste the key", "It starts with sk-ant-.", clForm("key", "sk-ant-…", "Anthropic API key", "Save", "password"));
     }
     if (cl.signed_in) {
       const acct = cl.method === "account";
-      const who = acct ? [cl.email, cl.plan ? cl.plan[0].toUpperCase() + cl.plan.slice(1) + " plan" : "", cl.org && cl.org !== cl.email ? cl.org : ""].filter(Boolean).map(esc).join(" · ")
-        : "API key" + (cl.key_hint ? " " + esc(cl.key_hint) : "");
-      return row(icon, (who || "Signed in") + "." + ver + " The assistant uses it on every page of this system.",
-          `<span class="pill ok">Ready</span>`)
-        + (clKeyOpen ? keyForm("Use another API key") : row(acct ? "Switch" : "Change",
-            acct ? "Sign in with another Claude account, or use an API key instead." : "Use another key, or sign in with a Claude account instead.",
-            `<div class="set-gh-btns"><button type="button" class="btn set-cl-login">${acct ? "Another account" : "Claude account"}</button>
-             <button type="button" class="btn set-cl-keyopen">${acct ? "API key" : "Another key"}</button></div>`))
-        + row("Sign out", "The assistant stops until Claude is signed in again. Projects are not affected.",
-            `<button type="button" class="btn btn-danger set-cl-out">Sign out</button>`) + err;
+      const t = acct ? esc(cl.email || "Claude account") : "API key" + (cl.key_hint ? " " + esc(cl.key_hint) : "");
+      const d = acct ? [cl.plan ? cl.plan[0].toUpperCase() + cl.plan.slice(1) + " plan" : "", cl.org && cl.org !== cl.email ? cl.org : ""].filter(Boolean).map(esc).join(" · ") || "Claude account"
+        : "Billed to the key's Anthropic account";
+      return clRow(clMark, `${t} <span class="pill ok">Ready</span>`, d, clPick ? clCancel("set-cl-pickx")
+          : `<div class="set-cl-acts"><button type="button" class="btn set-cl-pick">Change</button><button type="button" class="btn set-cl-out">Sign out</button></div>`)
+        + (clPick ? clWays() : "");
     }
-    return row(icon, "Sign in to use the assistant: with your Claude account (Pro, Max, Team or Enterprise), or an Anthropic API key." + ver,
-        `<button type="button" class="btn btn-primary set-cl-login">Sign in with Claude</button>`)
-      + (clKeyOpen ? keyForm("Use an API key") : row("Use an API key instead", "Usage is billed to the key's Anthropic account.",
-          `<button type="button" class="btn set-cl-keyopen">Enter API key</button>`)) + err;
+    return clRow(clMark, "Sign in to use the assistant", "Choose one. You can change it any time.") + clWays();
   }
   async function claudeLogin() {
     clErr = "";
     const w = openPopup(null, "Opening Claude sign-in…");      // now, while the click still counts
     const btn = settingsEl && settingsEl.querySelector(".set-cl-login");
-    if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
+    if (btn) { btn.disabled = true; btn.querySelector(".set-row-d").textContent = "Opening…"; }
     const r = await claudePost({ cmd: "login" });
     if (!r.ok || !r.url) {
       try { w && w.close(); } catch (_) {}
@@ -432,25 +432,29 @@
     });
     main.querySelector(".set-cl-cancel")?.addEventListener("click", async () => {
       try { clFlow && clFlow.win && clFlow.win.close(); } catch (_) {}
-      clFlow = null; stopClaudePoll(); paintSettings();
+      clFlow = null; clPick = false; clErr = ""; stopClaudePoll(); paintSettings();
       await claudePost({ cmd: "cancel" });
     });
     main.querySelector(".set-cl-keyopen")?.addEventListener("click", () => {
       clKeyOpen = true; clErr = ""; paintSettings();
       settingsEl?.querySelector('.set-cl-form input[name="key"]')?.focus();
     });
-    main.querySelector(".set-cl-keyx")?.addEventListener("click", () => { clKeyOpen = false; paintSettings(); });
+    main.querySelector(".set-cl-keyx")?.addEventListener("click", () => { clKeyOpen = clPick = false; clErr = clTyped = ""; paintSettings(); });
+    main.querySelector(".set-cl-pick")?.addEventListener("click", () => { clPick = true; clErr = ""; paintSettings(); });
+    main.querySelector(".set-cl-pickx")?.addEventListener("click", () => { clPick = false; clErr = ""; paintSettings(); });
     main.querySelectorAll(".set-cl-form").forEach((f) => f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const inp = f.querySelector("input"), go = f.querySelector('[type="submit"]'), v = inp.value.trim();
       if (!v) { inp.focus(); return; }
       go.disabled = true; inp.disabled = true;
       const r = await claudePost(inp.name === "key" ? { cmd: "key", key: v } : { cmd: "code", code: v });
-      if (!r.ok && inp.name === "code" && /ended|expired/.test(r.error || "") === false) {
-        go.disabled = false; inp.disabled = false; clErr = r.error || "";
-        toast(r.error || "That code didn't work", "bad"); inp.focus(); return;
+      // a wrong code or key: try again in place (a sign-in that ended starts over)
+      if (!r.ok && !(inp.name === "code" && /ended|expired/.test(r.error || ""))) {
+        clErr = r.error || "That didn't work. Try again."; clTyped = v;
+        inp.blur(); paintSettings();
+        settingsEl?.querySelector(".set-cl-form input")?.focus();
+        return;
       }
-      if (!r.ok && inp.name === "key") { go.disabled = false; inp.disabled = false; toast(r.error || "Couldn't save the key", "bad"); inp.focus(); return; }
       claudeDone(r);
     }));
     main.querySelector(".set-cl-out")?.addEventListener("click", async (e) => {
@@ -458,7 +462,7 @@
         message: "The assistant stops on this system until Claude is signed in again.", confirm: "Sign out", variant: "danger" })) return;
       e.target.disabled = true;
       const r = await claudePost({ cmd: "logout" });
-      cl = r.status || null; clKeyOpen = false; clErr = "";
+      cl = r.status || null; clKeyOpen = clPick = false; clErr = clTyped = "";
       window.dispatchEvent(new CustomEvent("dorna-claude", { detail: cl }));
       toast("Signed out of Claude", "ok");
       paintSettings();
