@@ -33,30 +33,31 @@
   border: 4px solid var(--accent-dim); border-top-color: var(--accent); animation: spin .9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ver-busy::before { animation: none; } }
 
-/* ── Settings › Updates (system.js) — the bench's upgrade ─────────────────
-   Each view is a section of Settings' grammar (vendor/account.css .set-sec,
-   .set-group, .set-row): a label over one card, the view's buttons in the
-   card's foot. Inside, the Version panel's .ver-warn and .ver-cmds. */
-.sys-card { display: flex; flex-direction: column; }
-.sys-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; overflow-x: auto; }
-.sys-body.flush { padding: 0; gap: 0; }
-.sys-body.flush > .set-row > .ver-warn { flex: 1; }
-.sys-body.flush > * + .set-row, .sys-body.flush > .set-row + * { border-top: 1px solid var(--border2); }
-html:not([data-theme="light"]) .sys-body.flush > * + .set-row, html:not([data-theme="light"]) .sys-body.flush > .set-row + * { border-color: var(--border); }
-.sys-foot { padding: 12px 18px; border-top: 1px solid var(--border2); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-html:not([data-theme="light"]) .sys-foot { border-color: var(--border); }
-.sys-body .ver-label { text-transform: none; letter-spacing: 0; font-size: 13px; }
-.sys-t { width: 100%; border-collapse: collapse; font-size: 14px; }
-.sys-t th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 600; padding: 0 12px 8px 0; }
-.sys-t td { padding: 11px 12px 11px 0; border-top: 1px solid var(--border2); vertical-align: top; }
-html:not([data-theme="light"]) .sys-t td { border-color: var(--border); }
-.sys-body.flush .sys-t th { padding-top: 14px; }
-.sys-body.flush .sys-t :is(th, td):first-child { padding-left: 18px; }
-.sys-body.flush .sys-t :is(th, td):last-child { padding-right: 18px; }
-.sys-t .what { font-weight: 600; }
-.sys-t .sub { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
-.sys-t .sub.bad { display: flex; align-items: center; gap: 6px; color: var(--text); }
-.sys-t .h { font-family: var(--mono); font-size: 13px; }
+/* ── Settings › Updates (system.js) — the system's upgrade ────────────────
+   Settings' grammar (vendor/account.css): a head row (.set-cl) with its mark
+   and buttons, a panel (.set-cl-steps) inside its card, a row per part. */
+.sys-mark { font-size: 20px; font-weight: 700; --c: var(--muted); color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.sys-mark.ok { --c: var(--green); }
+.sys-mark.up { --c: var(--accent); }
+.sys-mark.warn { --c: var(--amber); }
+.sys-mark.bad { --c: var(--red); }
+.sys-mark.busy { --c: var(--accent); }
+.sys-mark.busy::before { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--accent-dim); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+.sys-part { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr); padding-block: 0; min-height: 48px; }
+.sys-ver { font-family: var(--mono); font-size: var(--text-md); color: var(--muted); overflow-wrap: anywhere; }
+.sys-ver b { color: var(--text); font-weight: 600; }
+.sys-state { justify-self: end; text-align: right; }
+.sys-ok { font-size: var(--text-md); color: var(--muted); white-space: nowrap; }
+.sys-panel { display: grid; gap: var(--space-4); padding: var(--space-5); }
+.sys-how summary { cursor: pointer; font-size: var(--text-md); color: var(--muted); }
+.sys-how[open] summary { margin-bottom: var(--space-3); }
+.sys-how > div { font-size: var(--text-md); line-height: 1.45; margin-bottom: var(--space-3); }
+.sys-foot .btn { min-width: 112px; }
+.sys-foot { padding: 0 18px 18px; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-3); }
+@media (max-width: 640px) {
+  .sys-part { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-4); padding-block: var(--space-4); }
+  .sys-ver { grid-row: 2; grid-column: 1 / -1; }
+}
 .sys-steps { list-style: none; margin: 0; padding: 0; display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 18px; }
 .sys-steps li { display: flex; align-items: center; gap: 10px; font-size: var(--text-md); padding: 6px 0; color: var(--muted); }
@@ -68,18 +69,8 @@ html:not([data-theme="light"]) .sys-t td { border-color: var(--border); }
 .sys-steps li.now { color: var(--text); font-weight: 600; }
 .sys-steps li.now .ic { border-color: var(--accent); border-top-color: transparent; animation: spin .8s linear infinite; }
 .sys-steps .t { margin-left: auto; font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); font-weight: 400; }
-.sys-log { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface2);
+.sys-log { margin: 0; padding: var(--space-4) 18px;
   font-family: var(--mono); font-size: var(--text-sm); line-height: 1.6; white-space: pre-wrap; word-break: break-word;
   max-height: 300px; overflow-y: auto; }
-.sys-big { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 30px 20px 22px; }
-.sys-big .ring { width: 54px; height: 54px; border-radius: 50%; border: 4px solid var(--accent-dim);
-  border-top-color: var(--accent); animation: spin 1s linear infinite; }
-.sys-big .tick { width: 54px; height: 54px; border-radius: 50%; background: var(--green); color: var(--bg);
-  display: grid; place-items: center; font-size: 28px; font-weight: 700; }
-.sys-big .bang { width: 54px; height: 54px; border-radius: 50%; border: 3px solid var(--red); color: var(--red);
-  display: grid; place-items: center; font-size: 28px; font-weight: 800; }
-.sys-big h2 { margin: 0; font-size: 24px; font-weight: 700; }
-.sys-big .ver-sub { max-width: 560px; }
-.sys-k { font-size: 13px; color: var(--accent); font-weight: 600; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .sys-steps li.now .ic, .sys-big .ring { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sys-steps li.now .ic, .sys-mark.busy::before { animation: none; } }
