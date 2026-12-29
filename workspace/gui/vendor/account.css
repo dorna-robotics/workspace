@@ -8,14 +8,15 @@
 .acct::after { content: ""; position: absolute; inset: -5px 0; }   /* a 44 px target */
 .acct:hover { background: var(--surface2); }
 .acct:focus-visible { outline: none; box-shadow: var(--glow); }
-.acct svg { flex: none; color: var(--text); }
 .acct-dot { flex: none; box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
 .acct-dot.off { background: none; border: 2px solid var(--muted); }
 .acct-who { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .acct-upd { padding: 3px 9px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: var(--text-xs); }
 .acct-fixed { position: fixed; top: var(--space-3); right: var(--space-4); z-index: 60000; }
-/* a narrow bar: the dot, the count and the gear */
-@media (max-width: 1000px) { .acct-who, .acct-upd span { display: none; } }
+/* a narrow bar: the name stays (it is the button), the count loses its word */
+@media (max-width: 1000px) { .acct-who { max-width: 110px; } .acct-upd span { display: none; } }
+/* a phone: its browser has reload, and full screen gains nothing there */
+@media (max-width: 640px) { .topbar-actions > :is(.js-reload, .js-fullscreen-toggle) { display: none; } }
 .acct-avatar {
   position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
