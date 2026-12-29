@@ -1,13 +1,12 @@
 // The system's area, the same on every page. The system is the account:
 // no sign-in. Its ID (a name Dorna gives it in the admin panel, else a
-// random sys-… string) sits at the bottom of the left nav and opens
+// random sys-… string) sits in the top bar, left of the assistant, and opens
 // Settings, a large modal with tabs down the side: System (its ID, online or
 // not), Updates (the System page's upgrade, drawn by /orchestrator/system.js),
 // Account (its GitHub accounts), AI (Claude Code on this system: a Claude
 // account or an API key; the Dorna AI usage), Appearance (the theme, the white
 // light over the bench).
-// Pages without the left nav get it in their top bar (.topbar-actions), or
-// a fixed corner when a page has neither. Other scripts read
+// Other scripts read
 // window.dornaAccount and listen for the "account-status" event.
 (() => {
   if (window.dornaAccount) return;
@@ -63,59 +62,45 @@
     return status;
   }
 
-  // ── the account button ───────────────────────────────────────────
-  // At the bottom of the left nav (the pages that have one), as on
-  // claude.ai: your initial in a circle, your email beside it when the nav
-  // is open. Pages without the nav (the pendant's header) get an icon in
-  // their top bar instead. Either opens Settings.
+  // ── the Settings button ──────────────────────────────────────────
+  // In every top bar, left of the assistant: the system's name, online or
+  // not, the updates waiting. A page without a top bar gets it in a corner.
   function hosts() {
-    const nav = document.querySelector(".app-nav");
-    if (nav) return [{ nav }];
-    let list = Array.from(document.querySelectorAll(".topbar-actions"));
-    if (!list.length) {
-      let fixed = document.getElementById("acctFixed");
-      if (!fixed) {
-        fixed = document.createElement("div");
-        fixed.id = "acctFixed"; fixed.className = "acct-fixed";
-        document.body.appendChild(fixed);
-      }
-      list = [fixed];
+    const bars = Array.from(document.querySelectorAll(".topbar-actions"));
+    if (bars.length) return bars;
+    let fixed = document.getElementById("acctFixed");
+    if (!fixed) {
+      fixed = document.createElement("div");
+      fixed.id = "acctFixed"; fixed.className = "acct-fixed";
+      document.body.appendChild(fixed);
     }
-    return list.map((bar) => ({ bar }));
+    return [fixed];
   }
   const SYS_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>`;
+  const GEAR_ICON = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-2.8 1.17V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-2.8-1.09l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 003.1 14H3a2 2 0 010-4h.09a1.65 1.65 0 001.18-2.8l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009.9 3.1V3a2 2 0 014 0v.09a1.65 1.65 0 002.8 1.18l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0020.9 10H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>`;
   const sysLabel = () => { const y = (status && status.system) || {}; return y.name || y.id || ""; };
   const online = () => !!(status && status.logged_in && status.reachable !== false);
   function avatar(cls) {
-    return `<div class="acct-avatar ${cls || ""}${online() ? "" : " off"}" aria-hidden="true">${SYS_ICON}${status && status.logged_in && status.reachable === false ? '<i class="acct-offdot"></i>' : ""}</div>`;
+    return `<div class="acct-avatar ${cls || ""}${online() ? "" : " off"}" aria-hidden="true">${SYS_ICON}</div>`;
   }
 
   function render() {
     if (!document.body) return;
-    for (const h of hosts()) {
-      if (h.nav) {
-        let el = h.nav.querySelector(":scope > .acct-nav");
-        if (!el) {
-          el = document.createElement("div");
-          el.className = "acct-nav";
-          h.nav.appendChild(el);
-        }
-        const who = sysLabel() || "This system";
-        const sub = online() ? "Online" : status && status.logged_in ? "Offline" : "Not connected to Dorna yet";
-        const upd = updates ? `${updates} update${updates === 1 ? "" : "s"}` : "";
-        el.innerHTML = `<button type="button" class="app-nav-link acct-nav-btn" title="${esc(who + ", Settings" + (upd ? ", " + upd : ""))}" aria-label="Settings${upd ? ", " + upd : ""}">
-            ${avatar()}${updates ? `<span class="acct-badge" aria-hidden="true">${updates}</span>` : ""}<span class="acct-nav-txt"><span class="acct-nav-who">${esc(who)}</span><span class="acct-nav-sub">${esc(upd ? upd + " available" : sub)}</span></span></button>`;
-        el.querySelector("button").onclick = () => openSettings();
-        continue;
+    const who = sysLabel() || "This system";
+    const net = online() ? "online" : status && status.logged_in ? "offline" : "not connected to Dorna yet";
+    const upd = updates ? `${updates} update${updates === 1 ? "" : "s"}` : "";
+    const say = `Settings: ${who}, ${net}${upd ? ", " + upd + " available" : ""}`;
+    for (const bar of hosts()) {
+      let b = bar.querySelector(":scope > .acct");
+      if (!b) {
+        b = document.createElement("button");
+        b.type = "button"; b.className = "acct";
+        b.onclick = () => openSettings();
+        bar.appendChild(b);
       }
-      let el = h.bar.querySelector(":scope > .acct");
-      if (!el) {
-        el = document.createElement("div");
-        el.className = "acct";
-        h.bar.appendChild(el);
-      }
-      el.innerHTML = `<button type="button" class="btn btn-ghost btn-sm btn-icon acct-icon" title="Settings" aria-label="Settings">${avatar("sm")}</button>`;
-      el.querySelector("button").onclick = () => openSettings();
+      b.title = say; b.setAttribute("aria-label", say);
+      b.innerHTML = `<i class="acct-dot${online() ? "" : " off"}"></i><span class="acct-who">${esc(who)}</span>${
+        updates ? `<span class="acct-upd">${updates}<span> update${updates === 1 ? "" : "s"}</span></span>` : ""}${GEAR_ICON}`;
     }
     if (settingsEl) paintSettings();
   }
@@ -622,7 +607,7 @@
     closeSettings();
   }, true);
 
-  // ── updates waiting (the old System nav badge) ──────────────────
+  // ── updates waiting (the count on the Settings button) ──────────
   // How many parts of the robot's upgrade are behind (gui/orchestrator/
   // system.py needs_update; cached server-side, a fresh check at most
   // hourly). Unknown on the first ask (the check runs in the background):

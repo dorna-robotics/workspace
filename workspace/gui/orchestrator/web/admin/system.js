@@ -309,7 +309,7 @@ async function refresh(fetchRemote) {
   else show(section("This system", head("busy", fetchRemote ? "Checking for updates" : "Loading", "This takes a few seconds.")));
   try {
     S = await apiFetch(`/system?fetch=${fetchRemote ? 1 : 0}`);
-    // A fresh check is the nav badge's news too (vendor/nav.js).
+    // A fresh check is the Settings button's count too (vendor/account.js).
   } catch (e) {
     show(section("This system", head("bad", "Couldn't check for updates", esc(String(e.message || e)), `<button class="btn btn-primary" id="btnSysCheck">Check again</button>`)));
     onFoot({ btnSysCheck: () => refresh(true) });

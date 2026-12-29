@@ -4688,14 +4688,6 @@ document.querySelectorAll(".pendant-btn[data-cmd]").forEach(btn => {
 
 
 $("btnPendant").addEventListener("click", () => togglePendant(true));
-// The operator screen's burger: the same menu as every page's, over the screen.
-{
-  const ov = document.querySelector(".app-nav-overlay");
-  const shut = () => document.documentElement.classList.remove("pendant-drawer");
-  $("pendantBurger")?.addEventListener("click", () => document.documentElement.classList.toggle("pendant-drawer"));
-  ov?.addEventListener("click", shut);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
-}
 document.querySelectorAll(".viewer-tab").forEach(t => {
   t.addEventListener("click", () => {
     _viewerTab = t.dataset.vtab;

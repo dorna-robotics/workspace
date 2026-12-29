@@ -348,7 +348,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 }
 
 /* ── Section rail: the left counterpart of the Steps rail ──
-   The admin nav's grammar (vendor/nav.css): icons only when collapsed,
+   Icons only when collapsed,
    icon + label when expanded, muted items, a surface2 hover, the accent
    tint for the active one, a ringed count badge, the same sidebar
    toggle. Sized for operator glass: 52 px targets. One row layout in
@@ -1373,12 +1373,6 @@ html:not(.ai-ready) .gh-ask { display: none; }
 .vh-item:hover, .vh-item:focus { background: var(--surface2); }
 .vh-tick { width: 16px; flex-shrink: 0; display: flex; color: var(--accent); }
 .vh-item .pill { flex-shrink: 0; }
-
-/* the operator screen's burger: the page's menu, opened over the screen */
-.pendant-nav .burger-btn { display: flex; }
-html.pendant-drawer .app-nav { z-index: 10002; width: 220px !important; border-right: 1px solid var(--border2); }
-html.pendant-drawer .app-nav .app-nav-link span { opacity: 1 !important; width: auto !important; }
-html.pendant-drawer .app-nav-overlay { display: block; z-index: 10001; }
 
 /* Operator screen: the sections that wait for Parameters, and Parameters stepping aside during a run */
 .pendant-tab[hidden] { display: none !important; }

@@ -1,15 +1,11 @@
 // Theme + Fullscreen — shared across all pages
 // Include via: <script src="/vendor/theme.js"></script>
 //
-// Selectors are class-based (`.js-theme-toggle`, `.js-fullscreen-toggle`)
-// so a page can have multiple synchronised toggles — e.g. the main
-// top-bar plus a duplicate inside the pendant overlay nav. Every match
-// gets its title/icon updated when state changes.
+// The theme is picked in Settings → Appearance (account.js calls setTheme).
+// `.js-fullscreen-toggle` is a class so a page can have several in step —
+// the top bar's and the operator screen's.
 
 const KEY = "orch_theme";
-
-const SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.22" y1="4.22" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.78" y2="19.78"/><line x1="4.22" y1="19.78" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.78" y2="4.22"/></svg>';
-const MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
 
 function setTheme(theme) {
   localStorage.setItem(KEY, theme);
@@ -43,12 +39,6 @@ function setTheme(theme) {
 
   // Notify other listeners
   window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: theme }));
-
-  var btns = document.querySelectorAll(".js-theme-toggle");
-  btns.forEach(function(btn) {
-    btn.title     = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
-    btn.innerHTML = theme === "dark" ? SUN : MOON;
-  });
 }
 
 // Apply on load. Default is light — Android Chrome occasionally
@@ -77,15 +67,8 @@ document.addEventListener("fullscreenchange", updateFsButtons);
 // ── Wire up buttons ─────────────────────────────────────────────────────
 
 document.addEventListener("DOMContentLoaded", function() {
-  document.querySelectorAll(".js-theme-toggle").forEach(function(btn) {
-    btn.addEventListener("click", function() {
-      var current = document.documentElement.getAttribute("data-theme") || "light";
-      setTheme(current === "dark" ? "light" : "dark");
-    });
-  });
-
   // Reload the page: left of fullscreen in every top bar (reload, fullscreen,
-  // theme, then the AI chat)
+  // Settings, then the AI chat)
   document.querySelectorAll(".js-fullscreen-toggle").forEach(function(btn) {
     var prev = btn.previousElementSibling;
     if (prev && prev.classList.contains("js-reload")) return;

@@ -857,7 +857,7 @@ select.input { cursor: pointer; }
 }
 
 /* ── Sidebar rail — Scene / Recipes / Replay ──────────────────────────
-   Vertical icon rail on the panel's left edge, the app-nav grammar:
+   Vertical icon rail on the panel's left edge, one grammar with Developer mode's:
    muted at rest, surface on hover, accent pill when active. One pane
    shows at a time (.sb-tab-hidden); per-section inline display logic
    keeps working inside the active pane. */

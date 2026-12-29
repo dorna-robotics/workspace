@@ -3576,7 +3576,6 @@ function ensureBuilderBar() {
   function _showNewSceneModal() {
     return new Promise((resolve) => {
       const overlay = document.createElement("div");
-      // ``modal-overlay`` → covers the navbar (see vendor/nav.css).
       overlay.className = "modal-overlay";
       overlay.style.cssText = "position:fixed;inset:0 var(--aiw-on, 0px) 0 0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:50000;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:20px;";
       overlay.innerHTML = `
@@ -3869,8 +3868,6 @@ function openModal(title, buttons) {
   if (bg) bg.remove();
   bg = document.createElement("div");
   bg.id = "builderModalBg";
-  // ``modal-overlay`` → covers the navbar (opts out of the nav's
-  // sibling margin-shift, see vendor/nav.css).
   bg.className = "modal-overlay";
   bg.style.position = "fixed";
   bg.style.inset = "0";
@@ -8094,9 +8091,6 @@ async function __spawnCollisionBox(targetName, anchorName, solidKey, size) {
 function __sbTextModal({ title = "", label = "", value = "", placeholder = "", okLabel = "OK", hint = "" } = {}) {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
-    // ``modal-overlay`` opts out of the nav's sibling margin-shift so the
-    // backdrop covers the whole viewport (including the navbar) — see
-    // vendor/nav.css. Without it the navbar peeks through on the left.
     overlay.className = "modal-overlay";
     overlay.style.cssText = "position:fixed;inset:0 var(--aiw-on, 0px) 0 0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:50000;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:20px;";
     overlay.innerHTML = `

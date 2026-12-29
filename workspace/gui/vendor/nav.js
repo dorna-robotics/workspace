@@ -1,154 +1,83 @@
-// App Navigation — collapse/expand sidebar, mobile burger
-// Include via: <script src="/vendor/nav.js"></script>
+// The top bar's left side, the same on every page: Dorna's mark (home) and
+// where you are — Projects / bna / Developer mode. The right side is
+// theme.js (reload, fullscreen), account.js (Settings) and ai_chat.js.
+//
+// A page says which it is: <nav class="crumbs" data-page="…"></nav>
+//   home | project | operator | developer | builder
+// The project's name comes from the page's address (?name= / ?project=).
+// On the project page and in Developer mode it opens the list of projects,
+// each with its state, to jump to another one on the same page; the operator
+// screen only names its project, so a run is not left by a stray tap.
+(() => {
+  const params = new URLSearchParams(location.search);
+  const project = (params.get("name") || params.get("project") || "").trim();
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const CHEV = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
+  const SEP = `<span class="crumb-sep" aria-hidden="true">/</span>`;
+  const up = `<a class="crumb crumb-up" href="/">Projects</a><span class="crumb-sep crumb-up" aria-hidden="true">/</span>`;
+  const here = (t, cls = "") => `<h1 class="crumb here ${cls}">${esc(t)}</h1>`;
+  const pick = `<button type="button" class="crumb here crumb-pick" aria-haspopup="menu" aria-expanded="false" title="Switch to another project"><span>${esc(project)}</span>${CHEV}</button>`;
+  const operatorUrl = (n) => `/orchestrator/workspace.html?name=${encodeURIComponent(n)}&pendant=1`;
+  const PAGES = {
+    home: { html: here("Workspace") },
+    operator: { html: up + here(project) },
+    project: { html: up + pick, url: (n) => `/orchestrator/workspace.html?name=${encodeURIComponent(n)}` },
+    developer: { html: up + pick + `<span class="crumb-sep crumb-tail" aria-hidden="true">/</span>` + here("Developer mode", "crumb-tail"),
+      url: (n) => `/dev/?project=${encodeURIComponent(n)}${location.hash}` },
+    builder: { html: up + here("Scene builder") },
+  };
 
-(function() {
-  var nav = document.querySelector(".app-nav");
-  var overlay = document.querySelector(".app-nav-overlay");
-  var collapse = document.querySelector(".app-nav-collapse");
-  var burger = document.getElementById("btnBurger");
-  var KEY = "nav_expanded";
-
-  if (!nav) return;
-
-  // Restore saved state (desktop only) — collapsed by default, expanded if saved
-  if (window.innerWidth > 768 && localStorage.getItem(KEY) === "1") {
-    nav.classList.add("expanded");
+  let menu = null, button = null;
+  function close() {
+    if (!menu) return;
+    menu.remove(); menu = null;
+    button.setAttribute("aria-expanded", "false");
   }
-  // Remove instant-load class so transitions work for user interactions
-  requestAnimationFrame(function() {
-    document.documentElement.classList.remove("nav-expanded");
+  async function open(btn, url) {
+    button = btn;
+    menu = document.createElement("div");
+    menu.className = "crumb-menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Projects");
+    const r = btn.getBoundingClientRect();
+    menu.style.left = `${Math.round(Math.max(8, Math.min(r.left, innerWidth - 288)))}px`;
+    menu.style.top = `${Math.round(r.bottom + 4)}px`;
+    menu.innerHTML = `<div class="crumb-note">Loading…</div>`;
+    document.body.appendChild(menu);
+    btn.setAttribute("aria-expanded", "true");
+    const mine = menu;
+    let html;
+    try {
+      const [{ stateVariant, stateLabel }, res] = await Promise.all([import("/orchestrator/api.js"),
+        fetch("/orchestrator/api/workspaces/status", { cache: "no-store" })]);
+      const { statuses } = await res.json();
+      html = Object.keys(statuses).sort((a, b) => a.localeCompare(b)).map((n) => {
+        const st = statuses[n].state;
+        return `<a role="menuitem" class="crumb-item${n === project ? " on" : ""}" href="${esc(url(n))}"${n === project ? ' aria-current="page"' : ""}>
+          <span class="crumb-name">${esc(n)}</span><span class="pill ${stateVariant(st)}">${esc(stateLabel(st))}</span></a>`;
+      }).join("");
+    } catch (_) {
+      html = `<div class="crumb-note">The projects didn't load. Open the list again.</div>`;
+    }
+    if (menu !== mine) return;                       // closed meanwhile
+    menu.innerHTML = html + `<a role="menuitem" class="crumb-item crumb-op" href="${esc(operatorUrl(project))}">Operator screen of ${esc(project)}</a>`;
+    menu.querySelector(".crumb-item.on")?.focus({ preventScroll: true });
+  }
+
+  document.querySelectorAll(".crumbs").forEach((nav) => {
+    const page = PAGES[nav.dataset.page];
+    nav.setAttribute("aria-label", "Where you are");
+    nav.innerHTML = `<a class="crumb-home" href="/" title="All projects" aria-label="All projects"><span class="ws-brand-mark"></span></a>${page.html}`;
+    const btn = nav.querySelector(".crumb-pick");
+    if (btn) btn.addEventListener("click", (e) => { e.stopPropagation(); if (menu) close(); else open(btn, page.url); });
   });
-
-  // Desktop: collapse/expand toggle
-  if (collapse) {
-    collapse.addEventListener("click", function() {
-      nav.classList.toggle("expanded");
-      localStorage.setItem(KEY, nav.classList.contains("expanded") ? "1" : "0");
-    });
-  }
-
-  // Mobile: burger opens sidebar as overlay
-  function mobileOpen()  { nav.classList.add("mobile-open"); overlay && overlay.classList.add("show"); }
-  function mobileClose() { nav.classList.remove("mobile-open"); overlay && overlay.classList.remove("show"); }
-
-  if (burger) {
-    burger.addEventListener("click", function() {
-      nav.classList.contains("mobile-open") ? mobileClose() : mobileOpen();
-    });
-  }
-  if (overlay) {
-    overlay.addEventListener("click", mobileClose);
-  }
-
-  document.addEventListener("keydown", function(e) {
-    if (e.key === "Escape") mobileClose();
+  document.addEventListener("click", (e) => { if (menu && !menu.contains(e.target)) close(); });
+  window.addEventListener("resize", close);
+  window.addEventListener("blur", close);            // a click into a page's frame (the 3D view)
+  document.addEventListener("keydown", (e) => {
+    if (!menu) return;
+    if (e.key === "Escape") { close(); button.focus(); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const it = [...menu.querySelectorAll(".crumb-item")], i = it.indexOf(document.activeElement);
+    it[(i + (e.key === "ArrowDown" ? 1 : it.length - 1)) % it.length]?.focus();
   });
-
-  // ── The unit's declaration: the home page's Dorna Lab and Vision cards ──
-  // /unit.json is /etc/dorna/unit.json as the upgrade wrote it for this
-  // unit type (gui/server.py). Its `links` say where Dorna Lab and the
-  // vision server are — {host} is this page's own host, {subnet} its first
-  // three octets. Nothing here guesses an address: one the unit does not
-  // declare, or one that needs {subnet} on a page opened by name, is shown
-  // with why, never hidden.
-  function unitLink(tpl) {
-    var h = window.location.hostname;
-    var m = /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/.exec(h);
-    if (!tpl) return { why: "Not declared on this unit — run sudo upgrade" };
-    if (tpl.indexOf("{subnet}") >= 0 && !m) return { why: "Open this page by its IP address to reach it" };
-    return { href: tpl.replace("{host}", h).replace("{subnet}", m ? m[1] : "") };
-  }
-  fetch("/unit.json")
-    .then(function(r) { return r.ok ? r.json() : {}; })
-    .catch(function() { return {}; })
-    .then(function(unit) {
-      var links = unit.links || {};
-      // gui/server.py LANDING_HTML
-      [["cardDornaLab", "dorna_lab"], ["cardVision", "vision"]].forEach(function(c) {
-        var card = document.getElementById(c[0]);
-        if (!card) return;
-        var l = unitLink(links[c[1]]);
-        if (l.href) { card.href = l.href; return; }
-        card.classList.add("card-off");
-        card.querySelector(".card-hint").textContent = l.why;
-      });
-    });
-
-  // (Updates waiting: the account button's badge — vendor/account.js.)
-
-  // ── Orchestrator running-workspace count badge ─────────────────────
-  // Shows the number of workspaces in a strictly-running state
-  // (RUNNING / ACTIVE) — matches the dashboard's "running" stat-item
-  // count exactly (see admin/api.js ``isRunning``). PAUSED, ENDING,
-  // IDLE, etc. are NOT counted: the badge is meant as an
-  // "is-anything-actively-moving-right-now" glance, not a workspace
-  // census.
-  //
-  // Live data comes from /orchestrator/ws/status — every push carries
-  // the full ``statuses`` map so we can recompute the running count
-  // from its values without hitting HTTP. If the WS is unreachable
-  // the badge stays hidden (a hidden badge is more honest than a
-  // stale total).
-  var badge = document.getElementById("navOrchCount");
-  if (!badge) return;
-
-  function setCount(n) {
-    var v = (typeof n === "number" && n >= 0) ? n : null;
-    if (v === null || v === 0) {
-      // Hide on zero too — an empty pill is just visual noise when
-      // nothing is running.
-      badge.hidden = true;
-      badge.textContent = "";
-      return;
-    }
-    badge.hidden = false;
-    badge.textContent = String(v);
-  }
-
-  // Strict-running test — kept inline because this vendor script
-  // can't import admin/api.js. Mirror the canonical definition.
-  function isStrictlyRunning(state) {
-    var s = String(state || "").toUpperCase();
-    return s === "RUNNING" || s === "ACTIVE";
-  }
-
-  function countRunning(statuses) {
-    if (!statuses || typeof statuses !== "object") return 0;
-    var n = 0;
-    for (var k in statuses) {
-      if (Object.prototype.hasOwnProperty.call(statuses, k)) {
-        var st = statuses[k];
-        if (st && isStrictlyRunning(st.state)) n += 1;
-      }
-    }
-    return n;
-  }
-
-  try {
-    var proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    var url = proto + "//" + window.location.host + "/orchestrator/ws/status";
-    var ws = null;
-    var retryMs = 1000;
-
-    function connect() {
-      try { ws = new WebSocket(url); } catch (_) { return; }
-      ws.onopen = function() { retryMs = 1000; };
-      ws.onmessage = function(e) {
-        try {
-          var msg = JSON.parse(e.data);
-          if (msg && msg.type === "status" && msg.statuses) {
-            setCount(countRunning(msg.statuses));
-          }
-        } catch (_) {}
-      };
-      ws.onclose = function() {
-        setTimeout(connect, retryMs);
-        retryMs = Math.min(retryMs * 1.5, 8000);
-      };
-      ws.onerror = function() { try { ws.close(); } catch (_) {} };
-    }
-    connect();
-  } catch (_) {
-    // WS unavailable; leave the badge hidden.
-  }
 })();
