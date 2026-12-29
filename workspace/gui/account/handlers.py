@@ -1,7 +1,8 @@
 """The system's local account routes (/account/api/*) and the gate for what
 needs the Dorna server. The system is the account: no sign-in.
 
-    GET  /account/api/status        {logged_in, system: {id, name}, is_admin?, usage?, server, reachable?}
+    GET  /account/api/status        {logged_in, system: {id, name}, is_admin?, usage?, server, reachable?,
+                                    machine: {address, uptime_s, disk_free, disk_total}}
                                     (logged_in: the system has its token from the server)
     GET  /account/api/components    {all, types, library}
     POST /account/api/github        GitHub links: start / poll / set / unlink
@@ -18,6 +19,8 @@ from urllib.parse import urlsplit
 
 import tornado.ioloop
 import tornado.web
+
+from gui.orchestrator.system import machine
 
 from .client import account
 
@@ -121,7 +124,8 @@ class _JsonHandler(tornado.web.RequestHandler):
 class StatusHandler(_JsonHandler):
     async def get(self):
         force = self.get_argument("refresh", "") in ("1", "true")
-        self.write(await _off_loop(account.status, force))
+        st = await _off_loop(account.status, force)
+        self.write({**st, "machine": machine()})
 
 
 class GitHubLinkHandler(_JsonHandler):

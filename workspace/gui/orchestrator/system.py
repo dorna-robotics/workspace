@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -65,6 +67,23 @@ def _uptime_s() -> Optional[float]:
             return float(f.read().split()[0])
     except Exception:
         return None
+
+
+def _address() -> Optional[str]:
+    """The address a browser on the network opens this system at: the outbound
+    interface's (a UDP connect sends nothing). None without a network."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+        except OSError:
+            return None
+
+
+def machine() -> dict:
+    """Settings, System: where this system is and how it is doing."""
+    d = shutil.disk_usage("/")
+    return {"address": _address(), "uptime_s": _uptime_s(), "disk_free": d.free, "disk_total": d.total}
 
 
 def needs_update(part: dict) -> bool:
@@ -111,7 +130,6 @@ def state(fetch: bool = True) -> dict:
             _cache.update(to_update=to_update, checked_at=time.time())
     return {
         "to_update": to_update,
-        "uptime_s": _uptime_s(),
         "helper": os.path.isfile(HELPER) and os.access(HELPER, os.X_OK),
         "helper_path": HELPER,
         "record": {k: v for k, v in (rec or {}).items() if k != "parts"} if rec else None,

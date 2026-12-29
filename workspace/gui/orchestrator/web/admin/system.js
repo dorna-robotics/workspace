@@ -37,11 +37,6 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const fmtWhen = DornaTime.clock;   // a time: "14:05" today, "Dec 3, 14:05"
 const fmtDur = DornaTime.timer;    // a running clock: "1:05"
 const fmtTook = DornaTime.took;    // a duration in words: "took 1 min 9 s"
-const fmtUp = s => {
-  if (s == null) return "—";
-  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-  return d ? `${plural(d, "day")} ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
-};
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
 const save = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} };
 
@@ -124,7 +119,6 @@ function viewUnit() {
   if (r && r.error) rows += `<div class="set-row">${warn(esc(r.error), true)}</div>`;
   else if (r) rows += row("Last upgrade", esc(fmtWhen(r.finished)),
     `${r.result === "finished" ? "finished" : `stopped — ${esc(r.reason || "")}`} · took ${esc(fmtTook((new Date(r.finished) - new Date(r.started)) / 1000))}`);
-  rows += row("Uptime", esc(fmtUp(s.uptime_s)));
 
   let table;
   if (s.parts.length) {

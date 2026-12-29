@@ -140,6 +140,15 @@
   const title = (t) => `<header class="set-title"><h3>${t}</h3></header>`;
   const sec = (label, inner, right) => `<section class="set-sec"><div class="set-sec-l"><span>${label}</span>${right ? `<span class="r">${right}</span>` : ""}</div><div class="set-group">${inner}</div></section>`;
   const row = (t, d, end) => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
+  // System: where this system is and how it is doing (gui/orchestrator/system.py machine)
+  function machineRows() {
+    const m = (status && status.machine) || {}, gb = (b) => Math.round(b / 2 ** 30);
+    const s = m.uptime_s || 0, d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), min = Math.floor(s % 3600 / 60);
+    const val = (t, v) => (v ? row(t, "", `<div class="set-row-v">${esc(v)}</div>`) : "");
+    return val("Address", m.address)
+      + val("Storage", m.disk_total && `${gb(m.disk_free)} GB free of ${gb(m.disk_total)} GB`)
+      + val("Uptime", m.uptime_s && (d ? `${d} day${d === 1 ? "" : "s"} ${h} h` : h ? `${h} h ${min} min` : `${min} min`));
+  }
   // the assistant's approvals (gui/ai/settings.py): which of its actions wait for an OK
   const APPROVALS = [
     ["all", "Ask every time", "Arm moves, device changes, deletions, commands and file edits all wait for your approval."],
@@ -245,7 +254,7 @@
       const reach = online();
       const y = (status && status.system) || {};
       const about = [y.name ? "ID " + esc(y.id) : "", status && status.is_admin ? "Dorna system" : ""].filter(Boolean).join(" · ");
-      main.innerHTML = title("System") + sec("System", on && (y.id || y.name)
+      main.innerHTML = title("System") + sec("System", (on && (y.id || y.name)
           ? `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">${esc(sysLabel())}</div>
               ${about ? `<div class="set-row-d">${about}</div>` : ""}</div>
@@ -254,7 +263,7 @@
           : `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">Not connected to Dorna yet</div>
               <div class="set-row-d">This system gets its ID the first time it's online, by itself. Projects run without it.</div></div>
-              <span class="pill warn">Offline</span></div>`);
+              <span class="pill warn">Offline</span></div>`) + machineRows());
     } else if (tab === "account") {
       main.innerHTML = title("Account") + sec("GitHub", ghSection(online()));
       main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
