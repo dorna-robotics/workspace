@@ -89,7 +89,6 @@ html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="
 .set-row-t { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
 .set-row-d { font-size: 13px; line-height: 1.45; color: var(--muted); }
 .set-row-d b { color: var(--text); font-weight: 600; }
-.set-gh-err .set-row-t { color: var(--red); }
 .set-row-v { flex: none; max-width: 60%; text-align: right; font-size: 14px; overflow-wrap: anywhere; }
 .set-row-v small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
 .set-modal .btn { flex: none; }
@@ -150,7 +149,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 }
 @media (prefers-reduced-motion: reduce) { .set-overlay { animation: none; } }
 
-/* AI → Claude: every state is the same rows: mark or step number, title and
+/* AI → Claude and Account → GitHub: every state is the same rows: mark or step number, title and
    one line, and one right-hand column (--cl-end) the fields and buttons fill */
 .set-cl { --cl-end: 380px; min-height: 72px; padding-block: var(--space-4); box-sizing: border-box; }
 .set-cl .set-row-t { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
@@ -160,7 +159,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 .set-cl-mark svg { width: 22px; height: 22px; }
 .set-cl-num { font-size: var(--text-md); font-weight: 600; width: 28px; height: 28px; margin: 0 6px; border-radius: 50%; background: var(--surface3); color: var(--text); }
 .set-cl-acts { display: flex; gap: var(--space-2); }
-.set-cl .btn { min-width: 104px; }
+.set-cl .btn, .set-cl .set-gh-perm { min-width: 112px; }
 .set-cl-end { display: flex; gap: var(--space-3); width: var(--cl-end); }
 .set-cl-end.two > * { flex: 1; }
 .set-cl-end.one { justify-content: flex-end; }
@@ -172,7 +171,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 .set-cl-form input[aria-invalid] { border-color: var(--red); }
 .set-cl-err { font-size: 13px; line-height: 1.45; color: var(--red); }
 .set-cl-form .set-cl-err { width: var(--cl-end); margin-top: var(--space-2); }
-.set-group > .set-cl-err { padding: 0 18px var(--space-5) 74px; }
+.set-group > .set-cl-err { padding: 0 18px var(--space-5) 74px; border-top: 0; }
 /* the two ways to sign in: equal halves, lined up under the title */
 .set-cl-ways { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); padding: 0 18px 18px 74px; }
 .set-group > .set-row + .set-cl-ways { border-top: 0; }
@@ -194,13 +193,13 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
   .set-cl-acts > * { flex: 1; }
   .set-cl-ways { grid-template-columns: 1fr; padding-left: 18px; }
 }
-/* Account → GitHub: Link GitHub (the mark, then the words) */
-.set-gh-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
-.set-gh-wait { flex-wrap: wrap; }
-.set-gh-code { font-family: var(--mono); font-size: 28px; font-weight: 700; letter-spacing: 3px; margin: 6px 0; user-select: all; }
-.set-gh-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Account → GitHub: the same rows; its mark, the code to copy, the access menu */
+.set-cl-mark.gh { background: var(--surface3); color: var(--text); }
+.set-row-t a { color: inherit; text-decoration: none; }
+.set-row-t a:hover { text-decoration: underline; }
+.set-gh-code { flex: 1; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-family: var(--mono); font-size: var(--text-xl); font-weight: 700; letter-spacing: 2px; user-select: all; }
 .set-gh-perm { min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface2); color: var(--text); font: inherit; font-size: var(--text-md); font-weight: 500; cursor: pointer; }
 [data-theme="light"] .set-gh-perm { background: rgba(0,0,0,0.07); }   /* a .btn's fill: it sits beside one */
 .set-gh-perm:focus-visible { outline: none; box-shadow: var(--glow); }
 .set-gh-perm:disabled { opacity: .5; }
-.set-row-t svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }

@@ -140,6 +140,12 @@
   const title = (t) => `<header class="set-title"><h3>${t}</h3></header>`;
   const sec = (label, inner, right) => `<section class="set-sec"><div class="set-sec-l"><span>${label}</span>${right ? `<span class="r">${right}</span>` : ""}</div><div class="set-group">${inner}</div></section>`;
   const row = (t, d, end) => `<div class="set-row"><div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
+  // The Claude and GitHub cards are rows of one shape in every state: a 40 px mark (or a
+  // step's number), a title and one line, and what you do on the right, in one column
+  // (.set-cl-end) shared by all rows.
+  const markRow = (mark, t, d, end) => `<div class="set-row set-cl">${mark}<div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
+  const stepNum = (n) => `<span class="set-cl-num" aria-hidden="true">${n}</span>`;
+  const errLine = (e) => (e ? `<div class="set-cl-err" role="alert">${esc(e)}</div>` : "");
   // System: where this system is and how it is doing (gui/orchestrator/system.py machine)
   function machineRows() {
     const m = (status && status.machine) || {}, gb = (b) => Math.round(b / 2 ** 30);
@@ -369,53 +375,48 @@
     }
     paintSettings();
   }
-  // Every state is rows of one shape: a 40 px mark (or a step's number), a title and one
-  // line, and what you do on the right, in one column (.set-cl-end) shared by all rows.
-  const clRow = (mark, t, d, end) => `<div class="set-row set-cl">${mark}<div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
   const clMark = `<span class="set-cl-mark">${CLAUDE_ICON}</span>`;
   // the signed-in account's initial (Claude Code gives no picture)
   const clWho = (email) => `<span class="set-cl-mark who" aria-hidden="true">${esc(email[0].toUpperCase())}</span>`;
-  const clNum = (n) => `<span class="set-cl-num" aria-hidden="true">${n}</span>`;
   const clCancel = (c) => `<button type="button" class="btn ${c}">Cancel</button>`;
   // what was typed stays after an error, which is said under the field
   const clForm = (name, ph, label, go, type) => `<form class="set-cl-form"><div class="set-cl-end">
       <input type="${type || "text"}" name="${name}" autocomplete="off" spellcheck="false" placeholder="${ph}" aria-label="${label}"${clErr ? ` value="${esc(clTyped)}" aria-invalid="true"` : ""}>
-      <button type="submit" class="btn btn-primary">${go}</button></div>${clError()}</form>`;
-  const clError = () => (clErr ? `<div class="set-cl-err" role="alert">${esc(clErr)}</div>` : "");
+      <button type="submit" class="btn btn-primary">${go}</button></div>${errLine(clErr)}</form>`;
   const clWays = () => `<div class="set-cl-ways">
       <button type="button" class="set-cl-way set-cl-login"><span class="set-row-t">${cl.method === "account" ? "Another Claude account" : "Claude account"}</span><span class="set-row-d">Pro, Max, Team or Enterprise</span></button>
       <button type="button" class="set-cl-way set-cl-keyopen"><span class="set-row-t">${cl.method === "key" ? "Another API key" : "API key"}</span><span class="set-row-d">Billed to the key's Anthropic account</span></button>
-    </div>${clError()}`;
+    </div>${errLine(clErr)}`;
   function claudeSection() {
-    if (!cl) { loadClaude(); return clRow(clMark, "Claude", "Checking…"); }
-    if (cl.error && !cl.installed) return clRow(clMark, "Claude", esc(cl.error), `<button type="button" class="btn set-cl-retry">Try again</button>`);
+    if (!cl) { loadClaude(); return markRow(clMark, "Claude", "Checking…"); }
+    if (cl.error && !cl.installed) return markRow(clMark, "Claude", esc(cl.error), `<button type="button" class="btn set-cl-retry">Try again</button>`);
     if (!cl.installed) {
-      return clRow(clMark, cl.installing ? "Installing Claude Code" : "Claude Code isn't installed",
+      return markRow(clMark, cl.installing ? "Installing Claude Code" : "Claude Code isn't installed",
         cl.installing ? "This takes a minute or two." : (cl.install_error ? esc(cl.install_error) + " " : "") + "The assistant runs on it. Installed once, over the internet.",
         cl.installing ? `<span class="pill">Installing…</span>` : `<button type="button" class="btn btn-primary set-cl-install">Install</button>`);
     }
     if (clFlow) {
-      return clRow(clMark, "Sign in to Claude", "On this system's own screen it finishes by itself, without a code.", clCancel("set-cl-cancel"))
-        + clRow(clNum(1), "Sign in and click Authorize", "Claude's page opened in a new window.",
+      return markRow(clMark, "Sign in to Claude", "On this system's own screen it finishes by itself, without a code.", clCancel("set-cl-cancel"))
+        + markRow(stepNum(1), "Sign in and click Authorize", "Claude's page opened in a new window.",
             `<div class="set-cl-end two"><button type="button" class="btn set-cl-copy">Copy address</button><button type="button" class="btn set-cl-reopen">Open again</button></div>`)
-        + clRow(clNum(2), "Paste the code", "Claude shows it after you authorize.", clForm("code", "Code from claude.ai", "Code from claude.ai", "Continue"));
+        + markRow(stepNum(2), "Paste the code", "Claude shows it after you authorize.", clForm("code", "Code from claude.ai", "Code from claude.ai", "Continue"));
     }
     if (clKeyOpen) {
-      return clRow(clMark, "Use an API key", "Usage is billed to the key's Anthropic account. The key stays on this system.", clCancel("set-cl-keyx"))
-        + clRow(clNum(1), "Create a key", "On console.anthropic.com, under API keys.",
+      return markRow(clMark, "Use an API key", "Usage is billed to the key's Anthropic account. The key stays on this system.", clCancel("set-cl-keyx"))
+        + markRow(stepNum(1), "Create a key", "On console.anthropic.com, under API keys.",
             `<div class="set-cl-end one"><a class="btn" href="${KEYS_URL}" target="_blank" rel="noopener">Open the console</a></div>`)
-        + clRow(clNum(2), "Paste the key", "It starts with sk-ant-.", clForm("key", "sk-ant-…", "Anthropic API key", "Save", "password"));
+        + markRow(stepNum(2), "Paste the key", "It starts with sk-ant-.", clForm("key", "sk-ant-…", "Anthropic API key", "Save", "password"));
     }
     if (cl.signed_in) {
       const acct = cl.method === "account";
       const t = acct ? esc(cl.email || "Claude account") : "API key" + (cl.key_hint ? " " + esc(cl.key_hint) : "");
       const d = acct ? [cl.plan ? cl.plan[0].toUpperCase() + cl.plan.slice(1) + " plan" : "", cl.org && cl.org !== cl.email ? cl.org : ""].filter(Boolean).map(esc).join(" · ") || "Claude account"
         : "Billed to the key's Anthropic account";
-      return clRow(acct && cl.email ? clWho(cl.email) : clMark, `${t} <span class="pill ok">Ready</span>`, d, clPick ? clCancel("set-cl-pickx")
+      return markRow(acct && cl.email ? clWho(cl.email) : clMark, `${t} <span class="pill ok">Ready</span>`, d, clPick ? clCancel("set-cl-pickx")
           : `<div class="set-cl-acts"><button type="button" class="btn set-cl-pick">Change</button><button type="button" class="btn set-cl-out">Sign out</button></div>`)
         + (clPick ? clWays() : "");
     }
-    return clRow(clMark, "Sign in to use the assistant", "Choose one. You can change it any time.") + clWays();
+    return markRow(clMark, "Sign in to use the assistant", "Choose one. You can change it any time.") + clWays();
   }
   async function claudeLogin() {
     clErr = "";
@@ -483,31 +484,33 @@
     });
   }
 
+  const ghMark = `<span class="set-cl-mark gh">${GH_ICON}</span>`;
   function ghSection(reach) {
     const links = (status && status.github_links) || [];
     const off = reach ? "" : " disabled";
-    const rows = links.map((g) => row(
-      `${GH_ICON}<a href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener">${esc(g.login)}</a>`,
-      "Linked to this system",
-      `<div class="set-gh-btns"><select class="set-gh-perm" data-login="${esc(g.login)}" aria-label="${esc(g.login)}'s access"${off}>
+    const rows = links.map((g) => markRow(ghMark,
+      `<a href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener">${esc(g.login)}</a>`,
+      g.can_edit ? "Opens and edits this system's projects" : "Opens this system's projects",
+      `<div class="set-cl-acts"><select class="set-gh-perm" data-login="${esc(g.login)}" aria-label="${esc(g.login)}'s access"${off}>
           <option value="edit"${g.can_edit ? " selected" : ""}>Can edit</option>
           <option value="view"${g.can_edit ? "" : " selected"}>Can view</option></select>
-        <button type="button" class="btn btn-danger set-gh-unlink" data-login="${esc(g.login)}"${off}>Remove</button></div>`)).join("");
-    const wait = ghFlow ? `<div class="set-row set-gh-wait"><div class="set-row-main"><div class="set-row-t">Enter this code on GitHub</div>
-        <div class="set-gh-code">${esc(ghFlow.code)}</div>
-        <div class="set-row-d">GitHub's page opened in a new window. Sign in there as the account to link, type the code and click <b>Authorize</b>.</div></div>
-        <div class="set-gh-btns"><button type="button" class="btn set-gh-copy">Copy code</button>
-        <button type="button" class="btn set-gh-open">Open GitHub</button>
-        <button type="button" class="btn set-gh-cancel">Cancel</button></div></div>` : "";
-    const add = ghFlow ? "" : row(links.length ? "Link another GitHub account" : "Not linked",
-      !reach ? "Waiting for the Dorna server. Linking works again once this system is online." : links.length ? "Each linked account gets all of this system's projects on github.com."
-        : "Link GitHub accounts to open and edit this system's projects on github.com.",
-      `<button type="button" class="btn set-gh-link"${off}>${GH_ICON}<span>${ghBusy ? "Opening GitHub…" : links.length ? "Link another" : "Link GitHub"}</span></button>`);
+        <button type="button" class="btn set-gh-unlink" data-login="${esc(g.login)}"${off}>Remove</button></div>`)).join("");
+    if (ghFlow) {
+      return rows + markRow(ghMark, "Link a GitHub account", "It finishes here by itself once you authorize.",
+          `<button type="button" class="btn set-gh-cancel">Cancel</button>`)
+        + markRow(stepNum(1), "Copy this code", "GitHub asks for it.",
+            `<div class="set-cl-end"><span class="set-gh-code">${esc(ghFlow.code)}</span><button type="button" class="btn btn-primary set-gh-copy">Copy</button></div>`)
+        + markRow(stepNum(2), "Enter it on GitHub and click Authorize", "Sign in there as the account to link.",
+            `<div class="set-cl-end one"><button type="button" class="btn set-gh-open">Open again</button></div>`);
+    }
     // the last link attempt's failure stays here, not only in a passing toast: the
     // person is usually still in GitHub's window when it comes back
-    const err = ghErr && !ghFlow ? `<div class="set-row set-gh-err" role="alert"><div class="set-row-main">
-        <div class="set-row-t">Not linked</div><div class="set-row-d">${esc(ghErr)}</div></div></div>` : "";
-    return rows + wait + err + add;
+    return rows + markRow(ghMark, links.length ? "Link another GitHub account" : "Not linked",
+      !reach ? "Waiting for the Dorna server. Linking works again once this system is online."
+        : links.length ? "Each linked account gets all of this system's projects on github.com."
+        : "Link GitHub accounts to open and edit this system's projects on github.com.",
+      `<button type="button" class="btn set-gh-link"${off}>${ghBusy ? "Opening GitHub…" : links.length ? "Link another" : "Link GitHub"}</button>`)
+      + errLine(ghErr);
   }
 
   let ghBusy = false, ghFlow = null, ghErr = "";          // ghFlow: {code, url, link, win, timer} while GitHub waits for the code
