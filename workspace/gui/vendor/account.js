@@ -487,11 +487,13 @@
   }
 
   const ghMark = `<span class="set-cl-mark gh">${GH_ICON}</span>`;
+  // a linked account's picture, over the mark: without internet the mark stays
+  const ghFace = (login) => `<span class="set-cl-mark gh">${GH_ICON}<img src="https://github.com/${encodeURIComponent(login)}.png?size=80" alt="" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
   // the linked accounts in one card; adding one is its own card below
   function ghSections(reach) {
     const links = (status && status.github_links) || [];
     const off = reach ? "" : " disabled";
-    const rows = links.map((g) => markRow(ghMark,
+    const rows = links.map((g) => markRow(ghFace(g.login),
       `<a href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener">${esc(g.login)}</a>`,
       g.can_edit ? "Opens and edits this system's projects" : "Opens this system's projects",
       `<div class="set-cl-acts"><select class="set-gh-perm" data-login="${esc(g.login)}" aria-label="${esc(g.login)}'s access"${off}>
