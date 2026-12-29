@@ -2,8 +2,8 @@
 // no sign-in. Its ID (a name Dorna gives it in the admin panel, else a
 // random sys-… string) sits at the bottom of the left nav and opens
 // Settings, a large modal with tabs down the side: System (its ID, online or
-// not, GitHub), AI (Claude Code on this system: a Claude account or an API
-// key; the Dorna AI usage), Updates (the System page's upgrade, drawn by
+// not), Account (its GitHub accounts), AI (Claude Code on this system: a
+// Claude account or an API key; the Dorna AI usage), Updates (the System page's upgrade, drawn by
 // /orchestrator/system.js), Appearance.
 // Pages without the left nav get it in their top bar (.topbar-actions), or
 // a fixed corner when a page has neither. Other scripts read
@@ -168,13 +168,14 @@
     if (settingsEl && tab === "ai") paintSettings();
   }
   const TAB_ICONS = {
-    account: SYS_ICON,
+    system: SYS_ICON,
+    account: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>`,
     updates: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>`,
     ai: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>`,
     look: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/></svg>`,
   };
-  const TABS = [["account", "System"], ["ai", "AI"], ["updates", "Updates"], ["look", "Appearance"]];
-  let settingsEl = null, tab = "account", painted = null, sysMod = null;
+  const TABS = [["system", "System"], ["account", "Account"], ["ai", "AI"], ["updates", "Updates"], ["look", "Appearance"]];
+  let settingsEl = null, tab = "system", painted = null, sysMod = null;
 
   // Updates: the System page's views (/orchestrator/system.js), mounted in the tab
   function unmountUpdates() { if (sysMod) { try { sysMod.unmount(); } catch (_) {} } }
@@ -240,20 +241,22 @@
     if (painted === "updates") unmountUpdates();
     painted = tab;
     main.scrollTop = 0;
-    if (tab === "account") {
+    if (tab === "system") {
       const reach = online();
       const y = (status && status.system) || {};
+      const about = [y.name ? "ID " + esc(y.id) : "", status && status.is_admin ? "Dorna system" : ""].filter(Boolean).join(" · ");
       main.innerHTML = title("System") + sec("System", on && (y.id || y.name)
           ? `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">${esc(sysLabel())}</div>
-              <div class="set-row-d">${y.name ? "ID " + esc(y.id) + " · " : ""}Set by Dorna${y.name ? "" : ". Dorna gives this system its name"}${status.is_admin ? " · Dorna system" : ""}</div></div>
+              ${about ? `<div class="set-row-d">${about}</div>` : ""}</div>
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`
             + (reach ? "" : row("Dorna server unreachable", "GitHub, new components and Dorna AI wait until the connection returns. Projects and the assistant are not affected."))
           : `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">Not connected to Dorna yet</div>
               <div class="set-row-d">This system gets its ID the first time it's online, by itself. Projects run without it.</div></div>
-              <span class="pill warn">Offline</span></div>`)
-        + sec("GitHub", ghSection(reach));
+              <span class="pill warn">Offline</span></div>`);
+    } else if (tab === "account") {
+      main.innerHTML = title("Account") + sec("GitHub", ghSection(online()));
       main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
       main.querySelector(".set-gh-copy")?.addEventListener("click", () => {
         copyText(ghFlow.code).then((ok) => toast(ok ? "Code copied" : "Couldn't copy. Select the code and copy it", ok ? "ok" : "bad"));
@@ -488,9 +491,9 @@
         <button type="button" class="btn set-gh-open">Open GitHub</button>
         <button type="button" class="btn set-gh-cancel">Cancel</button></div></div>` : "";
     const add = ghFlow ? "" : row(links.length ? "Link another GitHub account" : "Not linked",
-      links.length ? "Each linked account gets all of this system's projects on github.com."
+      !reach ? "Waiting for the Dorna server. Linking works again once this system is online." : links.length ? "Each linked account gets all of this system's projects on github.com."
         : "Link GitHub accounts to open and edit this system's projects on github.com.",
-      `<button type="button" class="btn set-gh-link"${reach ? "" : " disabled title=\"Needs the Dorna server\""}>${GH_ICON}<span>${ghBusy ? "Opening GitHub…" : links.length ? "Link another" : "Link GitHub"}</span></button>`);
+      `<button type="button" class="btn set-gh-link"${off}>${GH_ICON}<span>${ghBusy ? "Opening GitHub…" : links.length ? "Link another" : "Link GitHub"}</span></button>`);
     // the last link attempt's failure stays here, not only in a passing toast: the
     // person is usually still in GitHub's window when it comes back
     const err = ghErr && !ghFlow ? `<div class="set-row set-gh-err" role="alert"><div class="set-row-main">
@@ -530,7 +533,7 @@
       const done = p.status === "ok";
       stopGitHub();
       if (!done) ghErr = p.error ? (/linked to another Dorna account/.test(p.error)
-          ? p.error + " Remove it on that system under Settings, System, GitHub, then link it here."
+          ? p.error + " Remove it on that system under Settings, Account, GitHub, then link it here."
           : p.error) : p.status === "denied" ? "GitHub linking was cancelled." : "The code expired. Try again.";
       if (done && status && p.github_links) { status.github_links = p.github_links; status.github = p.github || status.github; }
       toast(done ? `${p.login} linked. Accept GitHub's invitations to see your projects there`

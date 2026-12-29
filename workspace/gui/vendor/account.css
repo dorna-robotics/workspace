@@ -194,7 +194,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
   .set-cl-acts > * { flex: 1; }
   .set-cl-ways { grid-template-columns: 1fr; padding-left: 18px; }
 }
-/* System → GitHub: Link GitHub (the mark, then the words) */
+/* Account → GitHub: Link GitHub (the mark, then the words) */
 .set-gh-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .set-gh-wait { flex-wrap: wrap; }
 .set-gh-code { font-family: var(--mono); font-size: 28px; font-weight: 700; letter-spacing: 3px; margin: 6px 0; user-select: all; }
