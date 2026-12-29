@@ -616,7 +616,6 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   font: inherit; font-size: var(--text-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--text);
   background: var(--surface); border: none; cursor: pointer; text-align: left; }
 .dv-gh:focus-visible { outline: none; box-shadow: inset var(--glow); }
-.dv-gh .section-chevron { opacity: 1; color: var(--muted); }
 .dv-gh .n { font-weight: 600; color: var(--muted); }
 .dv-a { border-top: 1px solid var(--border); }
 .dv-ar { display: grid; grid-template-columns: 28px 1fr auto; gap: var(--space-3); align-items: center; min-height: 64px;
@@ -727,7 +726,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
               opacity var(--motion-fast) var(--ease);
 }
 @media (max-width: 900px) { .pendant-bar { gap: 10px; } .pendant-btn { gap: 8px; letter-spacing: 0.04em; } }
-.pendant-btn:disabled { cursor: not-allowed; opacity: 0.3; }   /* as a disabled .btn */
+.pendant-btn:disabled { cursor: not-allowed; opacity: var(--off); }
 .pendant-btn:hover:not(:disabled) { background: var(--surface3); }
 [data-theme="light"] .pendant-btn { background: rgba(0,0,0,0.07); }
 [data-theme="light"] .pendant-btn:hover:not(:disabled) { background: rgba(0,0,0,0.11); }
@@ -1376,7 +1375,7 @@ html:not(.ai-ready) .gh-ask { display: none; }
 
 /* Operator screen: the sections that wait for Parameters, and Parameters stepping aside during a run */
 .pendant-tab[hidden] { display: none !important; }
-.pendant-tab:disabled { opacity: 0.4; cursor: not-allowed; }
+.pendant-tab:disabled { opacity: var(--off); cursor: not-allowed; }
 
 /* ── Pendant Watch tab — the list | the selected one ─────────────────────
    The Devices tab's list and detail (.dv-*), with a stage between the

@@ -101,6 +101,7 @@ html.ai-open .ai-grip {
   height: var(--topbar-h); padding: 0 var(--space-3) 0 var(--space-3); border-bottom: 1px solid var(--border2);
 }
 .ai-tab {
+  color: var(--text);
   flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
   transition: background var(--motion-fast), transform var(--motion-fast) var(--ease);
@@ -122,8 +123,8 @@ html.ai-open .ai-grip {
   border-radius: var(--radius-sm); padding: 5px 7px; font-size: var(--text-sm); line-height: 1;
 }
 .ai-iconbtn:hover { background: var(--surface2); color: var(--text); }
-.ai-iconbtn:disabled { opacity: .4; cursor: default; }
-.ai-iconbtn:disabled:hover { background: transparent; color: var(--muted); }
+.ai-iconbtn:disabled { opacity: var(--off); cursor: default; }
+.ai-iconbtn:disabled:hover { background: transparent; }
 .ai-head .ai-iconbtn { flex: none; width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .ai-head .ai-hist-btn[aria-expanded="true"] { background: var(--surface2); color: var(--text); }
 
@@ -236,7 +237,7 @@ html.ai-open .ai-grip {
 @media (hover: none) { .ai-acts { opacity: 1; } }
 .ai-copy {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
-  border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--muted);
+  border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text);
   font-size: 12px; cursor: pointer;
 }
 .ai-copy:hover { background: var(--surface2); color: var(--text); }
@@ -266,7 +267,7 @@ html.ai-open .ai-grip {
 .ai-file-chip .rm {
   flex: none; margin-left: auto; min-width: 44px; min-height: 44px; margin-block: calc(-1 * var(--space-1));
   margin-right: calc(-1 * var(--space-2)); background: transparent; border: 0; cursor: pointer;
-  color: var(--muted); font-size: var(--text-sm); border-radius: var(--radius-sm);
+  color: var(--text); font-size: var(--text-sm); border-radius: var(--radius-sm);
 }
 .ai-file-chip .rm:hover { color: var(--text); background: var(--surface3); }
 .ai-file-chip .bar {
@@ -360,7 +361,7 @@ html.ai-open .ai-grip {
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.ai-send:disabled { opacity: .35; }
+.ai-send:disabled { opacity: var(--off); }
 .ai-bar { display: flex; gap: var(--space-2); align-items: center; padding: 0 6px; }
 .ai-bar .spacer { flex: 1; }
 .ai-hint { font-size: var(--text-xs); color: var(--muted2); }
@@ -368,7 +369,7 @@ html.ai-open .ai-grip {
 .ai-speak[aria-pressed="true"], .ai-speak[aria-pressed="true"]:hover { background: var(--accent-dim); color: var(--accent); }
 .ai-bar { flex-wrap: wrap; gap: var(--space-1); }
 .ai-sel {
-  font: inherit; font-size: var(--text-xs); color: var(--muted); background: transparent; border: 0;
+  font: inherit; font-size: var(--text-xs); color: var(--text); background: transparent; border: 0;
   border-radius: var(--radius-sm); padding: 4px 18px 4px 6px; cursor: pointer; max-width: 120px;
   -webkit-appearance: none; appearance: none;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 4px center / 12px no-repeat;

@@ -52,6 +52,7 @@
   --topbar-h: 54px;
 
   /* ── Type scale (5 steps) ─────────────────────────────────────────── */
+  --off: 0.3;                    /* a disabled button's opacity, everywhere */
   --text-xs: 11px;               /* tracked-caps section labels, hints */
   --text-sm: 12px;               /* meta values, secondary text */
   --text-md: 13px;               /* body, buttons */
@@ -205,7 +206,7 @@ a:hover { color: var(--accent-h); }
 .btn:hover:not(:disabled) { background: var(--surface3); }
 .btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .btn:active:not(:disabled) { transform: scale(0.97); }
-.btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.btn:disabled { opacity: var(--off); cursor: not-allowed; }
 
 .btn-primary { background: var(--accent); color: #fff; font-weight: 600; }
 .btn-primary:hover:not(:disabled) { background: var(--accent-h); }
@@ -813,7 +814,7 @@ html.ai-open :is(.modal-overlay, .launch-card.lc-page) { right: var(--aiw-on); }
 .fold.shut { grid-template-rows: 0fr; }
 .fold-in { min-height: 0; overflow: hidden; }
 .fold.shut > .fold-in { visibility: hidden; transition: visibility 0s var(--motion-med); }
-.section-chevron { transition: transform var(--motion-med) var(--ease); opacity: 0.45; flex-shrink: 0; }
+.section-chevron { transition: transform var(--motion-med) var(--ease); color: var(--muted); flex-shrink: 0; }
 .section-chevron.open { transform: rotate(90deg); }
 
 /* ── Reduced motion ───────────────────────────────────────────────────
@@ -891,14 +892,14 @@ html.theme-switching *::after {
 
 /* "Ask AI" on an error / warning card (messages.js): only while the
    assistant is on the page and can take it (ai_chat.js sets .ai-ready) */
-.msg-ask-ai { margin-right: auto; color: var(--accent); font-weight: 600; }
+.msg-ask-ai { margin-right: auto; color: var(--text); font-weight: 600; }
 .msg-ask-ai::before { content: "✦"; margin-right: var(--space-2); }
 html:not(.ai-ready) .msg-ask-ai { display: none; }
 html:not(.ai-ready) .msg-acts:not(:has(.btn:not(.msg-ask-ai))) { display: none; }
 
 /* a link that opens another site: its words, then the open-outside icon, apart */
 .ext-link { display: inline-flex; align-items: center; gap: var(--space-2); }
-.ext-link .ext-ic { flex: none; opacity: .8; }
+.ext-link .ext-ic { flex: none; color: var(--muted); }
 
 /* .btn sets display, which beats the browser's own [hidden] rule */
 .btn[hidden] { display: none !important; }

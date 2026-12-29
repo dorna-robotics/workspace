@@ -297,7 +297,7 @@
 .sched-zoom-btn:hover  { background: var(--surface3); }
 .sched-zoom-btn:active { background: var(--accent-dim); border-color: var(--accent); }
 .sched-zoom-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sched-zoom-btn[disabled] { opacity: 0.40; cursor: default; }
+.sched-zoom-btn[disabled] { opacity: var(--off); cursor: default; }
 .sched-zoom-btn[disabled]:hover { background: var(--surface2); }
 .sched-zoom-btn svg { display: block; }
 

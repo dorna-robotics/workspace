@@ -98,8 +98,8 @@ export const kitCss = `
   transition:background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
 .hmi button:hover { background:var(--surface3); }
 .hmi button:focus-visible { outline:none; box-shadow:var(--glow); }
-.hmi button:disabled { opacity:.45; cursor:not-allowed; }
-.hmi button.del { color:var(--muted); padding:4px 8px; }
+.hmi button:disabled { opacity:var(--off); cursor:not-allowed; }
+.hmi button.del { padding:4px 8px; }
 .hmi button.del:hover { color:var(--red); }
 .hmi button.pos { font-family:ui-monospace,Menlo,Consolas,monospace; }
 .hmi button.pos.armed { background:var(--accent); color:#fff; }

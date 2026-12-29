@@ -8,7 +8,7 @@
 .acct::after { content: ""; position: absolute; inset: -5px 0; }   /* a 44 px target */
 .acct:hover { background: var(--surface2); }
 .acct:focus-visible { outline: none; box-shadow: var(--glow); }
-.acct svg { flex: none; color: var(--muted); }
+.acct svg { flex: none; color: var(--text); }
 .acct-dot { flex: none; box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
 .acct-dot.off { background: none; border: 2px solid var(--muted); }
 .acct-who { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }

@@ -104,7 +104,7 @@
   function syncToggles() {
     const open = enabled && !root.hidden;
     // one tile on screen: the top bar's opens the panel and steps aside while
-    // it is open — the same tile at the panel's top left closes it
+    // it is open; the panel's ✕ takes its place, so the same spot opens and closes
     for (const b of toggles) {
       b.hidden = !enabled || open;
       b.setAttribute("aria-pressed", String(open));
@@ -122,7 +122,7 @@
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
       <button class="ai-iconbtn ai-hist-btn" type="button" title="Recent chats" aria-label="Recent chats" aria-expanded="false">${HISTORY_ICON}</button>
       <button class="ai-iconbtn ai-new" type="button" title="New chat" aria-label="New chat">${NEW_ICON}</button>
-
+      <button class="ai-iconbtn ai-close" type="button" title="Close (Esc)" aria-label="Close Dorna Robotics AI">${CLOSE_ICON}</button>
     </div>
     <div class="ai-hist" role="menu" aria-label="Recent chats" hidden></div>
     <div class="ai-log" aria-live="polite"></div>
@@ -1061,7 +1061,7 @@
     setTitle(null);
     emptyState(); input.focus();
   }
-  $(".ai-tab").onclick = () => setOpen(false);
+  $(".ai-tab").onclick = $(".ai-close").onclick = () => setOpen(false);
   $(".ai-title").onclick = () => (hist.hidden ? openHist() : closeHist());
   // the width grip: a pill on the panel's left edge (always shown on touch,
   // on hover with a mouse), a 44 px touch strip. It lives beside the panel,

@@ -292,7 +292,7 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
   border-radius: var(--radius-sm); color: var(--text); text-decoration: none; font-weight: 500; }
 .dv-menu-list a span { font-size: var(--text-xs); color: var(--muted); font-weight: 400; }
 .dv-menu-list a:hover { background: var(--surface2); }
-.dv-menu-list a[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.dv-menu-list a[aria-disabled="true"] { opacity: var(--off); cursor: not-allowed; }
 .dv-camwin .hint { font-size: var(--text-sm); color: var(--muted); line-height: 1.4; }
 
 /* the project at the start of the open tab's bar (dev.js placeHead) */
@@ -319,7 +319,7 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-speed { min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface2);
   color: var(--text); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
 .dv-speed:focus-visible { outline: none; box-shadow: var(--glow); }
-.dv-speed:disabled { opacity: .5; cursor: default; }
+.dv-speed:disabled { opacity: var(--off); cursor: default; }
 .dv-speed[hidden] { display: none; }
 [data-theme="light"] .dv-speed { background: rgba(0,0,0,0.07); }
 /* What gives way is measured, not a fixed width (dev.js fitBar): data-fit
