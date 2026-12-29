@@ -1,10 +1,10 @@
-"""HTTP for the lights: the top bar's switches and the AI's lights tool.
+"""HTTP for the lights: Settings → LED and the AI's lights tool.
 
     GET  /api/lights    the switches, the start-up defaults, what the
                         status lights show, whether the controller answers
     POST /api/lights    any of: white, status, all (on/off now);
                         white_default, status_default (at start-up);
-                        brightness (1-255); host (the controller's address);
+                        brightness (1-255); host (the controller's address, "" for the default);
                         frame (core_500 | core_1000: the strip it sets up);
                         looks {situation: {color, effect, speed} | null (default)}
 """

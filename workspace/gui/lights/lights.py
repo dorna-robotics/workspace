@@ -28,10 +28,13 @@ loads (wled.py), so the white light off takes the status lights with it,
 and the status lights on bring the white light on; ``status`` is kept as
 the operator left it, so the white light back on brings it back.
 
-Settings (~/.workspace/lights.json): the controller's address, the
-frame (``frame``: core_500 by default), whether each light is on when
-the system starts, the RGB brightness, the looks. Nothing is sent while
-no address is set.
+The controller sits at .50 on the system's own network (10.0.6.20 →
+10.0.6.50), unless the settings name another address. Not every system
+has lights: with nothing there, the server just looks again now and then.
+
+Settings (~/.workspace/lights.json): the controller's address (empty: the
+default above), the frame (``frame``: core_500 by default), whether each light is on when
+the system starts, the RGB brightness, the looks.
 
 The frame names its strip (STRIPS: the output pin, the sections, the
 colour order); before its first look a controller is set up to that
@@ -49,6 +52,7 @@ import time
 
 from gui.data_home import data_path
 from gui.lights.wled import Wled
+from gui.orchestrator.system import machine
 
 PATH = data_path("lights.json")
 
@@ -85,6 +89,13 @@ RETRY_S = 10                   # an unreachable controller: try again after
 # Other parts of the server that know of a situation (gui/devmode: a
 # calibration running): name → () -> bool, asked on every follow.
 CHECKS: dict = {}
+
+
+def default_host() -> str:
+    """The controller's address on every system that has one: .50 on the
+    system's own network. Empty while the system has no network address."""
+    own = machine()["address"]
+    return own.rsplit(".", 1)[0] + ".50" if own else ""
 
 
 def add_check(situation: str, fn) -> None:
@@ -152,7 +163,7 @@ class Lights:
         self.runs: dict[str, _Run] = {}
         self.reachable = None      # None: not tried yet
         self.error = ""
-        self._dev = Wled(self.cfg["host"]) if self.cfg["host"] else None
+        self._dev = None           # made by the loop, for the address in use
         self._cv = threading.Condition()
         self._dirty = True
         self._sent = None
@@ -168,7 +179,7 @@ class Lights:
 
     # ── operator / AI ──────────────────────────────────────────────
     def snapshot(self) -> dict:
-        return {"configured": bool(self.cfg["host"]), "host": self.cfg["host"],
+        return {"host": self.cfg["host"], "default_host": default_host(),
                 "frame": self.cfg["frame"], "strip": STRIPS.get(self.cfg["frame"]),
                 "white": self.white, "status": self.white and self.status,
                 "white_default": self.cfg["white_default"], "status_default": self.cfg["status_default"],
@@ -213,7 +224,7 @@ class Lights:
                 save = True
             if host is not None:
                 self.cfg["host"] = str(host).strip()
-                self._dev = Wled(self.cfg["host"]) if self.cfg["host"] else None
+                self._dev = None
                 self.reachable, self.error = None, ""
                 self._sent = None                     # a new controller: paint it now
                 save = True
@@ -375,11 +386,14 @@ class Lights:
     def _loop(self):
         while True:
             with self._cv:
-                self._cv.wait_for(lambda: self._dirty, timeout=RESEND_S if self.reachable is not False else RETRY_S)
+                self._cv.wait_for(lambda: self._dirty, timeout=RESEND_S if self.reachable else RETRY_S)
                 self._dirty = False
+                host = self.cfg["host"] or default_host()
+                if not host:
+                    continue                           # no network yet
+                if self._dev is None or self._dev.host != host:
+                    self._dev, self._sent = Wled(host), None
                 dev = self._dev
-            if dev is None:
-                continue
             try:
                 warn = ""
                 if not dev.ready:

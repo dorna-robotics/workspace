@@ -1,5 +1,5 @@
 """The camera frame's lights (gui/lights): the white work light and the RGB
-status bar — the top bar's Lights panel and more, no approval (nothing moves).
+status bar — Settings → LED and more, no approval (nothing moves).
 
     lights    no input: what is on, what the status lights show, every
               situation's look, the start-up defaults; with input: change any of them
@@ -38,7 +38,8 @@ TOOLS = [
            "looks": {"type": "object", "description": "Situations' looks to change: {situation: look | null}, "
                      "situation one of alert, operator, paused, calibration, running, done, launched, ready. "
                      + _LOOK["description"]},
-           "host": {"type": "string", "description": "The light controller's address (e.g. 10.0.6.108). Only when "
+           "host": {"type": "string", "description": "The light controller's address (e.g. 10.0.6.108); empty: the default, "
+                                                    ".50 on the system's own network. Only when "
                                                     "the user gives it or asks to change it."}}),
 ]
 
@@ -56,17 +57,17 @@ def t_lights(session, a):
         raise ToolError((j or {}).get("error") if isinstance(j, dict) else f"lights failed ({code})")
     on = lambda b: "on" if b else "off"
     out = []
-    if not j.get("configured"):
-        out.append("The light controller's address is not set (the top bar's Lights panel, or host here): "
-                   "nothing reaches the lights until it is.")
+    host = j["host"] or j["default_host"]
+    if not j["reachable"]:
+        out.append(f"No light controller answers at {host or 'any address (no network)'}"
+                   + ("" if j["host"] else ", the default address; not every system has lights")
+                   + ": nothing reaches the lights until one does (its address: Settings → LED, or host here).")
     now = j.get("showing") or {}
     out += [f"White light: {on(j['white'])}. Status lights: {on(j['status'])}"
             + (f", showing '{j['situation']}' ({j['situation_text']}): {_rgb(now.get('color'))} {now.get('effect')}"
                if j["status"] else "") + ".",
             f"When the system starts: white light {on(j['white_default'])}, status lights {on(j['status_default'])}.",
-            f"Brightness {j['brightness']}." + (f" Controller {j['host']}" + (
-                "" if j.get("reachable") is not False else f": does not answer ({j.get('error') or 'no reply'})") + "."
-                if j.get("host") else ""),
+            f"Brightness {j['brightness']}. Controller {host}.",
             "Looks (most urgent first; * = changed from the default):"]
     for n in j.get("order") or []:
         lk = (j.get("looks") or {}).get(n)
@@ -75,7 +76,7 @@ def t_lights(session, a):
                        + (f" speed {lk['speed']}" if "speed" in lk else ""))
         elif n == "project":
             out.append("  project: the project's own rt.light, while it runs")
-    if j.get("error") and j.get("reachable") is not False:
+    if j.get("error"):
         out.append("Note: " + j["error"])
     return "\n".join(out), []
 

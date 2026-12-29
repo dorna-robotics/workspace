@@ -2,9 +2,10 @@
 // no sign-in. Its ID (a name Dorna gives it in the admin panel, else a
 // random sys-… string) sits at the bottom of the left nav and opens
 // Settings, a large modal with tabs down the side: System (its ID, online or
-// not), Account (its GitHub accounts), AI (Claude Code on this system: a
-// Claude account or an API key; the Dorna AI usage), Updates (the System page's upgrade, drawn by
-// /orchestrator/system.js), Appearance.
+// not), Updates (the System page's upgrade, drawn by /orchestrator/system.js),
+// LED (the camera frame's lights, drawn by /vendor/lights.js), Account (its
+// GitHub accounts), AI (Claude Code on this system: a Claude account or an API
+// key; the Dorna AI usage), Appearance.
 // Pages without the left nav get it in their top bar (.topbar-actions), or
 // a fixed corner when a page has neither. Other scripts read
 // window.dornaAccount and listen for the "account-status" event.
@@ -189,31 +190,38 @@
     account: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>`,
     updates: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>`,
     ai: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>`,
+    led: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>`,
     look: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor"/></svg>`,
   };
-  const TABS = [["system", "System"], ["account", "Account"], ["ai", "AI"], ["updates", "Updates"], ["look", "Appearance"]];
-  let settingsEl = null, tab = "system", painted = null, sysMod = null;
+  // the system itself, then its accounts and AI, then this browser's look
+  const TABS = [["system", "System"], ["updates", "Updates"], ["led", "LED"], ["account", "Account"], ["ai", "AI"], ["look", "Appearance"]];
+  let settingsEl = null, tab = "system", painted = null, tabMod = null;
 
-  // Updates: the System page's views (/orchestrator/system.js), mounted in the tab
-  function unmountUpdates() { if (sysMod) { try { sysMod.unmount(); } catch (_) {} } }
-  async function mountUpdates(el) {
-    css("/orchestrator/system.css");
+  // Tabs that draw (and poll) themselves: a module with mount(el) / unmount(), loaded when opened
+  const TAB_MODS = {
+    updates: { js: "/orchestrator/system.js", css: "/orchestrator/system.css" },
+    led: { js: "/vendor/lights.js", css: "/vendor/lights.css" },
+  };
+  function unmountTab() { tabMod?.unmount(); tabMod = null; }
+  async function mountTab(el) {
+    const which = tab;
+    css(TAB_MODS[which].css);
     try {
-      if (!window.DornaTime) await new Promise((res, rej) => {   // system.js formats times with it
+      if (which === "updates" && !window.DornaTime) await new Promise((res, rej) => {   // system.js formats times with it
         const sc = document.createElement("script");
         sc.src = "/vendor/time.js"; sc.onload = res; sc.onerror = () => rej(new Error("time.js didn't load"));
         document.head.appendChild(sc);
       });
-      sysMod = sysMod || await import("/orchestrator/system.js");
-      if (settingsEl && tab === "updates" && document.body.contains(el)) sysMod.mount(el);
+      const m = await import(TAB_MODS[which].js);
+      if (document.body.contains(el)) { tabMod = m; m.mount(el); }
     } catch (e) {
-      el.innerHTML = sec("Status", row("Couldn't load updates", esc(e.message || e)));
+      el.innerHTML = sec("Status", row("Couldn't load this page", esc(e.message || e)));
     }
   }
 
   function closeSettings() {
     stopClaudePoll();
-    if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
+    unmountTab(); painted = null; settingsEl?.remove(); settingsEl = null; }
   function openSettings(which) {
     closeSettings();
     if (which) tab = which;
@@ -251,11 +259,10 @@
     const n = ov.querySelector(".set-tab-n");
     if (n) { n.hidden = !updates; n.textContent = updates || ""; }
     const main = ov.querySelector(".set-main");
-    // Updates draws itself (and polls during an upgrade): leave it be on a status
-    // refresh; the same for AI while a sign-in code or an API key is being typed
-    if (tab === "updates" && painted === "updates") return;
+    // Updates and LED draw themselves: leave them be on a status refresh; the same for AI while a sign-in code or an API key is being typed
+    if (TAB_MODS[tab] && painted === tab) return;
     if (tab === "ai" && painted === "ai" && main.contains(document.activeElement) && document.activeElement.matches(".set-cl-form input")) return;
-    if (painted === "updates") unmountUpdates();
+    unmountTab();
     painted = tab;
     main.scrollTop = 0;
     if (tab === "system") {
@@ -300,9 +307,9 @@
         toast(`${login} removed. It no longer has this system's projects on GitHub`, "ok");
         paintSettings();
       }));
-    } else if (tab === "updates") {
-      main.innerHTML = title("Updates") + `<div class="set-sys"></div>`;
-      mountUpdates(main.querySelector(".set-sys"));
+    } else if (TAB_MODS[tab]) {
+      main.innerHTML = title(TABS.find((x) => x[0] === tab)[1]) + `<div class="set-sys"></div>`;
+      mountTab(main.querySelector(".set-sys"));
     } else if (tab === "ai") {
       main.innerHTML = title("AI") + sec("Claude", claudeSection(), cl && cl.version ? "Claude Code " + esc(cl.version) : "")
         + sec("Approvals", APPROVALS.map(([v, t, d]) => `

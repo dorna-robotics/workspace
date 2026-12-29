@@ -31,8 +31,9 @@ COLOR_ORDER = {"GRB": 0, "RGB": 1, "BRG": 2, "RBG": 3, "BGR": 4, "GBR": 5}    # 
 
 class Wled:
     def __init__(self, host: str):
-        host = (host or "").strip().rstrip("/")
-        if host and not host.startswith(("http://", "https://")):
+        self.host = host
+        host = host.strip().rstrip("/")
+        if not host.startswith(("http://", "https://")):
             host = "http://" + host
         self.base = host
         self._fx: list[str] | None = None

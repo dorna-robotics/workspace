@@ -1,35 +1,9 @@
-/* The camera frame's lights — top-bar button + panel (lights.js). */
-.lights-toggle { position: relative; }
-.lights-toggle:not(.lights-on) svg { opacity: 0.55; }
-.lights-dot { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-radius: 50%;
-  border: 1.5px solid var(--surface); background: transparent; display: none; }
-/* the dot: the colour on the strip now (the lights' own colour, not a theme token) */
-.lights-toggle[data-look="on"] .lights-dot, .lights-toggle[data-look="alert"] .lights-dot { display: block; background: var(--lights-now); }
-.lights-toggle[data-look="alert"] .lights-dot { animation: lights-blink 1s steps(2, jump-none) infinite; }
-@keyframes lights-blink { 50% { opacity: 0.2; } }
-@media (prefers-reduced-motion: reduce) { .lights-toggle[data-look="alert"] .lights-dot { animation: none; } }
-
-.lights-panel { position: fixed; z-index: 50001; width: 290px; max-width: calc(100vw - 16px);
-  padding: var(--space-4) var(--space-5) var(--space-5); display: grid; gap: var(--space-2);
-  background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
-.lights-panel[hidden] { display: none; }
-.lights-head { font-size: var(--text-lg); font-weight: 600; color: var(--text); }
-.lights-sub { margin-top: var(--space-3); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.lights-rows { display: grid; }
-.lights-rows .switch { color: var(--text); }
-.lights-rows .switch-sm { min-height: 36px; color: var(--muted); }
-.lights-status { display: grid; }
-.lights-now { display: inline-flex; align-items: center; gap: var(--space-2); margin: -6px 0 var(--space-1) 52px; font-size: var(--text-sm); color: var(--muted); }
-.lights-swatch { width: 9px; height: 9px; border-radius: 50%; background: var(--muted2); box-shadow: 0 0 0 1px var(--border); }
-.lights-note { font-size: var(--text-sm); color: var(--muted); }
-.lights-warn { font-size: var(--text-sm); color: var(--amber); }
-.lights-more { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--muted); }
-.lights-more summary { cursor: pointer; min-height: 32px; line-height: 32px; }
-.lights-more[open] summary { margin-bottom: var(--space-1); }
-.lights-host { display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--muted); }
-.lights-host-row { display: flex; gap: var(--space-2); }
-.lights-host-row .input { flex: 1; min-width: 0; }
-.lights-bri { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: var(--text-sm); color: var(--text); }
-.lights-bri > span:first-child { flex: 1; }
-.lights-bri .btn { width: 44px; height: 44px; padding: 0; justify-content: center; font-size: var(--text-lg); }
-.lights-bri-val { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* Settings → LED (lights.js); the rows are account.css's */
+.led-mark { background: var(--surface3); color: var(--muted); }
+.led-mark.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.led-mark.warn { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+/* the colour on the strip now (the light's own colour, not a theme token) */
+.led-swatch { display: inline-block; width: 10px; height: 10px; margin-right: var(--space-2); border-radius: 50%; box-shadow: 0 0 0 1px var(--border); }
+.led-bri { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+.led-bri .btn { width: 44px; height: 44px; padding: 0; justify-content: center; font-size: var(--text-lg); }
+.led-bri span { min-width: 48px; text-align: center; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
