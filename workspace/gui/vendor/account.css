@@ -157,7 +157,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 .set-cl-mark { border-radius: var(--radius-sm); background: color-mix(in srgb, #d97757 14%, transparent); }
 .set-cl-mark.who { border-radius: 50%; background: var(--text); color: var(--surface); font-size: var(--text-xl); font-weight: 600; }
 .set-cl-mark svg { width: 22px; height: 22px; }
-.set-cl-num { font-size: var(--text-md); font-weight: 600; width: 28px; height: 28px; margin: 0 6px; border-radius: 50%; background: var(--surface3); color: var(--text); }
+.set-cl-num { font-size: var(--text-md); font-weight: 600; width: 28px; height: 28px; border-radius: 50%; background: var(--surface3); color: var(--text); }
 .set-cl-acts { display: flex; gap: var(--space-2); }
 .set-cl .btn, .set-cl .set-gh-perm { min-width: 112px; }
 .set-cl-end { display: flex; gap: var(--space-3); width: var(--cl-end); }
@@ -172,6 +172,12 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 .set-cl-err { font-size: 13px; line-height: 1.45; color: var(--red); }
 .set-cl-form .set-cl-err { width: var(--cl-end); margin-top: var(--space-2); }
 .set-group > .set-cl-err { padding: 0 18px var(--space-5) 74px; border-top: 0; }
+/* the steps of the row above: a tinted panel inside its card, lined up under the title */
+.set-cl-steps { margin: 0 18px 18px 74px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.set-cl-steps .set-row { padding-inline: var(--space-5); }
+.set-cl-steps .set-row + .set-row { border-top: 1px solid var(--border2); }
+html:not([data-theme="light"]) .set-cl-steps { background: var(--surface); }
+.set-group > .set-row + .set-cl-steps { border-top: 0; }
 /* the two ways to sign in: equal halves, lined up under the title */
 .set-cl-ways { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); padding: 0 18px 18px 74px; }
 .set-group > .set-row + .set-cl-ways { border-top: 0; }
@@ -183,8 +189,8 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 /* a narrow card (tablet portrait, phone): the right column drops under its title */
 @media (max-width: 1000px) {
   .set-cl { --cl-end: 100%; flex-wrap: wrap; }
-  .set-cl-num + .set-row-main { flex-basis: calc(100% - 56px); }
-  .set-cl > .set-cl-end, .set-cl > .set-cl-form { width: calc(100% - 56px); margin-left: 56px; box-sizing: border-box; }
+  .set-cl-num + .set-row-main { flex-basis: calc(100% - 44px); }
+  .set-cl > .set-cl-end, .set-cl > .set-cl-form { width: calc(100% - 44px); margin-left: 44px; box-sizing: border-box; }
   .set-cl-end.one { justify-content: flex-start; }
 }
 @media (max-width: 640px) {
@@ -192,6 +198,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
   .set-cl > .set-cl-acts { width: 100%; }
   .set-cl-acts > * { flex: 1; }
   .set-cl-ways { grid-template-columns: 1fr; padding-left: 18px; }
+  .set-cl-steps { margin-left: 18px; }
 }
 /* Account → GitHub: the same rows; its mark, the code to copy, the access menu */
 .set-cl-mark.gh { background: var(--surface3); color: var(--text); }

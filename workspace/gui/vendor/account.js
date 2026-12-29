@@ -145,6 +145,8 @@
   // (.set-cl-end) shared by all rows.
   const markRow = (mark, t, d, end) => `<div class="set-row set-cl">${mark}<div class="set-row-main"><div class="set-row-t">${t}</div>${d ? `<div class="set-row-d">${d}</div>` : ""}</div>${end || ""}</div>`;
   const stepNum = (n) => `<span class="set-cl-num" aria-hidden="true">${n}</span>`;
+  // the steps of what the row above started: a panel inside its card, one level down
+  const steps = (...rows) => `<div class="set-cl-steps">${rows.map(([t, d, end], i) => markRow(stepNum(i + 1), t, d, end)).join("")}</div>`;
   const errLine = (e) => (e ? `<div class="set-cl-err" role="alert">${esc(e)}</div>` : "");
   // System: where this system is and how it is doing (gui/orchestrator/system.py machine)
   function machineRows() {
@@ -271,7 +273,7 @@
               <div class="set-row-d">This system gets its ID the first time it's online, by itself. Projects run without it.</div></div>
               <span class="pill warn">Offline</span></div>`) + machineRows());
     } else if (tab === "account") {
-      main.innerHTML = title("Account") + sec("GitHub", ghSection(online()));
+      main.innerHTML = title("Account") + ghSections(online());
       main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
       main.querySelector(".set-gh-copy")?.addEventListener("click", () => {
         copyText(ghFlow.code).then((ok) => toast(ok ? "Code copied" : "Couldn't copy. Select the code and copy it", ok ? "ok" : "bad"));
@@ -397,15 +399,15 @@
     }
     if (clFlow) {
       return markRow(clMark, "Sign in to Claude", "On this system's own screen it finishes by itself, without a code.", clCancel("set-cl-cancel"))
-        + markRow(stepNum(1), "Sign in and click Authorize", "Claude's page opened in a new window.",
-            `<div class="set-cl-end two"><button type="button" class="btn set-cl-copy">Copy address</button><button type="button" class="btn set-cl-reopen">Open again</button></div>`)
-        + markRow(stepNum(2), "Paste the code", "Claude shows it after you authorize.", clForm("code", "Code from claude.ai", "Code from claude.ai", "Continue"));
+        + steps(["Sign in and click Authorize", "Claude's page opened in a new window.",
+            `<div class="set-cl-end two"><button type="button" class="btn set-cl-copy">Copy address</button><button type="button" class="btn set-cl-reopen">Open again</button></div>`],
+          ["Paste the code", "Claude shows it after you authorize.", clForm("code", "Code from claude.ai", "Code from claude.ai", "Continue")]);
     }
     if (clKeyOpen) {
       return markRow(clMark, "Use an API key", "Usage is billed to the key's Anthropic account. The key stays on this system.", clCancel("set-cl-keyx"))
-        + markRow(stepNum(1), "Create a key", "On console.anthropic.com, under API keys.",
-            `<div class="set-cl-end one"><a class="btn" href="${KEYS_URL}" target="_blank" rel="noopener">Open the console</a></div>`)
-        + markRow(stepNum(2), "Paste the key", "It starts with sk-ant-.", clForm("key", "sk-ant-…", "Anthropic API key", "Save", "password"));
+        + steps(["Create a key", "On console.anthropic.com, under API keys.",
+            `<div class="set-cl-end one"><a class="btn" href="${KEYS_URL}" target="_blank" rel="noopener">Open the console</a></div>`],
+          ["Paste the key", "It starts with sk-ant-.", clForm("key", "sk-ant-…", "Anthropic API key", "Save", "password")]);
     }
     if (cl.signed_in) {
       const acct = cl.method === "account";
@@ -485,7 +487,8 @@
   }
 
   const ghMark = `<span class="set-cl-mark gh">${GH_ICON}</span>`;
-  function ghSection(reach) {
+  // the linked accounts in one card; adding one is its own card below
+  function ghSections(reach) {
     const links = (status && status.github_links) || [];
     const off = reach ? "" : " disabled";
     const rows = links.map((g) => markRow(ghMark,
@@ -495,22 +498,23 @@
           <option value="edit"${g.can_edit ? " selected" : ""}>Can edit</option>
           <option value="view"${g.can_edit ? "" : " selected"}>Can view</option></select>
         <button type="button" class="btn set-gh-unlink" data-login="${esc(g.login)}"${off}>Remove</button></div>`)).join("");
+    const add = (inner) => (rows ? sec("GitHub", rows) + sec("Add an account", inner) : sec("GitHub", inner));
     if (ghFlow) {
-      return rows + markRow(ghMark, "Link a GitHub account", "It finishes here by itself once you authorize.",
+      return add(markRow(ghMark, "Link a GitHub account", "It finishes here by itself once you authorize.",
           `<button type="button" class="btn set-gh-cancel">Cancel</button>`)
-        + markRow(stepNum(1), "Copy this code", "GitHub asks for it.",
-            `<div class="set-cl-end"><span class="set-gh-code">${esc(ghFlow.code)}</span><button type="button" class="btn btn-primary set-gh-copy">Copy</button></div>`)
-        + markRow(stepNum(2), "Enter it on GitHub and click Authorize", "Sign in there as the account to link.",
-            `<div class="set-cl-end one"><button type="button" class="btn set-gh-open">Open again</button></div>`);
+        + steps(["Copy this code", "GitHub asks for it.",
+            `<div class="set-cl-end"><span class="set-gh-code">${esc(ghFlow.code)}</span><button type="button" class="btn btn-primary set-gh-copy">Copy</button></div>`],
+          ["Enter it on GitHub and click Authorize", "Sign in there as the account to link.",
+            `<div class="set-cl-end one"><button type="button" class="btn set-gh-open">Open again</button></div>`]));
     }
     // the last link attempt's failure stays here, not only in a passing toast: the
     // person is usually still in GitHub's window when it comes back
-    return rows + markRow(ghMark, links.length ? "Link another GitHub account" : "Not linked",
+    return add(markRow(ghMark, links.length ? "Link another GitHub account" : "Not linked",
       !reach ? "Waiting for the Dorna server. Linking works again once this system is online."
         : links.length ? "Each linked account gets all of this system's projects on github.com."
         : "Link GitHub accounts to open and edit this system's projects on github.com.",
       `<button type="button" class="btn set-gh-link"${off}>${ghBusy ? "Opening GitHub…" : links.length ? "Link another" : "Link GitHub"}</button>`)
-      + errLine(ghErr);
+      + errLine(ghErr));
   }
 
   let ghBusy = false, ghFlow = null, ghErr = "";          // ghFlow: {code, url, link, win, timer} while GitHub waits for the code
