@@ -38,7 +38,8 @@
   display: grid; place-items: center;
 }
 .pc-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.pc-thumb .pill { position: absolute; top: var(--space-4); left: var(--space-4); background: var(--surface); box-shadow: var(--shadow-sm); }
+/* solid, in both themes: the picture never shows through the words */
+.proj-card .pc-thumb .pill.pill.pill { position: absolute; top: var(--space-4); left: var(--space-4); background: var(--surface); box-shadow: var(--shadow-sm); }
 
 /* The placeholder: the bench, drawn in the muted line style */
 .pc-ph {
@@ -50,14 +51,7 @@
   color: var(--muted);
 }
 .pc-ph svg { width: 46%; height: auto; opacity: 0.85; }
-.pc-ph-chip {
-  position: absolute; right: var(--space-4); bottom: var(--space-4);
-  font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--muted); background: var(--surface); border-radius: var(--radius-xs);
-  padding: 2px var(--space-3);
-}
-
-.pc-body { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-4) 0 var(--space-5); min-height: 56px; }
+.pc-body { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5) 0; min-height: 56px; }
 .pc-text { flex: 1; min-width: 0; }
 .pc-name {
   font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.2px;
@@ -67,44 +61,35 @@
 .pc-sub { color: var(--muted); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pc-rename { font: 600 var(--text-lg) var(--font); width: 100%; min-height: 36px; }
 
-/* GitHub / Developer / ⋯ — small square icon buttons, 44 px targets */
-.pc-tools { display: flex; gap: var(--space-1); flex-shrink: 0; }
+/* ⋯ beside the name: quiet until touched, a 44 px target */
 .ic-btn {
-  width: 44px; height: 44px;
+  width: 44px; height: 44px; flex-shrink: 0;
   display: inline-grid; place-items: center;
   border: none; border-radius: var(--radius-sm);
-  background: var(--surface2); color: var(--text); cursor: pointer;
-  text-decoration: none;
+  background: transparent; color: var(--text); cursor: pointer;
   transition: background var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
 }
-/* the same fill as a .btn (base.css), so the card's buttons read as buttons */
-[data-theme="light"] .ic-btn { background: rgba(0,0,0,0.07); }
 .ic-btn:hover { background: var(--surface3); }
-[data-theme="light"] .ic-btn:hover { background: rgba(0,0,0,0.11); }
 .ic-btn:active { transform: scale(0.94); }
 .ic-btn:focus-visible { outline: none; box-shadow: var(--glow); }
 .ic-btn[hidden] { display: none; }
-/* Edit (Developer mode): its word beside the icon, so it is not guesswork on a tablet */
-.ic-btn.ic-txt { width: auto; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); font: 600 var(--text-md) var(--font); }
 /* the GitHub button: a dot while the project has changes not saved to GitHub (the title says so) */
 .gh-btn { position: relative; }
 .gh-btn.gh-unsaved::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
   border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
 
-.pc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-5) 0; font-size: var(--text-sm); color: var(--muted); }
-.pc-meta:empty { display: none; }
-.pc-err { color: var(--text); display: inline-flex; gap: var(--space-2); align-items: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-err { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-5) 0; font-size: var(--text-sm); }
+.pc-err > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-step { padding: var(--space-1) var(--space-5) 0; font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pc-progress { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-5) 0; }
 .pc-progress .progress-bar { flex: 1; }
 .pc-progress span { font-size: var(--text-xs); color: var(--muted); }
 
-.pc-foot {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
-  padding: var(--space-4) var(--space-5) var(--space-5);
-  margin-top: auto; cursor: default;
-}
-.pc-foot .btn { min-height: 44px; }
+/* the actions, one row at the bottom of every card: Open and Edit share it, GitHub is its icon */
+.pc-foot { display: flex; gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-5); margin-top: auto; cursor: default; }
+.pc-foot .btn { min-height: 44px; flex: 1; justify-content: center; text-decoration: none; }
+.pc-foot .btn-icon { flex: none; width: 44px; }
+.pc-foot .btn[hidden] { display: none; }
 
 /* Empty state: the two ways to add a project */
 .home-empty {
@@ -187,6 +172,9 @@ html:not([data-theme="light"]) .home-way { background: var(--surface2); }
 /* ── Phone ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
   .main { padding: var(--space-5) var(--space-5) var(--space-6); }
+  .home-head { gap: var(--space-3); }
+  .home-head .btn { padding-inline: var(--space-3); }
+  .home-head .btn svg, .home-count { display: none; }
   .proj-grid { grid-template-columns: 1fr; gap: var(--space-4); }
   .home-ways { grid-template-columns: 1fr; }
   .chassis-pic { height: 92px; }

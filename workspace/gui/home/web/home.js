@@ -110,16 +110,18 @@ function thumbHtml(p) {
   const state = st.state || "unknown";
   const v = stateVariant(state);
   const pill = `<span class="pill ${v}"><span class="dot ${v}${isWaiting(state) ? " pulse" : ""}"></span>${esc(stateLabel(state))}</span>`;
-  const ph = `<div class="pc-ph">${I.bench}${p.chassis ? `<span class="pc-ph-chip">${esc(CHASSIS[p.chassis] || p.chassis)}</span>` : ""}</div>`;
+  const ph = `<div class="pc-ph">${I.bench}</div>`;
   const img = p.thumb
     ? `<img src="/home/api/projects/${enc(p.name)}/thumb?v=${p.thumb}" alt="" loading="lazy" data-ph="1">` : ph;
   return `<div class="pc-thumb">${img}${pill}</div>`;
 }
 
-// One button: Open — the project's HMI, where it is launched, run and parked.
+// The card's actions, one row: Open (the project's HMI, where it is launched,
+// run and parked), Edit (Developer mode), GitHub.
 function footHtml(p) {
-  if (p.node_url) return "";
-  return `<button class="btn btn-primary open-btn">Open</button>`;
+  return `${p.node_url ? "" : `<button class="btn btn-primary open-btn">Open</button>`}
+    <a class="btn" data-act="dev" href="${devUrl(p.name)}" title="Edit in Developer mode" aria-label="Edit in Developer mode"${loggedIn ? "" : " hidden"}>${I.dev}<span>Edit</span></a>
+    ${ghButton(p)}`;
 }
 
 function cardInner(p) {
@@ -129,21 +131,16 @@ function cardInner(p) {
   const last = steps.length ? steps[steps.length - 1] : null;
   const stepLbl = last ? (typeof last === "string" ? last : last.label || "") : "";
   const prog = st.step?.progress;
-  const sub = [p.label, p.chassis && !p.label ? CHASSIS[p.chassis] : ""].filter(Boolean).join(" · ");
+  const sub = [[p.label, CHASSIS[p.chassis]].filter(Boolean).join(" · ") || p.dir || p.node_url, uptime && `Up ${uptime}`].filter(Boolean).join(" · ");
   return `${thumbHtml(p)}
     <div class="pc-body">
       <div class="pc-text">
         <div class="pc-name" title="${esc(p.title || p.name)}. Double-click to rename">${esc(p.title || p.name)}</div>
-        <div class="pc-sub" title="${esc(p.path_to_file)}">${esc(sub || p.dir || p.node_url || "")}</div>
+        <div class="pc-sub" title="${esc(p.path_to_file)}">${esc(sub)}</div>
       </div>
-      <div class="pc-tools">
-        ${ghButton(p)}
-        <a class="ic-btn ic-txt" data-act="dev" href="${devUrl(p.name)}" title="Edit in Developer mode" aria-label="Edit in Developer mode"${loggedIn ? "" : " hidden"}>${I.dev}<span>Edit</span></a>
-        <button class="ic-btn" data-act="more" title="More" aria-label="More" aria-haspopup="menu"${loggedIn ? "" : " hidden"}>${I.more}</button>
-      </div>
+      <button class="ic-btn" data-act="more" title="More" aria-label="More" aria-haspopup="menu"${loggedIn ? "" : " hidden"}>${I.more}</button>
     </div>
-    <div class="pc-meta">${uptime ? `<span>Up ${esc(uptime)}</span>` : ""}${st.last_error
-      ? `<span class="pc-err" title="${esc(st.last_error)}"><span class="msg-mark sm" data-level="bad" aria-hidden="true">!</span>${esc(st.last_error.slice(0, 60))}</span>` : ""}</div>
+    ${st.last_error ? `<div class="pc-err" title="${esc(st.last_error)}"><span class="msg-mark sm" data-level="bad" aria-hidden="true">!</span><span>${esc(st.last_error)}</span></div>` : ""}
     ${stepLbl ? `<div class="pc-step" title="${esc(stepLbl)}">${esc(stepLbl)}</div>` : ""}
     ${prog != null && prog >= 0 ? `<div class="pc-progress"><div class="progress-bar"><div class="progress-bar-fill${prog >= 100 ? " done" : ""}" style="width:${Math.min(100, prog)}%"></div></div><span>${Math.min(100, Math.round(prog))}%</span></div>` : ""}
     <div class="pc-foot">${footHtml(p)}</div>`;
@@ -589,7 +586,7 @@ async function loadGhSummary() {
 function ghButton(p) {
   const s = ghSummary[p.name];
   const what = !s?.unsaved ? "" : s.linked ? "changes not saved to GitHub" : "not on GitHub yet";
-  return `<button class="ic-btn gh-btn${what ? " gh-unsaved" : ""}" data-act="github" title="GitHub${what ? `, ${what}` : ""}" aria-label="GitHub${what ? ` (${what})` : ""}">${I.git}</button>`;
+  return `<button class="btn btn-icon gh-btn${what ? " gh-unsaved" : ""}" data-act="github" title="GitHub${what ? `, ${what}` : ""}" aria-label="GitHub${what ? ` (${what})` : ""}">${I.git}</button>`;
 }
 setInterval(loadGhSummary, 30000);
 // the dialog says when it closes (github.js): the dots look again
