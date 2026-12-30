@@ -532,7 +532,7 @@ def _unpatch_dorna(orig):
 def _compute_world_Ts_for_solids(solids: dict):
     """Compute world transforms for a set of dorna2.Solid objects.
 
-    Mirrors Workspace.compute_world_poses(), but scoped to an in-memory dict of
+    Mirrors workspace.scene_poses, but scoped to an in-memory dict of
     solids (single component instantiation).
 
     Returns: dict solid_name -> 4x4 numpy array
@@ -618,7 +618,6 @@ def instantiate_component_blueprint(type_name: str, options: dict, joints=None):
     dummy_ws = type("BuilderWS", (), {})()
     dummy_ws.components = {}
     # some components check this
-    dummy_ws._scene_dirty = True
     # the core poses its links under the workspace's scene lock: without
     # one its update_pose fails (swallowed below) and the arm draws collapsed
     import threading

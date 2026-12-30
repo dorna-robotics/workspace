@@ -2,11 +2,11 @@
 import threading
 from workspace.scene import load_scene
 from pathlib import Path
-import numpy as np
 
 from workspace.display import Display
 from workspace.components import factory as comp_factory
 from workspace.runtime import Runtime
+from workspace.scene_poses import ScenePoses
 from workspace.devices import MQTTOrchestrator, component_device_ids
 from workspace.devices.component_contract import component_device_claim
 from dorna2.pose import T_to_xyzabc, xyzabc_to_T, inv_T
@@ -93,6 +93,7 @@ class Workspace:
 
         # 1) build components (and their labels: _keep_component)
         self.components = {}
+        self.poses = ScenePoses(self.components)     # where every solid stands
         self.component_labels = {}
         for name, ccfg in comp_cfgs.items():
             self._keep_component(name, comp_factory.create_component(name, ccfg, self), ccfg)
@@ -154,7 +155,7 @@ class Workspace:
         ]
         self._apply_initial_attachments()
 
-        # 3) start Display (it will pull poses from compute_world_poses())
+        # 3) start Display (it pulls its frames from compute_frame())
         self.port = int(port)
         self.display = Display(self, port=self.port)
         self.display.start()
@@ -501,48 +502,21 @@ class Workspace:
         # The tree is shared: the viewer's thread poses it ~60 times a
         # second while the workflow thread plans on it — one pass at a time.
         with self._scene_lock:
-            self._update_world_T_full()
+            self.poses.update()
             return self._collision_boxes_from_world_T(float(padding))
 
-    def compute_frame(self, collision_padding=None):
-        """ONE tree pass for the viewer: the world pose of every solid (as
-        ``compute_world_poses``) and — only when ``collision_padding`` is a
-        number — the three collision groups read off those same transforms.
-        A frame with the boxes hidden (the usual case) computes no boxes at
-        all; a frame with them shown walks the tree once, not twice.
-        Returns ``(poses, collision_world, collision_flange, collision_link)``."""
+    def compute_frame(self, collision_padding=None, since=0):
+        """One pass for the viewer: ``(rev, poses, collision_world,
+        collision_flange, collision_link)``. ``poses`` holds the solids that
+        moved after pass ``since`` (0: all of them); hand ``rev`` back as the
+        next ``since``. The three collision groups are computed only when
+        ``collision_padding`` is a number: a frame with the boxes hidden
+        (the usual case) computes no boxes at all."""
         with self._scene_lock:                  # see compute_collision_boxes
-            poses = self.compute_world_poses()
-            if collision_padding is None:
-                return poses, [], [], []
-            cw, cf, cl = self._collision_boxes_from_world_T(float(collision_padding))
-            return poses, cw, cf, cl
-
-    def _update_world_T_full(self):
-        """Refresh the driving components (robot, rail, shaker …) and
-        recompute ``solid._world_T`` for EVERY solid from the roots down —
-        no cache. The collision pass the core runs before a check or plan
-        starts here, so a box is never placed from a stale transform."""
-        for comp in list(self.components.values()):
-            if hasattr(comp, "update_pose"):
-                comp.update_pose()
-
-        roots = []
-        seen = set()
-        for comp in list(self.components.values()):
-            for solid in list(comp.assembly.values()):
-                if solid.parent["parent_solid"] is None and id(solid) not in seen:
-                    seen.add(id(solid))
-                    roots.append(solid)
-
-        stack = [(root, np.eye(4)) for root in roots]
-        while stack:
-            node, T_parent = stack.pop()
-            T_world = T_parent @ node.local["T"]
-            node._world_T = T_world
-            for child_list in list(node.children.values()):
-                for entry in child_list:
-                    stack.append((entry["child_solid"], T_world))
+            self.poses.update()
+            boxes = ([], [], []) if collision_padding is None else \
+                self._collision_boxes_from_world_T(float(collision_padding))
+            return (self.poses.rev, self.poses.changed(since), *boxes)
 
     def _collision_boxes_from_world_T(self, padding):
         """The three collision groups (see ``compute_collision_boxes``) read
@@ -568,35 +542,18 @@ class Workspace:
         T_flange_world = getattr(robot_flange, "_world_T", None) if robot_flange is not None else None
         T_world_flange = inv_T(T_flange_world) if T_flange_world is not None else None
 
-        # Where every solid stands in the robot's tree, from ONE walk down from
-        # the roots: downstream of robot_flange (the tool and its load), or
-        # riding a link (robot_A1..A5). The same answers as walking each
-        # solid's parents (robot_link_of / "reaches robot_flange"), without a
-        # walk per solid: a child takes its parent's place unless the parent
-        # IS the flange (downstream from here, no link) or IS a link.
-        place = {}   # id(solid) -> (downstream_of_flange, link_solid_name)
-        stack = []
-        for comp in list(self.components.values()):
-            for solid in list(comp.assembly.values()):
-                if solid.parent["parent_solid"] is None and id(solid) not in place:
-                    place[id(solid)] = (False, None)
-                    stack.append(solid)
-        while stack:
-            node = stack.pop()
-            down, link = place[id(node)]
-            if node is robot_flange:
-                c_place = (True, None)
-            elif id(node) in link_solids:
-                c_place = (down, link_solids[id(node)])
-            else:
-                c_place = (down, link)
-            for child_list in list(node.children.values()):
-                for entry in child_list:
-                    child = entry["child_solid"]
-                    if child is None or id(child) in place:
-                        continue
-                    place[id(child)] = c_place
-                    stack.append(child)
+        # Where a solid stands in the robot's tree: downstream of robot_flange
+        # (the tool and its load), and the link (robot_A1..A5) it rides. Its
+        # parents decide, the nearest of the flange and a link first.
+        def _place(solid):
+            cur = _parent_solid(solid)
+            while cur is not None:
+                if cur is robot_flange:
+                    return True, None
+                if id(cur) in link_solids:
+                    return False, link_solids[id(cur)]
+                cur = _parent_solid(cur)
+            return False, None
 
         def _is_descendant_of(solid, ancestor, max_hops=200):
             if solid is None or ancestor is None:
@@ -680,6 +637,12 @@ class Workspace:
                 if safe_solid_name.lower().startswith("robot_"):
                     continue
 
+                # a grip box counts only on the solid the tool holds: asked
+                # first, a bench full of parked tubes costs nothing
+                grip = getattr(solid, "box_for_grip", False)
+                if grip and solid is not tool_load_solid:
+                    continue
+
                 boxes = _solid_boxes(solid, solid_name)
                 if not boxes:
                     continue
@@ -688,7 +651,9 @@ class Workspace:
                 if T_solid_world is None:
                     continue
 
-                downstream, link_solid = place.get(id(solid), (False, None))
+                downstream, link_solid = _place(solid)
+                if grip and not downstream:
+                    continue
 
                 if downstream and tool_load_solid is not None:
                     if _is_descendant_of(solid, tool_load_solid):
@@ -697,13 +662,6 @@ class Workspace:
                 for box in boxes:
                     T_box_local = xyzabc_to_T(box["pose"])
                     T_box_world = T_solid_world @ T_box_local
-
-                    if downstream and getattr(solid, "box_for_grip", False):
-                        if tool_load_solid is None or solid is not tool_load_solid:
-                            continue
-
-                    if (not downstream) and getattr(solid, "box_for_grip", False):
-                        continue
 
                     if downstream and (T_world_flange is not None):
                         # Pose in flange frame: T_flange^-1 * T_box_world
@@ -741,126 +699,6 @@ class Workspace:
                         collision_world.append(entry)
 
         return collision_world, collision_flange, collision_link
-
-    # ---------- pose calculation (the only thing Display needs) ----------
-    def compute_world_poses(self):
-        """
-        Returns a dict mapping "component_solid" -> [x,y,z,a,b,c] in WORLD frame.
-
-        Fast: single DFS over the pose graph using cached local["T"] matrices.
-        Always calls core.update_pose() first (if present) to refresh joint locals.
-
-        Optimization: per-solid flags and cached world transforms so that we only
-        recompute poses for solids whose parents (or themselves) have moved.
-        """
-
-        # ----------------------------------------------------------------------
-        # 0) Ensure runtime fields on all solids; clear flags for this pass
-        # ----------------------------------------------------------------------
-        for comp in list(self.components.values()):
-            for solid in list(comp.assembly.values()):
-                if not hasattr(solid, "_pose_flag"):
-                    solid._pose_flag = False
-                if not hasattr(solid, "_world_T"):
-                    solid._world_T = None
-                # For this pass, flags start cleared; we will re-set as needed
-                solid._pose_flag = False
-
-        # ----------------------------------------------------------------------
-        # 1) Update pose of all driving components (robot, rail, etc.)
-        #    and flag ALL their solids.
-        # ----------------------------------------------------------------------
-        for comp in list(self.components.values()):
-            if hasattr(comp, "update_pose"):
-                comp.update_pose()
-                # Mark all solids of this component as "changed"
-                for solid in list(comp.assembly.values()):
-                    solid._pose_flag = True
-
-        # ----------------------------------------------------------------------
-        # 2) Find all roots (same logic as your original code)
-        # ----------------------------------------------------------------------
-        roots = []
-        seen = set()
-        for comp in list(self.components.values()):
-            for solid in list(comp.assembly.values()):
-                if solid.parent["parent_solid"] is None and id(solid) not in seen:
-                    seen.add(id(solid))
-                    roots.append(solid)
-
-        # ----------------------------------------------------------------------
-        # 3) DFS to compute / reuse world transforms.
-        #
-        # Stack entries: (node_solid, T_parent, parent_updated_flag)
-        # - parent_updated_flag is True if the parent was recomputed this pass.
-        # ----------------------------------------------------------------------
-        stack = []
-
-        for root in roots:
-            node_flag = bool(getattr(root, "_pose_flag", False))
-            has_cached = getattr(root, "_world_T", None) is not None
-
-            # For roots, we must recompute if:
-            #   - root was flagged (its component updated), OR
-            #   - it has no cached world transform yet.
-            parent_updated = node_flag or (not has_cached)
-
-            stack.append((root, np.eye(4), parent_updated))
-
-        while stack:
-            node, T_parent, parent_updated = stack.pop()
-
-            node_flag = bool(getattr(node, "_pose_flag", False))
-            has_cached = getattr(node, "_world_T", None) is not None
-
-            # Decide whether to recompute this node's world pose.
-            # Your rule:
-            #   - recompute if parent has flag
-            # Extended to be robust:
-            #   - OR node itself is flagged
-            #   - OR no cached world transform yet (first call / new solid)
-            recompute = parent_updated or node_flag or (not has_cached)
-
-            if recompute:
-                T_world = T_parent @ node.local["T"]
-                node._world_T = T_world
-                node._pose_flag = True   # we updated this solid in this pass
-            else:
-                # Reuse cached world pose; solid did not move this pass
-                T_world = node._world_T
-                node._pose_flag = False  # not a source of updates for children
-
-            # Push children; they recompute only if THIS node was updated
-            for child_list in list(node.children.values()):
-                for entry in child_list:
-                    child_solid = entry["child_solid"]
-                    stack.append((child_solid, T_world, node._pose_flag))
-
-        # ----------------------------------------------------------------------
-        # 4) Build name->pose dict (same as your original behavior)
-        # ----------------------------------------------------------------------
-        poses = {}
-        for comp_name, comp in list(self.components.items()):
-            for solid_name, solid in list(comp.assembly.items()):
-                key = f"{comp_name}_{solid_name}"
-                T = getattr(solid, "_world_T", None)
-
-                # Same fallback as your original code for orphans:
-                if T is None:
-                    T = solid.local["T"]
-
-                # The angles are the expensive part (an SVD per solid, ~90%
-                # of this pass on a 250-solid bench): convert only when THIS
-                # solid's transform changed since the last call, whoever
-                # wrote it. Compared by value, so a full recompute that
-                # lands on the same numbers costs nothing here.
-                cached = getattr(solid, "_world_xyzabc", None)
-                if cached is None or not np.array_equal(cached[0], T):
-                    cached = (np.array(T, copy=True), T_to_xyzabc(T))
-                    solid._world_xyzabc = cached
-                poses[key] = cached[1]
-
-        return poses
 
     def stop(self):
         """Cleanly stop background threads and close any resources."""

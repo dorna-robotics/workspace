@@ -51,18 +51,19 @@ class Display:
         self._inflight = False
         self._pending = None
 
-        # delta compression: cache last sent pose per object
-        self._last_sent = {}  # key → (pose_tuple, collision_hash)
+        # what the viewer has been sent: every pose up to this pass of the
+        # scene (Workspace.compute_frame), and while the boxes are shown,
+        # how many of them each solid had / where the robot's own stood
+        self._sent_rev = 0
+        self._sent_boxes = {}
+        self._sent_robot = {}
         # The robot's own collision boxes: every URDF link box where the
         # planner places it (Core.planner_robot_boxes). Computed only while a
         # viewer shows collision boxes (its toggle sends
         # {"__collision__": {"show": bool}} up the scene stream).
         self.collision_shown = False
-        # What the viewer has been told exists — the base for the
-        # ``delete`` diff in send_snapshot. Separate from _last_sent on
-        # purpose: that cache is cleared to force a full resend and only
-        # refills as frames go out, so it is NOT a record of what is on
-        # screen (see send_snapshot).
+        # What the viewer has been told exists: the base for the ``delete``
+        # diff in send_snapshot.
         self._shown_keys = set()
 
     
@@ -80,13 +81,11 @@ class Display:
         def connect():
             print("[Display] socket.io connected")
             print(f"[Display] 3D viewer: http://{self._lan_ip()}:{self.port}/")
-            # On connect: send a full snapshot once
-            try:
-                snap = self._build_snapshot()
-                print(f"[Display] sending initial snapshot ({len(snap)} items)")
-                self._emit_update(snap)
-            except Exception as e:
-                print("[Display] error building initial snapshot:", e)
+            # a frame on its way when the last connection broke is never
+            # acknowledged: start clean, with the whole scene
+            with self._state_lock:
+                self._inflight, self._pending = False, None
+            self.send_snapshot()
 
         @self.sio.event
         def disconnect():
@@ -95,11 +94,7 @@ class Display:
         # server can call "request_snapshot" with or without payload
         @self.sio.on("request_snapshot")
         def _req_snap(_data=None):
-            try:
-                snap = self._build_snapshot()
-                self._emit_update(snap)
-            except Exception as e:
-                print("[Display] error in request_snapshot:", e)
+            self.send_snapshot()
 
         # the viewer's own messages come back down the scene stream; the
         # one we act on is the collision-box toggle
@@ -174,30 +169,23 @@ class Display:
             self._period = 1.0 / self.fps
 
     def send_snapshot(self):
-        """Force a full snapshot send (manual). Clears the delta cache.
+        """Send the whole scene, and delete what is gone from it.
 
-        Also flags any object that VANISHED since the last send with
-        ``delete: true``. A plain snapshot only *omits* a removed object,
-        which the viewer treats as "unchanged" and leaves the stale mesh
-        on screen — so a runtime ``remove_component`` wouldn't visually
-        disappear. The diff base is ``_shown_keys``, everything the
-        viewer has been told exists — NOT ``_last_sent``: that cache is
-        cleared here to force a full resend and refills only as frames
-        go out, so two removals inside one frame period left the second
-        with an empty base and no delete marker (28 caps dropped in a
-        loop: only the first vanished on screen). The marker rides in
-        the SAME payload (a separate emit could be dropped by the
-        inflight-replace path)."""
+        A plain snapshot only *omits* a removed object, which the viewer
+        treats as "unchanged" and leaves the stale mesh on screen: every
+        object it was told of (``_shown_keys``) that is no longer there
+        goes along as ``delete: true``, in the SAME payload.
+
+        Built and handed over under the scene lock, as every frame is: what
+        is sent last is what was read last, whichever threads send."""
         try:
-            snap = self._build_snapshot()
-            keys = set(snap.keys())
-            with self._state_lock:
-                gone = self._shown_keys - keys
-                self._shown_keys = keys
-                self._last_sent.clear()
-            for k in gone:
-                snap[k] = {"delete": True}
-            self._emit_update(snap)
+            with self.workspace._scene_lock:
+                snap = self._build_snapshot()
+                gone = self._shown_keys - set(snap)
+                self._shown_keys = set(snap)
+                for k in gone:
+                    snap[k] = {"delete": True}
+                self._emit_update(snap)
         except Exception as e:
             print("[Display] error in send_snapshot:", e)
 
@@ -260,50 +248,46 @@ class Display:
     def _build_snapshot(self):
         """meshUrl + pose + visible (+ anchors, names) for each solid; the
         collision boxes too while a viewer shows them."""
-        poses, world_boxes_by_solid, flange_boxes_by_solid = self._frame_data("snapshot")
+        rev, poses, world_boxes, flange_boxes = self._frame_data("snapshot")
+        self._sent_rev = rev
+        self._sent_boxes = self._box_counts(world_boxes, flange_boxes)
 
         batch = {}
-        try:
-            # list(): see _build_pose_frame — the workflow thread mutates
-            # components concurrently.
-            for comp_name, comp in list(getattr(self.workspace, "components", {}).items()):
-                assembly = getattr(comp, "assembly", {}) or {}
-                for solid_name, solid in assembly.items():
-                    key = f"{comp_name}_{solid_name}"
-                    pose = poses.get(key, [0, 0, 0, 0, 0, 0])  # fallback
-                    mesh_id = getattr(solid, "type", getattr(solid, "name", solid_name))
+        for comp_name, comp in list(getattr(self.workspace, "components", {}).items()):
+            assembly = getattr(comp, "assembly", {}) or {}
+            for solid_name, solid in assembly.items():
+                key = f"{comp_name}_{solid_name}"
+                pose = poses[key]
+                mesh_id = getattr(solid, "type", getattr(solid, "name", solid_name))
 
-                    item = {
-                        # type "" is the sanctioned "no CAD model" — the
-                        # viewer keeps an empty group (pose/anchors/collision
-                        # still live) and never fetches a mesh, so a virtual
-                        # solid renders nothing instead of 404ing.
-                        "meshUrl": f"/static/CAD/{mesh_id}.glb" if mesh_id else None,
-                        "pose": pose,
-                        "visible": True,
-                        "componentName": comp_name,
-                        "solidName": solid_name,
-                        "type": getattr(solid, "type", None),   # ← ADD THIS
-                    }
+                item = {
+                    # type "" is the sanctioned "no CAD model" — the
+                    # viewer keeps an empty group (pose/anchors/collision
+                    # still live) and never fetches a mesh, so a virtual
+                    # solid renders nothing instead of 404ing.
+                    "meshUrl": f"/static/CAD/{mesh_id}.glb" if mesh_id else None,
+                    "pose": pose,
+                    "visible": True,
+                    "componentName": comp_name,
+                    "solidName": solid_name,
+                    "type": getattr(solid, "type", None),
+                }
 
-                    anchors = self._extract_anchors(solid)
-                    if anchors:
-                        item["anchors"] = anchors
+                anchors = self._extract_anchors(solid)
+                if anchors:
+                    item["anchors"] = anchors
 
-                    if self.collision_shown:
-                        # Both arrays, empty included, so the viewer clears
-                        # the boxes of a solid that no longer has any.
-                        key_boxes = (comp_name, solid_name)
-                        item["collisionWorld"] = world_boxes_by_solid.get(key_boxes, [])
-                        item["collisionFlange"] = flange_boxes_by_solid.get(key_boxes, [])
+                if self.collision_shown:
+                    # Both arrays, empty included, so the viewer clears
+                    # the boxes of a solid that no longer has any.
+                    item["collisionWorld"] = world_boxes.get(key, [])
+                    item["collisionFlange"] = flange_boxes.get(key, [])
 
-                    batch[key] = item
-            batch.update(self._robot_box_items())
-            j = self._read_joints()
-            if j is not None:
-                batch["__joints__"] = {"joints": j}
-        except Exception as e:
-            print("[Display] error building snapshot batch:", e)
+                batch[key] = item
+        batch.update(self._robot_box_items())
+        j = self._read_joints()
+        if j is not None:
+            batch["__joints__"] = {"joints": j}
         return batch
 
     def _read_joints(self):
@@ -320,57 +304,31 @@ class Display:
             return None
 
     def _build_pose_frame(self):
-        """Only pose + visible (+ the boxes, while shown); DO NOT delete
-        meshUrl. Delta: skip unchanged objects."""
-        poses, world_boxes_by_solid, flange_boxes_by_solid = self._frame_data("frame")
-        shown = self.collision_shown
+        """What moved since the last one: pose + visible (+ the boxes, while
+        shown). Never a meshUrl: the viewer keeps the one it has."""
+        rev, poses, world_boxes, flange_boxes = self._frame_data("frame", self._sent_rev)
+        self._sent_rev = rev
+        out = {key: {"pose": p, "visible": True} for key, p in poses.items()}
 
-        out = {}
-        total = 0
-        # list(): the workflow thread adds/removes components concurrently;
-        # iterating the live dict raises "changed size during iteration"
-        # and silently drops the whole frame.
-        for comp_name, comp in list(getattr(self.workspace, "components", {}).items()):
-            assembly = getattr(comp, "assembly", {}) or {}
-            for solid_name, _solid in assembly.items():
-                key = f"{comp_name}_{solid_name}"
-                total += 1
-                p = poses.get(key, [0, 0, 0, 0, 0, 0])
-
-                if shown:
-                    key_boxes = (comp_name, solid_name)
-                    cw = world_boxes_by_solid.get(key_boxes, [])
-                    cf = flange_boxes_by_solid.get(key_boxes, [])
-                    col_sig = (len(cw), len(cf))
-                else:
-                    cw = cf = None
-                    col_sig = None
-
-                # Delta check: skip if pose and collision unchanged.
-                # Locked — send_snapshot (workflow thread) reads + clears
-                # this cache as its delete-diff base.
-                pose_t = tuple(p) if isinstance(p, list) else p
-                with self._state_lock:
-                    prev = self._last_sent.get(key)
-                    if prev is not None and prev[0] == pose_t and prev[1] == col_sig:
-                        continue  # unchanged — skip
-                    self._last_sent[key] = (pose_t, col_sig)
-                item = {"pose": p, "visible": True}
-                if shown:
-                    item["collisionWorld"] = cw
-                    item["collisionFlange"] = cf
-                out[key] = item
-
-        # the robot's own boxes ride the frame too (they move with the joints)
-        for key, item in self._robot_box_items().items():
-            pose_t = tuple(item["pose"])
-            with self._state_lock:
-                prev = self._last_sent.get(key)
-                if prev is not None and prev[0] == pose_t:
-                    continue
-                self._last_sent[key] = (pose_t, (1, 0))
-            out[key] = {"pose": item["pose"], "visible": True,
-                        "collisionWorld": item["collisionWorld"], "collisionFlange": []}
+        if self.collision_shown:
+            # a solid that stands still can gain or lose boxes (a grip
+            # changes which ones count): it goes out as well
+            counts = self._box_counts(world_boxes, flange_boxes)
+            changed = {k for k in counts.keys() | self._sent_boxes.keys()
+                       if counts.get(k) != self._sent_boxes.get(k)}
+            self._sent_boxes = counts
+            for key in changed - out.keys():
+                out[key] = {"visible": True}
+            for key, item in out.items():
+                item["collisionWorld"] = world_boxes.get(key, [])
+                item["collisionFlange"] = flange_boxes.get(key, [])
+            # the robot's own boxes ride the frame too (they move with the joints)
+            robot = self._robot_box_items()
+            for key, item in robot.items():
+                if item["pose"] != self._sent_robot.get(key):
+                    out[key] = {"pose": item["pose"], "visible": True,
+                                "collisionWorld": item["collisionWorld"], "collisionFlange": []}
+            self._sent_robot = {key: item["pose"] for key, item in robot.items()}
 
         # Joints chip: append only on change (usually alongside pose
         # deltas that were being sent anyway).
@@ -388,41 +346,35 @@ class Display:
     # keeps rendering the raw boxes — padding is not a scene concept.
     PLAN_PADDING = 10.0
 
-    def _frame_data(self, what):
-        """One tree pass: every solid's world pose and — only while a
-        viewer shows collision boxes — the boxes grouped per solid
-        (world + link-mounted together, flange apart). With the boxes
-        hidden, the usual case, no box is computed at all."""
+    def _frame_data(self, what, since=0):
+        """One pass over the scene: ``(rev, poses, world boxes, flange
+        boxes)``: the poses that changed after pass ``since``, and — only
+        while a viewer shows collision boxes — the boxes per solid (world +
+        link-mounted together, flange apart). With the boxes hidden, the
+        usual case, no box is computed at all."""
         padding = self.PLAN_PADDING if self.collision_shown else None
         try:
-            poses, cw, cf, cl = self.workspace.compute_frame(padding)
+            rev, poses, cw, cf, cl = self.workspace.compute_frame(padding, since)
             _log_clear("frame_" + what, f"{what} recovered")
         except Exception as e:
             _log_once("frame_" + what, f"compute_frame() failed in {what}: {e}")
-            return {}, {}, {}
-        world_map = {}
+            raise
+
+        def by_solid(boxes):
+            out = {}
+            for box in boxes:
+                out.setdefault(f"{box['componentName']}_{box['solidName']}", []).append(
+                    {"pose": box["pose"], "scale": box["scale"]})
+            return out
         # link-mounted boxes (a camera on the wrist) come with their WORLD
-        # pose at the current joints — drawn like any world box
-        for box in cw + cl:
-            comp = box.get("componentName")
-            solid = box.get("solidName")
-            if comp is None or solid is None:
-                continue
-            world_map.setdefault((comp, solid), []).append({
-                "pose": box.get("pose"),
-                "scale": box.get("scale"),
-            })
-        flange_map = {}
-        for box in cf:
-            comp = box.get("componentName")
-            solid = box.get("solidName")
-            if comp is None or solid is None:
-                continue
-            flange_map.setdefault((comp, solid), []).append({
-                "pose": box.get("pose"),
-                "scale": box.get("scale"),
-            })
-        return poses, world_map, flange_map
+        # pose at the current joints: drawn like any world box
+        return rev, poses, by_solid(cw + cl), by_solid(cf)
+
+    @staticmethod
+    def _box_counts(world_boxes, flange_boxes):
+        return {k: (len(world_boxes.get(k, ())), len(flange_boxes.get(k, ())))
+                for k in world_boxes.keys() | flange_boxes.keys()}
+
     # ----------------------------------------------------
     # Emit with backpressure
     # ----------------------------------------------------
@@ -449,6 +401,9 @@ class Display:
                     self._pending = payload
                 return
             self._inflight = True
+        self._send(payload)
+
+    def _send(self, payload):
         t_emit = time.perf_counter()
         n_objects = len(payload)
 
@@ -459,12 +414,12 @@ class Display:
                 self._lag_line(f"the ack for a {n_objects}-object frame arrived after {ack_ms:.0f} ms "
                                f"(viewer server slow, or this process too busy to read it)")
             with self._state_lock:
-                self._inflight = False
-                next_payload = self._pending
-                self._pending = None
+                next_payload, self._pending = self._pending, None
+                # what waited goes next, before anything newer: the line
+                # stays taken until it is out
+                self._inflight = next_payload is not None
             if next_payload is not None:
-                # Immediately send the latest pending
-                self._emit_update(next_payload)
+                self._send(next_payload)
 
         self.sio.emit("upstream_update", payload, callback=ack_cb)
 
@@ -506,11 +461,13 @@ class Display:
             prev_waited = self._inflight
             prev_build_ms = 0.0
             try:
-                if not self._inflight and self.sio.connected:
-                    frame = self._build_pose_frame()
-                    prev_build_ms = (time.perf_counter() - t_start) * 1000.0
-                    if frame:  # delta: skip emit if nothing changed
-                        self._emit_update(frame)
+                with self.workspace._scene_lock:    # read and handed over as one: see send_snapshot
+                    # asked in here: a frame never lands on a snapshot that waits
+                    if not self._inflight and self.sio.connected:
+                        frame = self._build_pose_frame()
+                        prev_build_ms = (time.perf_counter() - t_start) * 1000.0
+                        if frame:  # delta: skip emit if nothing changed
+                            self._emit_update(frame)
             except Exception as e:
                 _log_once("main_loop", f"error in main loop: {e}")
 

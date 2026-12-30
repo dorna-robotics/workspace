@@ -1,5 +1,6 @@
 # workspace/runtime_server.py
 import os
+import sys
 import functools
 import pprint
 import time
@@ -2246,6 +2247,11 @@ class RuntimeServer:
     def run(self):
         global _main_ioloop
         _main_ioloop = tornado.ioloop.IOLoop.current()
+        # Planning, the frame loop and this server share one interpreter, and
+        # a frame changes threads several times on its way to a viewer. A
+        # thread that computes keeps the interpreter this long before each
+        # change; Python's 5 ms made a frame wait ~100 ms while a plan ran.
+        sys.setswitchinterval(0.0005)
         self.app.listen(self.port, address=self.host)
         print(f"[runtime] listening at http://127.0.0.1:{self.port}")
         print(" - viewer:", self.web_dir)

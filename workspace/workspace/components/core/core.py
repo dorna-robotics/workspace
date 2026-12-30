@@ -235,12 +235,9 @@ class Core:
             aux_limit=[[self.rail_min, self.rail_max], [-1,1]],
         )
 
-        # --- scene dirty tracking & last joints (for Workspace optimization)
+        # --- the joints the tree was last posed at
         self._last_joints = None
         self._tree_pinned = False    # tree_at_reference holds the tree: update_pose leaves it
-        # Workspace will look at this flag; initialize as dirty so first frame recomputes
-        if hasattr(self.workspace, "_scene_dirty"):
-            self.workspace._scene_dirty = True
 
         # Always create a RobotStation — its underlying dorna2.Dorna is
         # needed for offline kinematic math (``self.dorna.kinematic.inv``)
@@ -578,14 +575,12 @@ class Core:
     # live joint update
     # -------------------------------------------------------------------------
     # -------------------------------------------------------------------------
-    # live joint update (event-driven / dirty-aware)
+    # live joint update
     # -------------------------------------------------------------------------
     
     def update_pose(self):
         """
         If a robot API connection exists, update link poses ONLY when joints change.
-        When joints change, mark the Workspace scene as dirty so compute_world_poses()
-        knows it must recompute the world transforms.
         """
 
         if self.robot_api is None:
@@ -641,10 +636,6 @@ class Core:
 
         # Update cached joints
         self._last_joints = joints
-
-        # Mark scene dirty so Workspace knows transforms must be recomputed
-        if hasattr(self.workspace, "_scene_dirty"):
-            self.workspace._scene_dirty = True
 
         if self.has_rail:
             self.rail_carriage.attach_to(
