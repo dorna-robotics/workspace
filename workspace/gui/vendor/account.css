@@ -70,7 +70,7 @@
    no uppercase labels; one button size, one pill. */
 .set-title h3 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .set-title p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
-.set-sec { display: grid; gap: 8px; min-width: 0; }
+.set-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .set-sec-l { display: flex; align-items: center; gap: 12px; min-height: 20px; padding: 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .set-sec-l .r { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
 .set-group { min-width: 0; border: 1px solid var(--border2); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
@@ -85,7 +85,7 @@ html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="
 .set-row-v { flex: none; max-width: 60%; text-align: right; font-size: 14px; overflow-wrap: anywhere; }
 .set-row-v small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
 .set-modal .btn { flex: none; }
-.set-modal .pill { text-transform: none; letter-spacing: 0; font-size: 12.5px; padding: 4px 11px; }
+:is(.set-modal, .set-group) .pill { text-transform: none; letter-spacing: 0; font-size: 12.5px; padding: 4px 11px; }
 /* dark: a plain button sits on the card's own surface2: lift it one step so it reads */
 html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
 html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }

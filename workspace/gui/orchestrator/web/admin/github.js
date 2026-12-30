@@ -5,10 +5,11 @@
 // with a key the account server hands out per push (gui/orchestrator/github.py,
 // /orchestrator/api/workspace/<n>/github).
 //
-//   rows       Repository + Check, Saved on this system + Save to GitHub,
-//              On GitHub + Pull (Save to GitHub also uploads what is left), Imported from + Get latest (the project's
-//              own origin: project_git.py via /workspace/<n>/version)
-//   history    the saved versions, one picked from a dropdown: Restore (versions.js)
+//   Repository     its link, and one row per thing to do: Pull, Save to GitHub (which
+//                  also uploads what is left). Nothing to do: Up to date + Check
+//   Imported from  Get latest (the project's own origin: project_git.py via
+//                  /workspace/<n>/version)
+//   Versions       the saved versions, each with Restore (versions.js)
 //
 // Only the first version goes to GitHub by itself; everything after is a person
 // pressing a button. Who has the projects on github.com: Settings > Account > GitHub.
@@ -23,7 +24,7 @@ const EXT = `<svg class="ext-ic" width="14" height="14" viewBox="0 0 24 24" fill
 let overlay, titleEl, body, foot;
 let name = "", gh = null, busy = "", conflicts = null, onClose = null;
 
-// the rows (account.css .set-row) and the version history (style.css .vh-*, system.css .ver-*)
+// the rows (account.css .set-row, system.css .sys-mark) and the notes (system.css .ver-*)
 function css(href) {
   if ([...document.styleSheets].some((s) => (s.href || "").endsWith(href))
       || document.querySelector(`link[href="${href}"]`)) return;
@@ -52,8 +53,7 @@ function build() {
   overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !overlay.classList.contains("show")) return;
-    // a Restore question on top, or the version list open: those close first
-    if (document.querySelector(".confirm-overlay.show") || overlay.querySelector(".vh-dd.open")) return;
+    if (document.querySelector(".confirm-overlay.show")) return;     // a Restore question on top closes first
     e.stopImmediatePropagation();
     close();
   }, true);
@@ -108,7 +108,7 @@ function loggedOut() {
   apiFetch(`${verApi()}?fetch=0`).then((v) => {
     const box = body.querySelector("#ghOrigin");
     if (!box || at !== name || gh || !v?.git || !v.url || v.platform) return;
-    box.innerHTML = `<div class="set-group">${row("Imported from", extLink(v.url), btn("latest", "Get latest", ` title="Bring in the newest version from the repository it was imported from"`))}</div>`;
+    box.innerHTML = importedFrom(v.url);
     box.querySelector('[data-gh="latest"]').addEventListener("click", originLatest);
   }).catch(() => {});
 }
@@ -129,49 +129,44 @@ export function extLink(u) {
   return `<a href="${esc(href)}" target="_blank" rel="noopener" class="ext-link"><span>${esc(text)}</span>${EXT}</a>`;
 }
 
-// the same rows as Settings (account.css): a title, a line, its one button. The
-// next thing to do is blue (Pull, else Save to GitHub); a button with nothing to
-// do is off. Save to GitHub also uploads versions saved here but not on GitHub
-// (a failed upload, a restore, a merge, Dorna AI's): with no new edits it only
-// uploads them
-const row = (t, d, b = "", cls = "") => `<div class="set-row${cls ? " " + cls : ""}"><div class="set-row-main"><div class="set-row-t">${t}</div><div class="set-row-d">${d}</div></div>${b}</div>`;
-const btn = (act, label, extra = "", primary = false) => `<button class="btn${primary ? " btn-primary" : ""}" data-gh="${act}"${extra}>${esc(label)}</button>`;
+// Settings' rows (account.css), with Updates' mark (system.css .sys-mark): what it is,
+// a line, its one button. The next thing to do is blue: Pull, else Save to GitHub.
+const row = (kind, mark, t, d, b, cls = "") => `<div class="set-row set-cl ${cls}"><span class="set-cl-mark sys-mark ${kind}" aria-hidden="true">${mark}</span>
+  <div class="set-row-main"><div class="set-row-t">${esc(t)}</div><div class="set-row-d">${esc(d)}</div></div>${b}</div>`;
+const btn = (act, label, extra = "", primary = false) => `<button type="button" class="btn${primary ? " btn-primary" : ""}" data-gh="${act}"${extra}>${esc(label)}</button>`;
+const importedFrom = (url) => `<div class="set-sec"><div class="set-sec-l">Imported from</div><div class="set-group"><div class="set-row">
+  <div class="set-row-main"><div class="set-row-t">${extLink(url)}</div><div class="set-row-d">Get latest brings in its newest version.</div></div>${btn("latest", "Get latest")}</div></div></div>`;
+const fileList = (fs) => fs.slice(0, 3).join(", ") + (fs.length > 3 ? ` and ${fs.length - 3} more` : "");
 
 function render() {
-  const g = gh, n = (g.changes || []).length;
+  const g = gh, changes = g.changes || [], n = changes.length;
   heading();
-  let line, act = "";
-  if (g.github_error) line = `GitHub can't be reached: ${g.github_error}`;
-  else if (!g.git) line = g.held ? "Not on GitHub yet. It goes there when you press Save to GitHub."
-    : "Not on GitHub yet. Its first version goes there by itself in a minute or so.";
-  else if (g.behind) {
-    line = `GitHub has ${plural(g.behind, "newer change")}, made outside this system. Nothing changes here until you pull.`;
-    act = g.run_active ? btn("pull", "Pull", ` disabled title="A run is in progress. Pull after it finishes."`)
-      : btn("pull", busy === "pull" ? "Pulling…" : "Pull", "", true);
-  } else if (unpushed()) {
-    line = g.ahead ? `${plural(g.ahead, "version")} saved here, not on GitHub yet.` : "The last version isn't on GitHub yet.";
-  } else line = g.head ? "GitHub has every saved version." : "Nothing saved yet.";
-  const canSave = !!(n || !g.git || unpushed());
-  const next = !act && canSave;             // nothing to pull: saving is the next step
-  if (!act) act = btn("pull", "Pull", ` disabled title="Up to date"`);
-  const saved = n ? `${plural(n, "change")} not saved to GitHub.` : g.git ? "No changes since the last save." : "Nothing saved to GitHub yet.";
+  const rows = [], canSave = !!(n || !g.git || unpushed());
+  if (g.github_error) rows.push(row("warn", "!", "GitHub can't be reached", g.github_error, btn("check", "Try again")));
+  if (g.behind) rows.push(row("up", "↓", `${plural(g.behind, "newer change")} on GitHub`,
+    g.run_active ? "A run is in progress. Pull after it finishes."
+      : canSave ? "Made outside this system. Pull combines them with yours, then save the result."
+      : "Made outside this system. Nothing changes here until you pull.",
+    btn("pull", busy === "pull" ? "Pulling…" : "Pull", g.run_active ? " disabled" : "", true)));
+  if (canSave) rows.push(row("up", "↑",
+    !g.git ? "Not on GitHub yet" : n ? `${plural(n, "change")} to save` : g.ahead ? `${plural(g.ahead, "version")} not on GitHub yet` : "The last version isn't on GitHub yet",
+    g.git ? (n ? fileList(changes) : "Saved on this system only.")
+      : g.held ? "It goes there when you save it." : "Its first version goes there by itself in a minute or so.",
+    btn("save", busy === "save" ? "Saving…" : "Save to GitHub", "", !g.behind)));
+  if ((g.behind && (g.ahead || n)) || conflicts) rows.push(row("", "✦", "Changed on two systems",
+    "Dorna AI can combine both sides. It asks you where they disagree, and you approve the result.", btn("ask", "Ask Dorna AI"), "gh-ask"));
+  if (!rows.length) rows.push(row("ok", "✓", "Up to date", "Every change is saved on GitHub.", btn("check", "Check")));
   const files = (fs) => fs.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
-  const both = g.behind && (g.ahead || n);
   body.innerHTML = `
-    <div class="set-group">
-      ${row("Repository", extLink(g.url), btn("check", busy === "check" ? "Checking…" : "Check", ` title="Look on GitHub for changes made outside this system"`))}
-      ${row("Saved on this system", esc(saved), btn("save", busy === "save" ? "Saving…" : "Save to GitHub", canSave ? "" : " disabled", next))}
-      ${row("On GitHub", esc(line), act)}
-      ${g.origin ? row("Imported from", extLink(g.origin), btn("latest", "Get latest", ` title="Bring in the newest version from the repository it was imported from"`)) : ""}
-      ${both || conflicts ? row("Changed on two systems", "Dorna AI brings GitHub's changes in, combines the edits that overlap (asking you where they truly disagree) and pushes, after you approve.", btn("ask", "Ask Dorna AI"), "gh-ask") : ""}
-    </div>
-    ${both && !conflicts ? `<div class="ver-sub">Pull merges them with this project's own versions. Then Save to GitHub sends the result.</div>` : ""}
+    <div class="set-sec"><div class="set-sec-l">Repository${g.url ? `<span class="r">${extLink(g.url)}</span>` : ""}</div>
+      <div class="set-group">${rows.join("")}</div></div>
     ${g.behind && g.launched ? warn("The project is launched. After a pull it keeps the old files until you relaunch it.") : ""}
     ${conflicts ? warn(conflicts.unsaved
       ? `GitHub changed ${files(conflicts.files)}, which also ${conflicts.files.length === 1 ? "has" : "have"} unsaved changes here. Nothing was changed. Save to GitHub, then pull again, or ask Dorna AI.`
       : `GitHub and this project changed the same lines in ${files(conflicts.files)}. Nothing was changed. Ask Dorna AI to combine them, or edit one side so they agree and pull again.`, true) : ""}
-    <div class="vh-hist" id="ghHist"></div>`;
-  versionHistory(body.querySelector("#ghHist"), g.versions || [], { url: g.url,
+    ${g.origin ? importedFrom(g.origin) : ""}
+    <div class="set-sec" id="ghHist"></div>`;
+  versionHistory(body.querySelector("#ghHist"), g.versions || [], {
     busy: busy.startsWith("restore:") ? busy.slice(8) : busy,
     blocked: g.run_active ? "A run is in progress. Restore after it finishes." : "",
     changes: n, onRestore: (v) => act_("restore:" + v.rev, () => restore(v)) });
@@ -224,8 +219,9 @@ async function save() {
   try { text = (await post({ cmd: "draft" })).message; } catch (e) { toast(msg(e), "bad"); return; }
   if (!text) { toast("Nothing changed since the last version", ""); return; }
   titleEl.textContent = `Save ${name} to GitHub`;
-  body.innerHTML = `<label class="ver-sub" for="ghMsg">What changed, written from the project's files. Edit it as you like. The first line is its title.</label>
-    <textarea class="input gh-msg" id="ghMsg" rows="8" spellcheck="true">${esc(text)}</textarea>`;
+  body.innerHTML = `<div class="set-sec"><label class="set-sec-l" for="ghMsg">What changed</label>
+    <textarea class="input gh-msg" id="ghMsg" rows="8" spellcheck="true">${esc(text)}</textarea>
+    <div class="ver-sub">Written from the project's files. Edit it as you like; the first line is its title.</div></div>`;
   const submit = async () => {
     foot.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     try {
@@ -265,7 +261,7 @@ function confirmLatest(v) {
   if (n) html += warn(`${plural(n, "change")} not saved yet. They are set aside first (git stash).`);
   if (v.ahead) html += warn(`${plural(v.ahead, "local version")} not in that repository. They are kept on the branch <span class="mono">backup/${esc(v.stamp)}</span>.`);
   if (v.plan_error) html += warn(`Cannot update: ${esc(v.plan_error)}`, true);
-  else html += `<div class="ver-label">Will run, in this order</div><ul class="ver-cmds sh">${v.plan.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`;
+  else html += `<div class="set-sec"><div class="set-sec-l">Will run, in this order</div><ul class="ver-cmds sh">${v.plan.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>`;
   body.innerHTML = html;
   const risky = v.platform || v.run_active || v.launched || n || v.ahead;
   buttons([["Cancel", "", back], ...(v.plan_error ? [] : [["Get latest", risky ? "btn-warn" : "btn-primary", () => runLatest(v)]])]);

@@ -3,10 +3,6 @@
    any page. style.css @imports it. */
 /* ── Version panel (workspace.html #versionModalOverlay; the System page reuses its rows,
    warnings and command lists) ───────────────── */
-.ver-rows { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-3) var(--space-5);
-  font-size: var(--text-md); align-items: baseline; margin: 0; }
-.ver-rows dt { color: var(--muted); font-size: var(--text-xs); letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
-.ver-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ver-hash { font-family: var(--mono); font-size: var(--text-sm); }
 .ver-sub { color: var(--muted); font-size: var(--text-sm); }
 .ver-warn { display: flex; gap: var(--space-3); align-items: flex-start; font-size: var(--text-md); line-height: 1.45; }
@@ -18,7 +14,6 @@
   border-radius: var(--radius-sm); font-family: var(--mono); font-size: var(--text-sm); }
 .ver-cmds li { padding: 2px 0; overflow-wrap: anywhere; }
 .ver-cmds.sh li::before { content: "$ "; color: var(--muted); }
-.ver-label { font-size: var(--text-xs); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 .ver-err { font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); background: var(--surface2);
   border-radius: var(--radius-sm); padding: var(--space-3) var(--space-4); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ver-ok { display: flex; gap: var(--space-3); align-items: center; font-size: var(--text-md); }

@@ -70,7 +70,7 @@ def _have(mod):
 HAS_HOME, HAS_DEV = _have("gui.home.handlers"), _have("gui.devmode.handlers")
 # Where a person does it themselves, on this Workspace's own screens
 _GITHUB_UI = ("the GitHub button on the project's card (" + ("the projects page" if HAS_HOME else "the Orchestrator")
-              + ") opens its versions; GitHub accounts are linked, with their access, in Settings → Account")
+              + ") opens its versions; GitHub accounts are linked in Settings → Account")
 # The tabs a page remembers in the browser (localStorage) and opens on
 OPERATOR_TABS = {"main": "project", "view": "3d", "devices": "devices", "parameters": "params", "version": "version"}
 BUILDER_TABS = ("scene", "recipes", "schedule", "replay")
