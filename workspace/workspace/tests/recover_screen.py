@@ -68,7 +68,10 @@ def ok(label, c, x=""):
 
 import site
 env = {**os.environ, "HOME": TMP, "PYTHONUSERBASE": site.getuserbase(), "HOST": "127.0.0.1", "PORT": str(PORT),
-       "ORCH_REG_PATH": TMP + "/registry.json", "OMP_NUM_THREADS": "1"}
+       "ORCH_REG_PATH": TMP + "/registry.json", "OMP_NUM_THREADS": "1",
+       # offline: a fresh HOME would register as a new system on the account server
+       # every run (and its first version would go to GitHub) — 55 of them by 2026-12-28
+       "DORNA_ACCOUNT_SERVER": "http://127.0.0.1:9", "DORNA_SYNC": "0"}
 env.pop("SUDO_USER", None)
 server = subprocess.Popen([sys.executable, "gui/server.py"], cwd=os.path.join(ROOT, "workspace"), env=env, start_new_session=True,
                           stdout=open(TMP + "/server.log", "w"), stderr=subprocess.STDOUT)
