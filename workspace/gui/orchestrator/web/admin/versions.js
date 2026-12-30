@@ -1,4 +1,4 @@
-// A project's saved versions (its Dorna GitHub repository): one row each, the newest
+// A project's saved versions (its Dorna GitHub repository): a timeline, the newest
 // first; Restore puts its files back, as a new version on top (github.py restore;
 // nothing in the history is lost). Drawn by the one GitHub dialog (github.js).
 import { esc, confirmDialog } from "./api.js";
@@ -24,11 +24,11 @@ export function versionHistory(el, versions, opts = {}) {
   const off = opts.busy || opts.blocked ? " disabled" : "";
   el.innerHTML = `<div class="set-sec-l">Versions<span class="r">${versions.length}</span></div>
     ${opts.blocked ? `<div class="ver-sub">${esc(opts.blocked)}</div>` : ""}
-    <div class="set-group">${versions.map((v, i) => `<div class="set-row">
-      <div class="set-row-main"><div class="set-row-t ver-t" title="${esc(titleOf(v))} (${esc(v.short)})">${esc(titleOf(v))}</div>
-        <div class="set-row-d">${esc([when(v.at), byOf(v)].filter(Boolean).join(" · "))}</div></div>
+    <ol class="ver-line">${versions.map((v, i) => `<li>
+      <span class="ver-t" title="${esc(titleOf(v))} (${esc(v.short)})">${esc(titleOf(v))}</span>
+      <span class="ver-when">${esc([byOf(v), when(v.at)].filter(Boolean).join(" · "))}</span>
       ${i ? `<button type="button" class="btn btn-ghost" data-rev="${esc(v.rev)}"${off}>${opts.busy === v.rev ? "Restoring…" : "Restore"}</button>`
-        : `<span class="pill info">Latest</span>`}</div>`).join("")}</div>`;
+        : `<span class="ver-now">Latest</span>`}</li>`).join("")}</ol>`;
   el.querySelectorAll("[data-rev]").forEach((b) => b.addEventListener("click", async () => {
     const v = versions.find((x) => x.rev === b.dataset.rev), n = opts.changes || 0;
     const ok = await confirmDialog({ title: `Restore “${titleOf(v)}”?`,
