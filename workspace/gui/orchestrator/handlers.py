@@ -149,8 +149,7 @@ class ProjectScreenFileHandler(tornado.web.RequestHandler):
 class SceneHandler(tornado.web.RequestHandler):
     """The project's declared scene, read-only — what a project screen
     gets as ``api.scene`` (kwargs.js). Rendered on each request: the
-    files, not the live tree, so an edit shows on the next mount. On a
-    thread: a big scene takes half a second, and every page waits on this loop."""
+    files, not the live tree, so an edit shows on the next mount."""
     def initialize(self, orch: Orchestrator):
         self.orch = orch
 
@@ -158,8 +157,9 @@ class SceneHandler(tornado.web.RequestHandler):
         try:
             if name not in self.orch.workspaces:
                 raise ValueError(f"Unknown workspace: {name}")
-            scene = await tornado.ioloop.IOLoop.current().run_in_executor(None, self.orch.workspaces[name].scene)
-            self.write({"scene": scene})
+            scene = await tornado.ioloop.IOLoop.current().run_in_executor(None, self.orch.workspaces[name].scene_json)
+            self.set_header("Content-Type", "application/json; charset=UTF-8")
+            self.write('{"scene": ' + scene + "}")
         except Exception as e:
             self.set_status(400)
             self.write({"error": f"{type(e).__name__}: {e}"})

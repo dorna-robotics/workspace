@@ -23,14 +23,16 @@ Module-level helpers here are intentionally small and stdlib-only:
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, List, Optional
 
 import yaml
 
@@ -473,6 +475,10 @@ class WorkspaceInfo:
         self.run_kwargs: Optional[Dict] = None
         self.run_started: Optional[float] = None
 
+        # scene_json: the rendered files it last read, and their JSON
+        self._scene_lock = threading.Lock()
+        self._scene_read: tuple = (None, "")
+
         # Local process handle (only for local workspaces)
         self.process: Optional[subprocess.Popen] = None
 
@@ -559,13 +565,33 @@ class WorkspaceInfo:
         the one reader the workspace itself builds from. The DECLARED
         scene (the files), not the live tree. Raises when it cannot be
         read; a remote workspace's scene lives on its node."""
-        from workspace.scene import load_scene, scene_paths
+        from workspace.scene import load_scene
+        return load_scene(self._scene_files())
+
+    def scene_json(self) -> str:
+        """``scene()`` as JSON text, for the pages: parsed in a process of its
+        own (parsing holds this one's interpreter, and every page with it) and
+        kept until a scene file renders to something else. Blocks: call it on
+        a thread."""
+        from workspace.scene import scene_texts
+        with self._scene_lock:
+            texts = scene_texts(self._scene_files())
+            if texts != self._scene_read[0]:
+                r = subprocess.run([sys.executable, "-m", "workspace.scene"], input=json.dumps(texts),
+                                   cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True)
+                if r.returncode:
+                    raise ValueError(r.stderr.strip() or f"the scene reader ended with {r.returncode}")
+                self._scene_read = (texts, r.stdout)
+            return self._scene_read[1]
+
+    def _scene_files(self) -> List[Path]:
+        from workspace.scene import scene_paths
         if self.is_remote():
             raise ValueError(f"{self.name} is remote — its scene is read on its own node")
         launch_path = Path(self.path_to_file).parent / "launch.yaml"
         with open(launch_path) as f:
             launch = yaml.safe_load(f) or {}
-        return load_scene(scene_paths(launch_path.parent, launch))
+        return scene_paths(launch_path.parent, launch)
 
     def launch_config(self) -> Optional[Dict]:
         """Read launch.yaml from the workspace directory and return the

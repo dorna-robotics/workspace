@@ -16,6 +16,8 @@ without the robot stack.
 """
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 from typing import Iterable, List, Union
 
@@ -34,16 +36,35 @@ def scene_paths(project_dir: PathLike, launch: dict) -> List[Path]:
     return [Path(project_dir) / str(p) for p in scene]
 
 
-def load_scene(paths: Iterable[PathLike]) -> dict:
-    """Render and merge the scene files ``paths``, in order — later files
-    override earlier ones component by component. Raises on a file that
-    cannot be read, rendered or parsed (the run could not build either).
-    Parsed by libyaml: a big scene is 400 KB, seconds in the Python reader."""
-    merged: dict = {}
-    for path in paths:
-        path = Path(path)
+def scene_texts(paths: Iterable[PathLike]) -> List[str]:
+    """The scene files ``paths`` rendered, in order — plain yaml. Raises on
+    a file that cannot be read or rendered."""
+    texts = []
+    for path in map(Path, paths):
         text = path.read_text()
         if path.suffix == ".j2" or "{%" in text or "{{" in text:
             text = render_text(text, path.parent)
+        texts.append(text)
+    return texts
+
+
+def merge_scene(texts: Iterable[str]) -> dict:
+    """The rendered files parsed and merged, in order — later files override
+    earlier ones component by component. Parsed by libyaml: a big scene is
+    400 KB, seconds in the Python reader."""
+    merged: dict = {}
+    for text in texts:
         merged.update(yaml.load(text, Loader=yaml.CSafeLoader) or {})
     return merged
+
+
+def load_scene(paths: Iterable[PathLike]) -> dict:
+    """The scene from its files. Raises on a file that cannot be read,
+    rendered or parsed (the run could not build either)."""
+    return merge_scene(scene_texts(paths))
+
+
+if __name__ == "__main__":
+    # ``python -m workspace.scene``: scene_texts as JSON in, the scene as JSON
+    # out — the page server's way, whose own process must not stop to parse.
+    json.dump(merge_scene(json.load(sys.stdin)), sys.stdout)
