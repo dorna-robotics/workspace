@@ -2241,7 +2241,7 @@ class RuntimeServer:
         if _PENDANT_SPEC.get("widgets"):
             print(f"[pendant] {len(_PENDANT_SPEC['widgets'])} widget(s) declared")
 
-        self.app = tornado.web.Application(routes, debug=DEV_NOCACHE)
+        self.app = tornado.web.Application(routes, debug=DEV_NOCACHE, compress_response=True)
 
     def run(self):
         global _main_ioloop

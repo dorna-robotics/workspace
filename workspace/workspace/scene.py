@@ -37,12 +37,13 @@ def scene_paths(project_dir: PathLike, launch: dict) -> List[Path]:
 def load_scene(paths: Iterable[PathLike]) -> dict:
     """Render and merge the scene files ``paths``, in order — later files
     override earlier ones component by component. Raises on a file that
-    cannot be read, rendered or parsed (the run could not build either)."""
+    cannot be read, rendered or parsed (the run could not build either).
+    Parsed by libyaml: a big scene is 400 KB, seconds in the Python reader."""
     merged: dict = {}
     for path in paths:
         path = Path(path)
         text = path.read_text()
         if path.suffix == ".j2" or "{%" in text or "{{" in text:
             text = render_text(text, path.parent)
-        merged.update(yaml.safe_load(text) or {})
+        merged.update(yaml.load(text, Loader=yaml.CSafeLoader) or {})
     return merged

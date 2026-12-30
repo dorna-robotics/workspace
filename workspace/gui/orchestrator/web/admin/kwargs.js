@@ -38,7 +38,13 @@ function _deepFreeze(o) {
   }
   return o;
 }
-export async function loadScene(wsName) {
+// Screens that open together share one request.
+const _sceneAsk = new Map();
+export function loadScene(wsName) {
+  if (!_sceneAsk.has(wsName)) _sceneAsk.set(wsName, _fetchScene(wsName).finally(() => _sceneAsk.delete(wsName)));
+  return _sceneAsk.get(wsName);
+}
+async function _fetchScene(wsName) {
   try {
     const r = await fetch(`/orchestrator/api/workspace/${encodeURIComponent(wsName)}/scene`);
     const j = await r.json();
