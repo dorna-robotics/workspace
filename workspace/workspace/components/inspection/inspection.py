@@ -97,6 +97,7 @@ class Inspection:
             camera_cfg=cam_cfg,
             simulation=prm["simulation"],
             label=self.name,
+            warn=lambda text: workspace.rt.step(text, level="warning"),
         )
 
         # Detection the operator "Detect" button runs (the last one

@@ -83,6 +83,7 @@ class VisionStation:
             ``detect()`` returns ``sim_return``. Never flipped by a
             failure.
         label: The camera component's name, for log lines and faults.
+        warn: Called with what the operator should know (rt.step).
 
     Raises:
         ValueError: a real camera on a server authored as simulation.
@@ -103,6 +104,7 @@ class VisionStation:
         camera_cfg: Optional[dict] = None,
         simulation: bool = True,
         label: str = "vision",
+        warn=print,
     ):
         self.server = server
         # str() at the boundary: an unquoted serial in scene yaml
@@ -122,6 +124,7 @@ class VisionStation:
         # parameter — popped so ** never passes it twice.
         self.open_timeout = float(self.camera_cfg.pop("timeout", COLD_OPEN_TIMEOUT))
         self.label = label
+        self._warn = warn
         # Detections this station has REGISTERED on the server — written
         # only once the server accepted one, re-registered by reconnect():
         # detections are per-session state on the server.
@@ -257,11 +260,7 @@ class VisionStation:
                 f"{self.ip}:{self.port}: {type(ex).__name__}: {ex}"
             ) from ex
         try:
-            self._client.camera_add(
-                serial_number=self.serial_number,
-                timeout=self.open_timeout,
-                **self.camera_cfg,
-            )
+            self._add_camera()
             print(
                 f"✅ {self.label} connected @ {self.ip}:{self.port} "
                 f"(camera {self.serial_number})"
@@ -284,6 +283,18 @@ class VisionStation:
                 f"add camera {self.serial_number}: {type(ex).__name__}: {ex}"
             ) from ex
 
+    def _add_camera(self) -> None:
+        """The camera with this scene's settings. One that is open with
+        others is opened again by the server, unless another client uses
+        it: then it works on as it is, and the operator reads that."""
+        reply = self._client.camera_add(serial_number=self.serial_number, timeout=self.open_timeout,
+                                        **self.camera_cfg)
+        kept = reply.get("kept")
+        if kept:
+            what = ", ".join(f"{k}: {v['open']} instead of {v['asked']}" for k, v in kept["settings"].items())
+            self._warn(f"{self.label}: the camera keeps other settings than the scene's ({what}), because "
+                       f"{', '.join(kept['used_by'])} is using it. Close it there, then launch again.")
+
     # ── Detection lifecycle ────────────────────────────────────────────
 
     def reconnect(self) -> None:
@@ -297,9 +308,7 @@ class VisionStation:
         self._safe_close()
         self._client = VisionClient()
         self._client.connect(host=self.ip, port=self.port)
-        # A server restart is a cold open too — the same timeouts.
-        self._client.camera_add(serial_number=self.serial_number, timeout=self.open_timeout,
-                                **self.camera_cfg)
+        self._add_camera()          # a server restart is a cold open too: the same timeout
         self._record()
         for name, preset in self._detections.items():
             self._client.detection_add(

@@ -99,7 +99,7 @@ def _drop(host, port):
 def _add(c, host, port, serial, cam_cfg):
     """camera_add on this session; the serial it pooled the camera by
     (for an ip-only network camera, the server resolves it)."""
-    r = c.camera_add(serial, timeout=15, **cam_cfg)
+    r = c.camera_add(serial, timeout=15, hold=False, **cam_cfg)     # a preview: a project's settings come first
     sn = str((r or {}).get("serial_number") or serial) if isinstance(r, dict) else serial
     if not serial and cam_cfg.get("ip"):
         _ip_serial[(host, port, cam_cfg["ip"])] = sn
