@@ -30,12 +30,15 @@ class RackTipWasteBag192(Rack):
     ``place`` / the A1 slot is the tip opening at the top face (tip drop
     point over the bag); ``top`` the same point. The base plate mounts like
     the hotel and tool rack on the base cam: four screws at (±25, ±25)
-    (hole_0..hole_3).
+    (hole_0..hole_3). Calibration points clb_0 / clb_1 sit on the top face,
+    25 mm either side of the opening's centre: (-25, 50) and (25, 50).
     """
     DEFAULTS = dict(
         anchors={"body": {"center": [0, 0, 0, 0, 0, 0], "place": [0, 50, TOP, 0, 0, 0], "top": [0, 50, TOP, 0, 0, 0],
             "hole_0": [25, 25, 0, 0, 0, 0], "hole_1": [-25, 25, 0, 0, 0, 0],
-            "hole_2": [-25, -25, 0, 0, 0, 0], "hole_3": [25, -25, 0, 0, 0, 0]}},
+            "hole_2": [-25, -25, 0, 0, 0, 0], "hole_3": [25, -25, 0, 0, 0, 0],
+            # calibration points on the top face, 25 mm either side of the opening's centre
+            "clb_0": [-25, 50, TOP, 0, 0, 0], "clb_1": [25, 50, TOP, 0, 0, 0]}},
         # base, post, plates (with the bag rim) and the hanging bag
         collision_box =
             {"body":[
