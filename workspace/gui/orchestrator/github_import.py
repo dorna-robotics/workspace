@@ -12,6 +12,10 @@ and no GitHub account of its own:
 * **The account's own Dorna repositories** (``dorna-builder/<account>_<project>``):
   the account server's one-hour token, as for every push. The clone *is* the
   project's Dorna repository; nothing else to set up.
+* **Another system's Dorna repository** (a project moved from one system to
+  another): a read-only token, given when a GitHub account linked to this system
+  is on that repository. The project becomes this system's own: its first version
+  goes to this system's repository, which the people linked here get.
 * **A repository of the customer's own**: a **deploy key**. The robot makes an
   SSH key for that one repository (``~/.ssh/dorna_deploy/<owner>_<repo>``) and
   shows its public half; the repository's owner adds it under Settings →
@@ -144,6 +148,22 @@ def _dorna_clone(root: str, project: str, target: str) -> None:
     _git(target, "remote", "remove", "origin", check=False)
 
 
+def _moved_clone(root: str, name: str, repo: str, target: str) -> None:
+    """Another system's repository, by a read-only token the account server gives
+    when a GitHub account linked to this system is on it. Its history comes along;
+    no origin is kept, so its first version goes to this system's own repository
+    (which this system's linked people get), and the other system's stays as it is."""
+    from gui.orchestrator import github as G
+    try:
+        auth = G._Auth(G._repo(name, repo=repo))
+    except GitError as ex:
+        raise ValueError(f"Couldn't download {repo}: {ex}")
+    rc, err = _clone(root, auth.remote, target, auth.env)
+    if rc:
+        raise ValueError(f"Couldn't download {repo}: {auth.scrub(err).strip()[-300:]}")
+    _git(target, "remote", "remove", "origin", check=False)
+
+
 def _bench(target: str) -> List[str]:
     """scene/bench.j2 made from bench.example.j2, simulation on, wherever the
     clone has the example and not the file. The folders it was made in."""
@@ -185,10 +205,10 @@ def import_project(orch, link: str, name: str = "", label: str = "", github: boo
                             re.sub(r"[^A-Za-z0-9._-]", "-", f"{acct}_") if acct else "") if p]
     prefix = next((p for p in prefixes if repo.startswith(p)), "")
     dorna = owner.lower() == DORNA_ORG and bool(prefix)
-    if owner.lower() == DORNA_ORG and not dorna:
-        raise ValueError("That repository is in Dorna's organization but not this system's account — "
-                         "import it on the system it belongs to.")
-    project = repo[len(prefix):] if dorna else repo
+    # another system's Dorna repository (a project moved here): allowed when a GitHub
+    # account linked to this system is on it; it becomes this system's own project
+    moved = owner.lower() == DORNA_ORG and not dorna
+    project = repo[len(prefix):] if dorna else re.sub(r"^[a-z2-7]{8}_", "", repo) if moved else repo
     if dorna:
         # the name IS the repository (<account>_<name>): every system that has
         # the project under that name shares its versions
@@ -207,6 +227,9 @@ def import_project(orch, link: str, name: str = "", label: str = "", github: boo
     if dorna:
         _dorna_clone(root, project, target)
         how = "your Dorna repository"
+    elif moved:
+        _moved_clone(root, name, f"{DORNA_ORG}/{repo}", target)
+        how = "another system's Dorna repository"
     else:
         rc, err = _clone(root, f"https://github.com/{owner}/{repo}.git", target)
         how = "https"
@@ -233,7 +256,7 @@ def import_project(orch, link: str, name: str = "", label: str = "", github: boo
                              "A project folder holds main.py, launch.yaml and the files launch.yaml names.")
     bench = _bench(target)
     added = [P._register(orch, name + suffix, m, label=label, github=github) for suffix, m in mains]
-    if github and (dorna or not mains[0][0]):   # one project: its first version on GitHub
+    if github and (dorna or moved or not mains[0][0]):   # one project: its first version on GitHub
         from gui.orchestrator import github as G
         G.kick(orch)
     return {"status": "ok", "added": added, "how": how, "bench": bench, "repo": f"{owner}/{repo}"}
