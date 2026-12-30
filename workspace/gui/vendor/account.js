@@ -18,7 +18,6 @@
     l.rel = "stylesheet"; l.href = href;
     document.head.appendChild(l);
   }
-  css("/vendor/account.css");
 
   let status = null;
   const listeners = [];

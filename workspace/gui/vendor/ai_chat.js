@@ -1,5 +1,6 @@
 // The Dorna Robotics assistant — a side panel docked at the right (the page
 // narrows beside it), opened and collapsed from the top bar, on every page.
+// The page links ai_chat.css and account.css in its head, so nothing shows unstyled.
 // It runs on Claude Code on this system (gui/ai/claude_cli.py), signed in
 // with the customer's own Claude account or API key under Settings, AI;
 // until then the panel says so and opens that tab.
@@ -36,18 +37,6 @@
     return h;
   };
   const OPEN_KEY = "ws_ai_open", SID_KEY = "ws_ai_session", W_KEY = "ws_ai_width";
-
-  function css(href) {
-    if (document.querySelector(`link[href="${href}"]`)) return;
-    const l = document.createElement("link");
-    l.rel = "stylesheet"; l.href = href;
-    document.head.appendChild(l);
-  }
-  css("/vendor/ai_chat.css");
-  // the account area comes with it (one owner: account.js)
-  if (!window.dornaAccount && !document.querySelector('script[src="/vendor/account.js"]')) {
-    const s = document.createElement("script"); s.src = "/vendor/account.js"; document.head.appendChild(s);
-  }
 
   const ls = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
                set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
