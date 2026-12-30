@@ -468,7 +468,7 @@ export function openFileBrowser(opts = {}) {
         `<div class="fb-pv-head"><span class="fb-pv-name">${esc(e.name)}</span>` +
         `<span class="fb-pv-meta">${fmtSize(e.size)} · ${fmtWhen(e.mtime)}</span></div>` +
         `<div class="fb-pv-scroll fb-pv-img">${isVideo
-          ? `<video src="${src}" controls autoplay loop muted playsinline></video>`
+          ? `<video src="${src}" controls preload="metadata" playsinline></video>`
           : `<img alt="${esc(e.name)}" src="${src}"/>`}</div>`;
       preview.querySelector("img, video").onerror = () => {
         const box = preview.querySelector(".fb-pv-img");

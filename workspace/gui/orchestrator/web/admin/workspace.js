@@ -1118,8 +1118,8 @@ function applyOpState(payload) {
 // ── Watch tab (pendant) ─────────────────────────────────────────────
 // The Devices tab's shape: a list on the left, the selected one on the
 // right. In the list: LIVE, one entry per watcher of the run (rt.op
-// ``watchers``, workspace.bt.watcher), and THIS RUN, everything that
-// stopped the robot — a watcher, an alarm, a hit — newest first (GET
+// ``watchers``, workspace.bt.watcher), and EVENTS, what happened in this
+// run — today all stops: a watcher, an alarm, a hit — newest first (GET
 // /stops, workspace.episode; rt.op ``robot_stops`` is a new number each
 // time they change). Each part is drawn only when what it says changed,
 // so a finger never loses its button and a video is not started again.
@@ -1203,8 +1203,8 @@ const _wtGroup = (key, name, items, none) => {
 
 const _wtList = () => _wtGroup("live", "Live", (_opValues.watchers || []).map(x =>
       _wtItem(`w:${x.key}`, WT_STATE[x.state][0], x.name, WT_STATE[x.state][1])), "No watcher in this run")
-    + _wtGroup("stops", "Stops in this run", _wtStops.map(x => _wtItem(`s:${x.t}`, "", x.title,
-      `${DornaTime.clock(x.t, true)}${x.action ? ` · ${x.action}` : ""}`)), "No stops yet");
+    + _wtGroup("stops", "Events", _wtStops.map(x => _wtItem(`s:${x.t}`, "", x.title,
+      `${DornaTime.clock(x.t, true)}${x.action ? ` · ${x.action}` : ""}`)), "No events in this run");
 
 function renderWatch() {
   if (!_wtShown()) return;
@@ -1224,7 +1224,7 @@ function renderWatch() {
   else if (s) _wtDrawStop(s);
   else {
     _wtPut("wtTop", ""); _wtPut("wtFrom", "");
-    _wtPut("wtWhy", "Nothing has stopped the robot in this run.");
+    _wtPut("wtWhy", "No events in this run.");
   }
 }
 
@@ -1264,12 +1264,12 @@ function _wtDrawStop(s) {
       <div class="meta"><span class="id">${escHtml([DornaTime.clock(s.t, true), s.action,
         s.resumed_at && `paused ${DornaTime.took(s.resumed_at - s.t)}, then ${s.answer}`].filter(Boolean).join(" · "))}</span></div></div>
       <div class="spacer"></div>${waiting ? `<span class="pill warn"><span class="dot warn"></span>Waiting for you</span>` : ""}`);
-  _wtPut("wtWhy", cam?.error ? escHtml(`No video of this stop: ${cam.error}`) : "");
+  _wtPut("wtWhy", cam?.error ? escHtml(`No video of this event: ${cam.error}`) : "");
   if (cam?.size) $("wtClip").style.setProperty("--wt-ratio", (cam.size[0] / cam.size[1]).toFixed(4));
   $("wtClip").classList.toggle("empty", !cam?.video);
   _wtPut("wtClip", cam?.video
-    ? `<div class="wt-pic"><video src="${escAttr(`${_wtBase()}/log/${s.folder}/${cam.video}`)}" controls autoplay loop muted playsinline></video></div>`
-    : `<div class="wt-none">${!cam ? "No camera recorded this stop." : cam.error ? "No picture." : "Saving the video…"}</div>`);
+    ? `<div class="wt-pic"><video src="${escAttr(`${_wtBase()}/log/${s.folder}/${cam.video}`)}" controls preload="metadata" playsinline></video></div>`
+    : `<div class="wt-none">${!cam ? "No camera recorded this event." : cam.error ? "No picture." : "Saving the video…"}</div>`);
   const type = _opComponents.find(x => x.name === cam?.name)?.type;
   _wtPut("wtFrom", cam ? escHtml([cam.name, type].filter(Boolean).join(" · ")) : "");
 }
@@ -1382,35 +1382,15 @@ const _noticeKey = n => JSON.stringify([n.level, n.title, n.text, n.img, n.capti
 let _noticeAck = null;       // the notice the operator dismissed (its key)
 let _noticeShown = "";       // the notice on screen (its key)
 
-// A cover over the pendant reaches down the section rail, to the page's
-// end, and leaves the bottom bar open: its buttons always work. Cut out of
-// the cover (its corner at left, top); ``--bar`` keeps its content above.
-function _leaveBarOpen(el, left, top) {
-  const bar = _pendantMode ? $("pendantBar").getBoundingClientRect() : null;
-  el.style.setProperty("--bar", bar ? `${bar.height}px` : "0px");
-  const x = bar && `${bar.left - left}px`, y = bar && `${bar.top - top}px`;
-  el.style.clipPath = bar ? `polygon(0 0, 100% 0, 100% ${y}, ${x} ${y}, ${x} 100%, 0 100%)` : "";
-}
-
-// The launch card covers the pendant's section rail and BODY in pendant
-// mode — the sections are not for switching while it waits; the Steps
-// rail and the bar stay live. On the desktop it covers the page
+// The launch card covers everything under the pendant's top bar: the
+// sections, the Steps panel and the bottom bar wait with it, and its own
+// Kill and Hide are what works. On the desktop it covers the page
 // (.lc-page), unpositioned.
 function _positionLaunchCard() {
   const el = $("launchCard");
   if (!el || el.style.display === "none") return;
-  const body = document.querySelector(".pendant-body");
-  if (!_pendantMode || !body) {
-    el.style.top = el.style.left = el.style.width = el.style.height = "";
-    _leaveBarOpen(el, 0, 0);
-    return;
-  }
-  const r = body.getBoundingClientRect(), rail = $("pendantRail").getBoundingClientRect();
-  el.style.top = rail.top + "px";
-  el.style.left = rail.left + "px";
-  el.style.width = (r.right - rail.left) + "px";
-  el.style.height = rail.height + "px";
-  _leaveBarOpen(el, rail.left, rail.top);
+  const r = _pendantMode ? document.querySelector(".pendant-region").getBoundingClientRect() : null;
+  for (const k of ["top", "left", "width", "height"]) el.style[k] = r ? `${r[k]}px` : "";
 }
 
 function renderNotice() {
@@ -1482,7 +1462,14 @@ function _closeRecover() {
   $("recoverBody").replaceChildren();
 }
 
-const _positionRecover = () => _leaveBarOpen($("recoverOverlay"), 0, 0);
+// It covers the pendant and leaves the bottom bar open (cut out of the
+// cover): its buttons always work. ``--bar`` keeps its content above.
+function _positionRecover() {
+  const el = $("recoverOverlay"), bar = _pendantMode ? $("pendantBar").getBoundingClientRect() : null;
+  el.style.setProperty("--bar", bar ? `${bar.height}px` : "0px");
+  const x = bar && `${bar.left}px`, y = bar && `${bar.top}px`;
+  el.style.clipPath = bar ? `polygon(0 0, 100% 0, 100% ${y}, ${x} ${y}, ${x} 100%, 0 100%)` : "";
+}
 
 async function _mountRecover(n, key) {
   if (_rvKey === key) return;
@@ -1610,6 +1597,7 @@ function renderLaunchCard() {
     el.style.display = "";
   }
   el.classList.toggle("lc-page", !_pendantMode);
+  el.classList.toggle("lc-ready", p.kind === "ready");
   _positionLaunchCard();
   _lcConnect(p.since);
   if (p.kind === "boot" || p.kind === "run") _lcStartTick(); else _lcStopTick();

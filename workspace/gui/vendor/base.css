@@ -889,6 +889,16 @@ html.theme-switching *::after {
 .btn.btn-warn.hold, .btn.btn-primary.hold, .pendant-park.hold { --hold-color: rgba(0, 0, 0, 0.55); }
 .hold.hold-fired { animation: pendant-flash 0.4s ease; }
 .cmd-pressed { animation: pendant-flash 0.4s ease; }
+/* a held command is on its way (api.js wireCommand): a spinner in the
+   label's place, the width kept (design-system §8) */
+.cmd-busy { pointer-events: none; -webkit-text-fill-color: transparent; }
+.cmd-busy > svg { visibility: hidden; }
+.cmd-busy::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 1.3em; height: 1.3em; box-sizing: border-box;
+  border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: cmd-busy 0.8s linear infinite;
+}
+@keyframes cmd-busy { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cmd-busy::after { animation-duration: 2.4s; } }
 @keyframes pendant-flash { 0% { box-shadow: 0 0 0 3px var(--accent-dim); } 100% { box-shadow: none; } }
 
 /* "Ask AI" on an error / warning card (messages.js): only while the

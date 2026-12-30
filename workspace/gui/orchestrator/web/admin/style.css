@@ -803,13 +803,14 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 /* ── The launch card (workspace.js renderLaunchCard) ──────────────
    The wait card (.pn-card, above), for the two waits: Launch until
    ready, Start until the first motion. Over the whole page on the
-   desktop; over the pendant body in pendant mode. Under it, the
+   desktop; over all under the top bar in pendant mode. Under it, the
    console of that wait, live. */
 .launch-card {
   position: fixed; z-index: 10002; display: flex;
-  padding: var(--space-6) var(--space-6) calc(var(--space-6) + var(--bar, 0px)); background: rgba(0,0,0,.5); overflow-y: auto;
+  padding: var(--space-6); background: rgba(0,0,0,.5); overflow-y: auto;
 }
 .launch-card.lc-page { inset: 0; }
+.launch-card.lc-ready { pointer-events: none; }   /* "Press Start": Start works through it */
 /* The card fits its cover: the console gives way (down to a few lines)
    before the buttons leave the screen. */
 .launch-card .pn-card { max-height: 100%; }
@@ -872,7 +873,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 /* Replan — neutral like Pause (the default tile), as on the sidebar */
 
 /* ── The project's recovery screen (workspace.html #recoverOverlay) ──
-   Large, and above the pendant's bar (workspace.js _leaveBarOpen):
+   Large, and above the pendant's bar (workspace.js _positionRecover):
    Park and Kill stay in reach. The × sits on the project's drawing, so
    it carries its own ground. */
 #recoverOverlay { padding-bottom: calc(var(--space-5) + var(--bar, 0px)); }
