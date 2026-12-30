@@ -55,6 +55,9 @@ _hold_lock = threading.Lock()
 
 # What a copy leaves behind: the run's output and the console, not the project.
 COPY_SKIP = {"log", "records", "replays", "captures", "_uploads", "__pycache__", ".git"}
+# The seed is an example, and an example can have been launched here: its
+# calibration and caches, inputs and totals are not a new project's.
+SEED_SKIP = COPY_SKIP | {"core", "uploads", "counts"}
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
@@ -678,7 +681,7 @@ def new_project(orch, chassis: str, name: str = "", github: bool = True) -> Dict
     typed = name
     name = check_name(name) if name else unique_name(orch, chassis.replace("_", ""))
     target = _free_target(orch, name)
-    shutil.copytree(SEED_DIR, target, ignore=shutil.ignore_patterns(*COPY_SKIP))
+    shutil.copytree(SEED_DIR, target, ignore=shutil.ignore_patterns(*SEED_SKIP))
     try:
         scene_dir = os.path.join(target, "scene")
         for f in os.listdir(scene_dir):

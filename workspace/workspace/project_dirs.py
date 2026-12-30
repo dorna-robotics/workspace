@@ -5,9 +5,9 @@ Two separate things, each explicit:
 1. WHERE THE PLATFORM WRITES — one launch.yaml key per job, naming a
    folder (relative to the project folder, or absolute)::
 
-       records:  results      # each run's rt.record files: <run>/records.jsonl, .csv
-       replays:  rec          # replay recordings, rec_<start time>.jsonl
-       uploads:  data         # where a file parameter's Open browses
+       records:  records      # each run's rt.record files: <run>/records.jsonl, .csv
+       replays:  replays      # replay recordings, rec_<start time>.jsonl
+       uploads:  uploads      # where a file parameter's Open browses
 
    A key that is not declared means OFF: run records stay in memory (the
    pendant and ``rt.records()`` still show them), no recording is written,
@@ -16,9 +16,9 @@ Two separate things, each explicit:
 2. WHAT THE FILE BROWSER SHOWS — ``folders:``, display only::
 
        folders:
-         - {key: results,  label: Results,  path: results,     read_only: false}
+         - {key: records,  label: Records,  path: records,     read_only: false}
          - {key: captures, label: Captures, path: ../captures, read_only: false}
-         - {key: model,    label: Models,   path: ../model,    read_only: true}
+         - {key: log,      label: Log,      path: log,         read_only: true}
 
    Each entry, all four fields written out: ``key`` (a plain name, the
    tab's identity), ``label`` (its text), ``path`` (relative to the
