@@ -1,7 +1,9 @@
 from contextlib import contextmanager
 from copy import deepcopy
 from mergedeep import merge
+import numpy as np
 from dorna2 import Solid
+from dorna2 import pose as dorna_pose
 
 from workspace.components.work import pure
 
@@ -106,6 +108,7 @@ class Inspection:
         # Detection the operator "Detect" button runs (the last one
         # registered via ``add_detection``; defaults to "default").
         self._default_detection = "default"
+        self._lens_in_body = None       # the last fit that passed (lens_view)
 
     @property
     def warnings(self) -> list[str]:
@@ -169,6 +172,37 @@ class Inspection:
         if not self.vision.live:
             return None
         return {"simulation": True} if self.vision.simulation else self.vision.live_video
+
+    def lens_view(self) -> dict:
+        """How this continuous camera sees the scene, for a page that draws
+        the CAD over its live picture (``GET /lens_view``): ``size``,
+        ``K``, ``D`` (OpenCV's), and ``lens``, its pose (xyzabc) in the
+        body of this component, whose solid is ``body`` in the 3D scene.
+
+        The pose is fitted now, on one photo of the fixture plates
+        (cam_fit). When that fails it is the last one that passed, else
+        the scene's own, with ``why``. Never stops a run."""
+        if not self.continuous:
+            raise ValueError(f"{self.name}: only a continuous camera that is not simulated has a live picture")
+        optics, scene = self.vision.about(), self.lens_pose()
+        why = ""
+        try:
+            found = self.vision.look_once("lens_view", self.cam_fit_preset(), scene)
+            if found:
+                self._lens_in_body = self._in_body(found[0]["tvec"] + found[0]["rvec"])
+            else:
+                why = "the fixture plates are not clear enough in the picture"
+        except Exception as ex:
+            why = str(ex)
+        fitted = self._lens_in_body is not None
+        return {"size": [optics["stream"]["width"], optics["stream"]["height"]], "K": optics["K"], "D": optics["D"],
+                "body": f"{self.name}_body", "lens": self._lens_in_body if fitted else self._in_body(scene),
+                "why": "" if fitted else why}
+
+    def _in_body(self, pose) -> list:
+        """A world pose (xyzabc) in this component's body."""
+        body = np.array(dorna_pose.xyzabc_to_T(self.assembly["body"].pose()))
+        return [float(v) for v in dorna_pose.T_to_xyzabc(np.linalg.inv(body) @ np.array(dorna_pose.xyzabc_to_T(pose)))]
 
     # ── Recording (workspace/recordings.py) ────────────────────────────
 

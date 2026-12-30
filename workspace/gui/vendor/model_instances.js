@@ -9,7 +9,8 @@
 //   place(root)        `root` moved, or its `visible` changed
 //   remove(root)       stop drawing it
 // Copies of a model share geometry and material: that is what makes them
-// one command, so a part cannot be restyled on its own.
+// one command, so a part cannot be restyled on its own. All of them can:
+// `surface`, one material in the place of the models' own (camera_lines.js).
 
 import * as THREE from "three";
 
@@ -66,8 +67,9 @@ class Batch {
 }
 
 export class ModelInstances {
-  constructor(scene, outlineColor) {
+  constructor(scene, outlineColor, surface = null) {
     this.scene = scene;
+    this.surface = surface;
     this.outlineMaterial = new THREE.LineBasicMaterial({ color: outlineColor, toneMapped: false });
     this.outlines = true;
     this.batches = new Map();            // geometry → Map(material → Batch)
@@ -78,10 +80,11 @@ export class ModelInstances {
     model.updateMatrixWorld(true);       // not under root yet: places within the model
     model.traverse((o) => {
       if (!o.isMesh) return;
+      const material = this.surface || o.material;
       let byMaterial = this.batches.get(o.geometry);
       if (!byMaterial) this.batches.set(o.geometry, byMaterial = new Map());
-      let batch = byMaterial.get(o.material);
-      if (!batch) byMaterial.set(o.material, batch = new Batch(this.scene, o.geometry, o.material, this.outlineMaterial, this.outlines));
+      let batch = byMaterial.get(material);
+      if (!batch) byMaterial.set(material, batch = new Batch(this.scene, o.geometry, material, this.outlineMaterial, this.outlines));
       const part = { local: o.matrixWorld.clone() };
       batch.add(part);
       parts.push(part);

@@ -1160,6 +1160,48 @@ function _wtPlay(live) {
 function _wtStopVideo() {
   _wtVideo?.el?.remove();
   _wtVideo = null;
+  _wtLinesOff();
+}
+// CAD LINES: the scene's edges over the picture, live, as this camera sees
+// them: the 3D viewer's own page, see-through (index.html ``?camera=``). It
+// asks where the camera really stands (GET /lens_view: a fit on the fixture
+// plates) each time it opens. Drawn by the browser; closed, it costs nothing.
+let _wtLinesOn = localStorage.getItem("wt_lines") === "on";
+let _wtLines = null;            // {cam, el, why: null until it answered}
+function _wtLinesOff() {
+  _wtLines?.el.remove();
+  _wtLines = null;
+}
+function _wtDrawLines(cam, pictured) {
+  if (!_wtLinesOn || !pictured || _wtLines?.cam !== cam.name) _wtLinesOff();
+  if (!_wtLinesOn || !pictured || _wtLines) return;
+  const el = document.createElement("iframe");
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--cad-line").trim();
+  el.src = `${_wtBase()}/?camera=${encodeURIComponent(cam.name)}&color=${encodeURIComponent(color)}`;
+  el.title = "The scene's CAD lines over the picture";
+  el.tabIndex = -1;
+  _wtLines = { cam: cam.name, el, why: null };
+  $("wtLines").append(el);
+}
+window.addEventListener("message", e => {
+  if (e.data?.type !== "lines" || !_wtLines || e.source !== _wtLines.el.contentWindow) return;
+  if (e.data.error) { _wtSetLines(false); toast(`No CAD lines: ${e.data.error}`, "warn"); }
+  else _wtLines.why = e.data.why;
+  renderWatch();
+});
+function _wtSetLines(on) {
+  _wtLinesOn = on;
+  localStorage.setItem("wt_lines", on ? "on" : "off");
+}
+// What lies on the picture itself: that it is live, its CAD lines, full screen.
+function _wtBar(pictured) {
+  if (!pictured || _wtEdit) return "";
+  const icon = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const full = !!document.fullscreenElement, wait = _wtLines && _wtLines.why === null;
+  return `<span class="wt-now"><span class="dot ok"></span>LIVE</span>
+    <button data-wt-pic="lines" aria-pressed="${_wtLinesOn}" title="The scene's CAD over the picture">${icon('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/>')}${wait ? "Aligning…" : "CAD lines"}</button>
+    ${document.fullscreenEnabled ? `<button class="sq" data-wt-pic="full" title="${full ? "Leave full screen" : "Full screen"}" aria-label="${full ? "Leave full screen" : "Full screen"}">${icon(full
+      ? '<path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/>' : '<path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/>')}</button>` : ""}`;
 }
 const _wtShown = () => _pendantMode && _pendantTab === "watch";
 // LIVE's entries: {id, title, cam: {name, title, type, live}, w: the watcher or null}.
@@ -1202,8 +1244,8 @@ const WT_STATE = {
 // The run's events and the recordings, asked for when they changed and
 // somebody looks.
 async function _wtAsk(what, op, take) {
-  const n = _opValues[op];
-  if (_wtN[what] === "asking" || n === undefined || n === _wtN[what]) return;
+  const n = _opValues[op] ?? 0;                 // none yet: there may be earlier ones
+  if (_wtN[what] === "asking" || n === _wtN[what]) return;
   _wtN[what] = "asking";
   try {
     const r = await (await fetch(`${_wtBase()}/${what}`)).json();
@@ -1227,7 +1269,7 @@ const _wtList = () => _wtGroup("live", "Live", _wtLives().map(_wtLiveItem), "No 
     + _wtGroup("events", "Events", _wtEvents.map(x => _wtItem(`e:${x.t}`, "", x.title,
       `${DornaTime.clock(x.t, true)}${x.action ? ` · ${x.action}` : ""}`)), "No events in this run")
     + _wtGroup("recordings", "Recordings", _wtRecs.map(x => _wtItem(`r:${x.file}`, x.state === "recording" ? "bad" : "", x.title,
-      `${DornaTime.clock(x.t, true)} · ${_wtTitle(x.camera)}`)), "No recordings since the launch");
+      `${DornaTime.clock(x.t, true)}${x.state === "saved" && x.seconds ? ` · ${DornaTime.took(x.seconds)}` : ""} · ${_wtTitle(x.camera)}`)), "No recordings");
 
 function renderWatch() {
   if (!_wtShown()) return;
@@ -1261,12 +1303,15 @@ function _wtDrawLive({ title, cam, w }) {
   if (pictured && video.videoWidth) stage.style.setProperty("--wt-ratio", (video.videoWidth / video.videoHeight).toFixed(4));
   _wtMarks(w);
   _wtLayer.draw();
+  _wtDrawLines(cam, pictured);
+  _wtPut("wtBar", _wtBar(pictured));
   const id = [...(w ? [cam.title] : cam.title === cam.name ? [] : [cam.name]), cam.type].filter(Boolean).join(" · ");
   const [cls, word, says] = w ? WT_STATE[w.state] : [];
   _wtPut("wtTop", `<div class="dv-hd"><h2>${escHtml(title)}</h2>
       <div class="meta">${w ? `<span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span>` : _wtRecPills(cam)}<span class="id">${escHtml(id)}</span></div></div>
       ${w || !live.simulation ? `<div class="spacer"></div><div class="wt-acts">${w ? _wtButtons(w, pictured) : _wtRecordButton(cam)}</div>` : ""}`);
-  const why = _wtEdit ? "Tap the picture to add a point. Drag a point to move it. Hold it to remove it." : w?.why || says;
+  const adrift = _wtLines?.why && `The CAD lines stand where the scene puts this camera, not where it was found: ${_wtLines.why}.`;
+  const why = _wtEdit ? "Tap the picture to add a point. Drag a point to move it. Hold it to remove it." : [w?.why || says, adrift].filter(Boolean).join(" ");
   _wtPut("wtWhy", escHtml(why || "") || (w?.area === "whole" ? `<span class="msg-mark sm" data-level="warn">!</span>The fixture plates were not found: the whole picture is watched. Draw the polygon.` : ""));
   _wtPut("wtFrom", "");
   _wtTick();
@@ -1342,6 +1387,12 @@ const _wtPick = e => {
   if (b && b.dataset.wt !== _wtSel) { _wtSel = b.dataset.wt; renderWatch(); }
 };
 $("wtItems").addEventListener("click", _wtPick);
+$("wtBar").addEventListener("click", e => {
+  const act = e.target.closest("[data-wt-pic]")?.dataset.wtPic;
+  if (act === "lines") { _wtSetLines(!_wtLinesOn); renderWatch(); }
+  else if (act === "full") document.fullscreenElement ? document.exitFullscreen() : $("wtStage").requestFullscreen();
+});
+document.addEventListener("fullscreenchange", renderWatch);
 $("wtItems").addEventListener("keydown", e => { if (e.target.matches("[data-wt]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); _wtPick(e); } });
 $("wtTop").addEventListener("change", async e => {
   const w = _wtLive()?.w;

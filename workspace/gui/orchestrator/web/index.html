@@ -119,6 +119,10 @@
       color: #005cc5;
     }
 
+    /* over a camera's picture: the lines, and nothing else (?camera=) */
+    html:has(> body.lines), body.lines { background: transparent; }
+    body.lines > :not(canvas) { display: none !important; }
+
     /* Minimal UI — toggled by parent via postMessage({type:"ui",
        value:"minimal"}). Hides the toolbar + ViewCube so the scene
        canvas is the only thing visible. Used by the pendant PiP
@@ -266,6 +270,7 @@
     import { DRACOLoader }   from "three/addons/loaders/DRACOLoader.js";
     import { makeAnchorGizmo, addAnchorGizmo, removeAnchorGizmo, placeAnchorGizmo, setAnchorHover, nearestAnchorHit } from "/vendor/anchor_gizmos.js";
     import { ModelInstances } from "/vendor/model_instances.js";
+    import { CameraLines, SURFACE, LINE_COLOR } from "/vendor/camera_lines.js";
     import { Playout } from "/vendor/scene_playout.js";
     import io from "/vendor/socket.io.esm.min.js";
 
@@ -310,6 +315,14 @@ function makeRenderer(opts, mountEl) {
   }
 }
 
+    // ``?camera=<component>&color=``: not the viewer but its lines alone, on
+    // nothing, as that camera sees them: the Watch section lays this page over
+    // the camera's live picture. Says to its parent when it knows how the
+    // camera stands: {type: "lines", why} — why "" = aligned to the bench —
+    // or {type: "lines", error}.
+    const _query = new URLSearchParams(window.location.search);
+    const overCamera = _query.get("camera");
+
     async function boot() {
       // ── Theme: URL param > localStorage > default dark ────────────────────
       const THEME_KEY = "orch_theme";
@@ -332,7 +345,7 @@ function makeRenderer(opts, mountEl) {
       // Pixel ratio capped at 1.5 — on Retina/4K this cuts fragment-shader
       // work ~40% with essentially invisible visual cost (vs the default
       // cap of 2). Antialias stays ON so edges stay clean.
-      const renderer = makeRenderer({ antialias: true });
+      const renderer = makeRenderer({ antialias: true, alpha: !!overCamera });
       if (!renderer) return;              // page stays alive without 3D
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       renderer.setSize(window.innerWidth, window.innerHeight);
@@ -430,7 +443,7 @@ function makeRenderer(opts, mountEl) {
         currentTheme = theme;
         const isLight = theme === "light";
         document.body.classList.toggle("light", isLight);
-        scene.background = isLight ? LIGHT_BG : DARK_BG;
+        scene.background = overCamera ? null : isLight ? LIGHT_BG : DARK_BG;
 
         // Rebuild grid with correct colors
         scene.remove(gridMesh);
@@ -509,7 +522,7 @@ function makeRenderer(opts, mountEl) {
       // The objects: one tree each, posed and picked here, drawn by `models`
       // (vendor/model_instances.js), which is why `bench` is not in the scene.
       const bench  = new THREE.Group();
-      const models = new ModelInstances(scene, 0x555555);
+      const models = overCamera ? new ModelInstances(scene, LINE_COLOR, SURFACE) : new ModelInstances(scene, 0x555555);
       const objectsByName = new Map();
 
       // ── Collision visuals ─────────────────────────────────────────────────
@@ -658,7 +671,7 @@ function makeRenderer(opts, mountEl) {
 
       // Render toggle — pause/resume the render loop to save GPU
       // Persists preference in localStorage per browser
-      let _renderEnabled = localStorage.getItem("render3d") !== "off";
+      let _renderEnabled = !!overCamera || localStorage.getItem("render3d") !== "off";
       // Transient render pause driven by the parent page (e.g. while
       // the pendant overlay is open — the 3D viewer isn't visible so
       // there's no point spending GPU on it). Separate from
@@ -1322,7 +1335,6 @@ function makeRenderer(opts, mountEl) {
       const playout = new Playout();
 
       socket.on("connect", () => {
-        playout.reset();
         sendCollisionShown();
         // The server sends its whole scene on connect. Ask only when that has
         // not come: a snapshot is rebuilt by the project and goes to every viewer.
@@ -1334,6 +1346,9 @@ function makeRenderer(opts, mountEl) {
       socket.on("disconnect", () => {
         clearInterval(_resyncTimer);
         _hasMeshData = false;
+        // here and not in "connect": the server's whole scene is handed out
+        // just before that one, and a reset there would throw it away
+        playout.reset();
       });
 
       // The recorder is server-side and its state is broadcast to every
@@ -1434,6 +1449,12 @@ function makeRenderer(opts, mountEl) {
         // them until the canvas is visible again.
         if (_renderEnabled && !_pendantPaused && (_dirty || _now - _lastDraw > IDLE_REPAINT_MS)) {
           _dirty = false; _lastDraw = _now;
+          if (overCamera) {
+            const body = objectsByName.get(_seen?.body);
+            if (body) _seen.lines.render(scene, body.matrixWorld);
+            requestAnimationFrame(animate);
+            return;
+          }
           updateSnap();
           controls.update();
           updateAnchorsNow();
@@ -1446,6 +1467,16 @@ function makeRenderer(opts, mountEl) {
           vcRenderer.render(vcScene, vcCamera);
         }
         requestAnimationFrame(animate);
+      }
+      let _seen = null;            // {body, lines} once the camera's lens is known
+      if (overCamera) {
+        document.body.classList.add("lines");
+        fetch(`/lens_view?camera=${encodeURIComponent(overCamera)}`).then((r) => r.json()).then((view) => {
+          if (view.error) throw new Error(view.error);
+          _seen = { body: view.body, lines: new CameraLines(renderer, view, _query.get("color")) };
+          _markLive();
+          parent.postMessage({ type: "lines", why: view.why }, "*");
+        }).catch((err) => parent.postMessage({ type: "lines", error: String(err.message || err) }, "*"));
       }
       animate();
 

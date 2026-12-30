@@ -25,6 +25,8 @@
      live violet — informational hues, apart from green/amber/red. */
   --sim:       #5ec8ff;
   --live:      #b98cff;
+  /* the scene's CAD edges over a camera's picture: a hue no bench has */
+  --cad-line:  #00d5ff;
   /* What a device handed back (an action's reply): a pale note paper,
      apart from the white controls — a surface, never a state. */
   --reply-bg:     #2a2717;

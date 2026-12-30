@@ -66,6 +66,7 @@ class _Recording(threading.Thread):
              av.open(self.path, "w", format="mp4", options={"movflags": "hybrid_fragmented+frag_keyframe",
                                                              "flush_packets": "1"}) as out:
             source = video.streams.video[0]
+            out.metadata.update(title=self.entry["title"], artist=self.entry["camera"])     # Recordings._earlier
             stream = out.add_stream_from_template(source)
             for packet in video.demux(source):
                 if self.end.is_set():
@@ -89,7 +90,8 @@ class Recordings:
         self._rt = rt
         self._lock = threading.Lock()
         self._going: List[_Recording] = []
-        self._list: List[dict] = []         # this launch's, oldest first
+        self._list: List[dict] = []         # oldest first
+        self._read = False                  # those of earlier launches are in it
         self._n = 0                         # new on every change (rt.op ``recordings_n``)
 
     @staticmethod
@@ -133,10 +135,32 @@ class Recordings:
         return bool(self._which(lambda r: r.entry["camera"] == camera and r.entry["title"] == title and not r.end.is_set()))
 
     def list(self) -> dict:
-        """``GET /recordings``: this launch's, oldest first. ``file``: its
-        path under ``/log/``; ``state``: recording, saved or failed."""
+        """``GET /recordings``: this launch's, and those made outside a run
+        before it, oldest first. ``file``: its path under ``/log/``;
+        ``state``: recording, saved or failed."""
         with self._lock:
+            if not self._read:
+                self._read = True
+                have = {e["file"] for e in self._list}
+                self._list = ([e for e in self._earlier() if e["file"] not in have] + self._list)[-KEPT:]
             return {"n": self._n, "recordings": [dict(e) for e in self._list]}
+
+    def _earlier(self) -> List[dict]:
+        """What ``log/recordings/`` holds: each file says what it is."""
+        import av
+        folder, out = os.path.join(self.root() or "", RECORDINGS_DIR), []
+        for name in sorted(os.listdir(folder)) if self.root() and os.path.isdir(folder) else []:
+            path = os.path.join(folder, name)
+            try:
+                with av.open(path) as c:
+                    m, seconds = c.metadata, round(float(c.duration or 0) / 1e6, 1)
+                t = time.mktime(time.strptime(name[10:29], "%Y-%m-%d_%H-%M-%S"))
+            except (OSError, ValueError):
+                continue                                # cut before its first picture, or not one of ours
+            out.append({"t": t, "camera": m.get("artist") or name[34:-4], "title": m.get("title") or "Recording",
+                        "state": "saved", "seconds": seconds, "mb": round(os.path.getsize(path) / 1e6, 1),
+                        "file": f"{RECORDINGS_DIR}/{name}", "why": ""})
+        return out
 
     def changed(self) -> None:
         with self._lock:

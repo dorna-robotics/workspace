@@ -695,6 +695,27 @@ class RecordingsHandler(EventsHandler):
         self.write(self.rt.recordings.list())
 
 
+class LensViewHandler(tornado.web.RequestHandler):
+    """GET /lens_view?camera=<component> — Inspection.lens_view. The page
+    that draws the scene's CAD over the camera's live picture asks once,
+    as it opens (index.html, ``?camera=``)."""
+
+    def initialize(self, workspace: Any):
+        self.workspace = workspace
+
+    async def get(self):
+        self.set_header("Cache-Control", "no-store")
+        name = self.get_argument("camera")
+        cam = self.workspace.components.get(name)
+        try:
+            if not hasattr(cam, "lens_view"):
+                raise ValueError(f"No camera {name!r} in this project.")
+            self.write(await tornado.ioloop.IOLoop.current().run_in_executor(None, cam.lens_view))
+        except Exception as ex:
+            self.set_status(409)
+            self.write({"error": str(ex)})
+
+
 # --------------------------------------------------
 # Step WebSocket — push step updates to dashboard
 # --------------------------------------------------
@@ -2128,6 +2149,7 @@ class RuntimeServer:
             (r"/op/asset/([A-Za-z0-9_.-]+)", AssetHandler, dict(rt=self.rt)),
             (r"/events", EventsHandler, dict(rt=self.rt)),
             (r"/recordings", RecordingsHandler, dict(rt=self.rt)),
+            (r"/lens_view", LensViewHandler, dict(workspace=self.workspace)),
             # a run's photos and videos, log/<run>/photos/<file> (episode.py),
             # and log/recordings/<file> (recordings.py); a video is asked
             # for in pieces, which this handler answers

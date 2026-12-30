@@ -33,6 +33,7 @@ writes it.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -228,6 +229,14 @@ class VisionStation:
         VisionClient.detection_photo. Out of the server's memory, beside
         every other detection. Raises when it fails; the server stays up."""
         return self._client.detection_photo(name, after, scale=scale, roi=roi)
+
+    def look_once(self, name: str, preset: dict, camera_in_world) -> list:
+        """Run a detection once on this continuous camera's newest photo,
+        in full, for a page: like a watcher's it runs beside everything
+        else, and when it fails it raises and the server stays up."""
+        self.add_watch(name, preset)
+        return self._client.detection_photo(name, time.time() - self.history_s, scale=1, timeout=15,
+                                            camera_in_world=camera_in_world)[0]
 
     def about(self) -> dict:
         """What this camera is and its optics in effect: ``type``,
