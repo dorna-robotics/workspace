@@ -195,11 +195,11 @@ class VisionStation:
         bytes, the last photo in full, meta)`` — VisionClient.camera_clip."""
         return self._client.camera_clip(self.serial_number, t0, t1, scale=self.photo_scale)
 
-    def view(self, after: float) -> tuple:
-        """A continuous camera's newest picture for a screen, once it is
-        one taken later than ``after``: ``(jpeg bytes, when it was taken)``
-        — VisionClient.camera_view."""
-        return self._client.camera_view(self.serial_number, after)
+    @property
+    def live(self) -> dict:
+        """Where a page finds this continuous camera's live video: the
+        vision server's ``/live`` (vision-guide §2 "Live video")."""
+        return {"ip": self.ip, "port": self.port, "camera": self.serial_number}
 
     def add_watch(self, name: str, preset: dict) -> Optional[dict]:
         """Register a watcher's detection (one of that name is replaced)

@@ -1124,47 +1124,40 @@ function applyOpState(payload) {
 // time they change). Each part is drawn only when what it says changed,
 // so a finger never loses its button and a video is not started again.
 let _wtSel = null;          // "w:<watcher>" | "s:<the stop's time>"
-let _wtEdit = null;         // {key, corners} while its area is drawn; the picture is held still
+let _wtEdit = null;         // {key, corners} while its area is drawn
 let _wtStops = [], _wtStopsN = null, _wtAsking = false;
 const _wtFolded = new Set();                // "live" | "stops"
 const _wtSig = {};
 const _wtPut = (id, html) => { if (_wtSig[id] !== html) { _wtSig[id] = html; $(id).innerHTML = html; } };
 const _wtBase = () => (_devicesUrl || "").replace(/\/$/, "");
-// THE LIVE PICTURE: one after the other, each the newest there is by then
-// (GET /watch/<watcher>?after=<when the last one was taken>). On a slow
-// network they come slower, never late. Only while somebody looks.
-let _wtOn = null;               // the watcher whose picture is on the stage
-let _wtFound = [];              // the outlines of what is found on it
-let _wtPlaying = false;
-const _wtPlays = () => !document.hidden && _wtShown() && !_wtEdit && !["sim", "down"].includes(_wtLive()?.state) ? _wtLive() : null;
-async function _wtPlay() {
-  if (_wtPlaying) return;
-  _wtPlaying = true;
-  const img = $("wtImg");
-  let taken = 0;
-  for (let w; (w = _wtPlays()); ) {
-    if (_wtOn !== w.key) taken = 0;
-    try {
-      const r = await fetch(`${_wtBase()}/watch/${w.key}?after=${taken}`);
-      if (!r.ok) throw new Error(r.status);
-      const url = URL.createObjectURL(await r.blob()), old = img.src;
-      if (_wtPlays()?.key !== w.key) { URL.revokeObjectURL(url); continue; }
-      img.src = url;
-      await img.decode().catch(() => {});
-      if (old.startsWith("blob:")) URL.revokeObjectURL(old);
-      taken = r.headers.get("X-Taken");
-      _wtFound = JSON.parse(r.headers.get("X-Found"));
-      if (_wtOn !== w.key) { _wtOn = w.key; renderWatch(); } else _wtMarks();
-    } catch { await new Promise(done => setTimeout(done, 1000)); }
-  }
-  _wtPlaying = false;
+// THE LIVE PICTURE is the camera's video from its vision server
+// (dorna_vision/server/live.py), in go2rtc's own player, served there
+// too. It plays while it is on screen, once for each camera.
+let _wtVideo = null;            // {at: its address, el: the player}
+function _wtPlay(live) {
+  const host = ["127.0.0.1", "localhost"].includes(live.ip) ? location.hostname : live.ip;
+  const at = `${host}:${live.port}/live/ws?camera=${encodeURIComponent(live.camera)}`;
+  if (_wtVideo?.at === at) return;
+  _wtStopVideo();
+  const mine = _wtVideo = { at, el: null };
+  import(`http://${host}:${live.port}/live/player.js`).then(({ VideoRTC }) => {
+    if (_wtVideo !== mine) return;
+    if (!customElements.get("live-video")) customElements.define("live-video", class extends VideoRTC {});
+    const el = mine.el = document.createElement("live-video");
+    Object.assign(el, { mode: "webrtc,mse", media: "video", RECONNECT_TIMEOUT: 3000, pcConfig: { ...el.pcConfig, iceServers: [] } });
+    $("wtLive").append(el);
+    Object.assign(el.video, { controls: false, muted: true });
+    el.video.addEventListener("loadeddata", renderWatch);
+    el.src = `ws://${at}`;
+  }).catch(() => setTimeout(() => { if (_wtVideo === mine) { _wtVideo = null; renderWatch(); } }, 3000));
 }
-document.addEventListener("visibilitychange", () => _wtPlay());
-function _wtMarks() {
-  const size = _wtLive()?.size, svg = $("wtFound");
-  if (size) svg.setAttribute("viewBox", `0 0 ${size[0]} ${size[1]}`);
-  const html = size && !_wtEdit ? _wtFound.map(c => `<polygon points="${c.map(p => p.join(",")).join(" ")}"/>`).join("") : "";
-  if (svg.innerHTML !== html) svg.innerHTML = html;
+function _wtStopVideo() {
+  _wtVideo?.el?.remove();
+  _wtVideo = null;
+}
+function _wtMarks(w) {
+  if (w.size) $("wtFound").setAttribute("viewBox", `0 0 ${w.size[0]} ${w.size[1]}`);
+  _wtPut("wtFound", w.size && !_wtEdit ? w.found.map(c => `<polygon points="${c.map(p => p.join(",")).join(" ")}"/>`).join("") : "");
 }
 const _wtShown = () => _pendantMode && _pendantTab === "watch";
 const _wtLive = () => (_opValues.watchers || []).find(w => `w:${w.key}` === _wtSel) || null;
@@ -1224,6 +1217,7 @@ function renderWatch() {
   if (_wtEdit && _wtEdit.key !== w?.key) _wtEdit = null;
   _wtPut("wtItems", _wtList());
   $("wtStage").hidden = !w;
+  if (!w) _wtStopVideo();
   $("wtClip").hidden = !s;
   if (!s) _wtPut("wtClip", "");                  // the video ends with its page
   if (w) _wtDrawLive(w);
@@ -1237,13 +1231,13 @@ function renderWatch() {
 function _wtDrawLive(w) {
   const [cls, word, says, none] = WT_STATE[w.state];
   const stage = $("wtStage");
-  const pictured = _wtOn === w.key;
+  if (w.live && w.state !== "starting") _wtPlay(w.live); else _wtStopVideo();
+  const pictured = _wtVideo?.el?.video.readyState >= 2;
   stage.classList.toggle("empty", !pictured);
   stage.classList.toggle("still", w.state === "off" || w.state === "down");
   $("wtNone").textContent = none;
   if (w.size) stage.style.setProperty("--wt-ratio", (w.size[0] / w.size[1]).toFixed(4));
-  _wtPlay();
-  _wtMarks();
+  _wtMarks(w);
   _wtLayer.draw();
 
   const n = _wtEdit?.corners.length;
@@ -4330,7 +4324,7 @@ function _applyPendantTab() {
   if (dev) dev.style.display = isDevices ? "" : "none";
   $("pendantWatchPane").style.display = isWatch ? "" : "none";
   if (isWatch) renderWatch();
-  else _wtPut("wtClip", "");                       // its video stops too
+  else { _wtPut("wtClip", ""); _wtStopVideo(); }   // no video plays unseen
   // The Devices tab asks for facts only while it is on screen.
   const dvUp = _pendantMode && isDevices;
   if (dvUp !== _dvShown) { _dvShown = dvUp; dvVisible(dvUp); }

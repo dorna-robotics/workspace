@@ -102,14 +102,6 @@ class Watchers:
         w.set_area(roi)
         return w.camera.preset.get("config")
 
-    def view(self, key: str, after: float) -> tuple:
-        """The section's live picture: the newest one taken later than
-        ``after`` -> (JPEG, when it was taken, the outlines of what is
-        found right now). Waits for it; only who looks asks."""
-        w = self._get(key)
-        jpeg, t = w.camera.view(after)
-        return jpeg, t, w.found
-
     def close(self) -> None:
         for w in self.all:
             w.stop()
@@ -138,7 +130,8 @@ class _Watch(threading.Thread):
 
     def shown(self) -> dict:
         return {"key": self.key, "name": self.watcher.name, "on": self.on, "state": self.state, "why": self.why,
-                "size": self.camera.size, "area": self.area, "corners": self.camera.outlines, "own": self.camera.own}
+                "live": None if self.camera.simulation else self.camera.camera.vision.live,
+                "size": self.camera.size, "found": self.found, "area": self.area, "corners": self.camera.outlines, "own": self.camera.own}
 
     def _say(self, state: str, why: str = "") -> None:
         self.state, self.why = state, why

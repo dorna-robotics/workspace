@@ -48,14 +48,13 @@ class Camera:
     simulation, confirm = False, 2
     hand = blink = broken = False
     n = 0
-    class camera: name = "inspection_oak_w_1"
+    class camera:
+        name = "inspection_oak_w_1"
+        class vision: live = {"ip": "127.0.0.1", "port": 4001, "camera": "123"}
     own, outlines, size, preset = None, [], [4000, 3000], {"config": "/p/vision/hand.yaml"}
     def find_area(self):
         self.outlines = [self.own["corners"]] if self.own else [[[0, 0], [9, 0], [9, 9]], [[5, 5], [8, 5], [8, 8]]]
         return "own" if self.own else "plates"
-    def view(self, after):
-        if self.broken: raise ConnectionError("no camera")
-        time.sleep(0.02); return b"live", time.time()
     def look(self, after):
         time.sleep(0.02); self.n += 1
         if self.broken: raise ConnectionError("no camera")
@@ -194,20 +193,9 @@ if HALF == 2:
     ok("a camera that fails: said once, watching again, the run goes on",
        r.until(lambda: any("watching again" in s for s in steps), 10) and r.end() == "SUCCESS" and sum("NOT watching" in s for s in steps) == 1, steps)
     r = Run(); r.until(lambda: rt.watchers and rt.watchers.all[0].state == "watching"); w = rt.watchers.all[0]
-    import asyncio, json, urllib.request, tornado.web
-    from workspace.runtime_server import WatchViewHandler
-    async def serve():                              # the test has no runtime server: this page of it
-        tornado.web.Application([(r"/watch/(\w+)", WatchViewHandler, dict(rt=rt))]).listen(8978 + HALF, "127.0.0.1")
-        await asyncio.Event().wait()
-    threading.Thread(target=lambda: asyncio.run(serve()), daemon=True).start(); time.sleep(0.3)
-    def live(key):
-        try: r = urllib.request.urlopen(f"http://127.0.0.1:{8978 + HALF}/watch/{key}?after=0", timeout=5); return r.status, r.read(), r.headers
-        except urllib.error.HTTPError as ex: return ex.code, None, None
-    CAM.hand = True; r.until(lambda: w.found); s, jpeg, h = live("HandWatcher"); CAM.hand = False
-    ok("the live picture, with when it was taken and what is found", s == 200 and jpeg == b"live" and time.time() - float(h["X-Taken"]) < 1
-       and json.loads(h["X-Found"]) == [[[1, 1], [2, 1], [2, 2]]], (s, jpeg, h and h.items()))
-    ok("... no such watcher: 404", live("Nobody")[0] == 404)
-    CAM.broken = True; ok("... the camera does not answer: 503", live("HandWatcher")[0] == 503); CAM.broken = False
+    CAM.hand = True
+    ok("what is found is shown, with where the live video is", r.until(lambda: w.shown()["found"] == [[[1, 1], [2, 1], [2, 2]]], 3)
+       and w.shown()["live"]["camera"] == "123", w.shown()); CAM.hand = False
     r.asked() if halts or rt.paused else None; rt.resume() if rt.paused else None
     n = []; pub = rt.watchers.publish; rt.watchers.publish = lambda: (n.append(1), pub())
     r.until(lambda: w.state == "watching", 5); n.clear(); time.sleep(0.5)

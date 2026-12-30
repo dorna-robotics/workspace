@@ -660,36 +660,6 @@ class AssetHandler(tornado.web.RequestHandler):
         self.write(data)
 
 
-class WatchViewHandler(tornado.web.RequestHandler):
-    """GET /watch/<watcher>?after=<t> — the Watch section's live picture
-    (Watchers.view): the newest one taken later than ``after``, once there
-    is one. The next request is the page's: a slow network gets fewer
-    pictures, never old ones. X-Taken = when it was taken, the next
-    ``after``; X-Found = the outlines of what is found. 404: no such
-    watcher in a run; 503: the camera does not answer."""
-
-    def initialize(self, rt: Runtime):
-        self.rt = rt
-
-    async def get(self, key):
-        self.set_header("Access-Control-Allow-Origin", "*")
-        self.set_header("Access-Control-Expose-Headers", "X-Taken, X-Found")
-        self.set_header("Cache-Control", "no-store")
-        after, watchers = float(self.get_argument("after", "0")), self.rt.watchers
-        if watchers is None:
-            raise tornado.web.HTTPError(404)
-        try:
-            jpeg, t, found = await tornado.ioloop.IOLoop.current().run_in_executor(None, watchers.view, key, after)
-        except ValueError:
-            raise tornado.web.HTTPError(404)
-        except Exception as ex:
-            raise tornado.web.HTTPError(503, "%s", ex)
-        self.set_header("Content-Type", "image/jpeg")
-        self.set_header("X-Taken", repr(t))
-        self.set_header("X-Found", json.dumps(found))
-        self.write(jpeg)
-
-
 class StopsHandler(tornado.web.RequestHandler):
     """GET /stops — this run's robot stops (Episode.stops). rt.op's
     ``robot_stops`` is a new number each time they change."""
@@ -2132,7 +2102,6 @@ class RuntimeServer:
             (r"/status", StatusHandler, dict(rt=self.rt, workspace=self.workspace)),
             (r"/records(\.csv)?", RecordsHandler, dict(rt=self.rt)),
             (r"/op/asset/([A-Za-z0-9_.-]+)", AssetHandler, dict(rt=self.rt)),
-            (r"/watch/(\w+)", WatchViewHandler, dict(rt=self.rt)),
             (r"/stops", StopsHandler, dict(rt=self.rt)),
             # a run's photos and videos, log/<run>/photos/<file> (episode.py);
             # a video is asked for in pieces, which this handler answers

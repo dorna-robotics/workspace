@@ -70,8 +70,3 @@ class WatcherCamera(Recipe):
                                                      roi=self.area)
         self.size, self.outlines = meta["size"], meta["area"]
         return found, jpeg, meta["t"]
-
-    def view(self, after: float) -> tuple:
-        """The newest picture for the live view, later than ``after`` ->
-        (a JPEG, when it was taken)."""
-        return self.camera.vision.view(after)
