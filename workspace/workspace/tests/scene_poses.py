@@ -95,12 +95,12 @@ ws.components[base] = kept
 # ── a viewer, while everything happens at once ──
 class Wire:
     """The viewer server: applies what it gets in order, answers a little later."""
-    def __init__(self): self.connected, self.q, self.state, self.n = True, queue.Queue(), {}, 0; threading.Thread(target=self.run, daemon=True).start()
-    def emit(self, _ev, payload, callback=None):
-        if self.connected: self.q.put((copy.deepcopy(payload), callback))
+    def __init__(self): self.connected, self.q, self.state, self.n, self.spans = True, queue.Queue(), {}, 0, []; threading.Thread(target=self.run, daemon=True).start()
+    def emit(self, _ev, data, callback=None):
+        if self.connected: self.q.put((copy.deepcopy(data), callback))
     def run(self):
         while True:
-            payload, ack = self.q.get(); self.n += 1
+            (payload, span), ack = self.q.get(); self.n += 1; self.spans.append(span)
             for k, v in payload.items():
                 if v.get("delete"): self.state.pop(k, None)
                 else: self.state.setdefault(k, {}).update(v)
@@ -135,6 +135,7 @@ ok("no thread failed", not errors, errors)
 bad = wrong({k: v["pose"] for k, v in state.items()})
 ok(f"after {wire.n} messages and a lost connection the viewer has exactly the scene ({len(state)} solids)", wire.n > 100 and not bad, (len(bad), bad[:5]))
 ok("and a model for every one of them", all("meshUrl" in v for v in state.values()))
+ok("every message says when it is from, and none goes back in time", all(a < b for a, b in wire.spans) and all(p[1] <= q[0] for p, q in zip(wire.spans, wire.spans[1:])))
 ok("the joints chip shows the last joints", wire.state["__joints__"]["joints"] == [round(v, 2) for v in joints], wire.state["__joints__"])
 
 print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}", flush=True)

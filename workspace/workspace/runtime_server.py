@@ -175,13 +175,15 @@ def _nodelay_handler(sio_server):
 
 
 @sio.event
-async def upstream_update(sid, payload):
+async def upstream_update(sid, payload, span=None):
+    # span: when the Display read what the payload says (display.py); the
+    # viewer's own messages have none
     if _recorder["fp"] is not None:
         delta = _compact_delta(payload, world_state)
         if delta:
             _record_line({"t": round(simclock.now() - _recorder["t0"], 4), "u": delta})
     merge_into_state(world_state, payload)
-    await sio.emit("scene_update", payload, skip_sid=sid)   # every viewer, not the sender
+    await sio.emit("scene_update", payload if span is None else (payload, span), skip_sid=sid)   # every viewer, not the sender
     return "ok"
 
 

@@ -266,6 +266,7 @@
     import { DRACOLoader }   from "three/addons/loaders/DRACOLoader.js";
     import { makeAnchorGizmo, addAnchorGizmo, removeAnchorGizmo, placeAnchorGizmo, setAnchorHover, nearestAnchorHit } from "/vendor/anchor_gizmos.js";
     import { ModelInstances } from "/vendor/model_instances.js";
+    import { Playout } from "/vendor/scene_playout.js";
     import io from "/vendor/socket.io.esm.min.js";
 
     // -------- cache-busting --------
@@ -1299,16 +1300,29 @@ function makeRenderer(opts, mountEl) {
         }
       }
 
-      // ── Socket.IO + Frame Batching ────────────────────────────────────────
-      // Queue all incoming updates; apply once per animation frame so multiple
-      // socket events between frames are merged (last-write-wins per object).
+      // An object on its way from one pose to the next: k of the way there.
+      const _glideFrom = new THREE.Quaternion();
+      function glideObject(name, from, to, k) {
+        const root = objectsByName.get(name);
+        if (!root) return;
+        root.position.set(from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k, from[2] + (to[2] - from[2]) * k);
+        _glideFrom.copy(rodriguesDegToQuaternion(from[3], from[4], from[5]));
+        root.quaternion.slerpQuaternions(_glideFrom, rodriguesDegToQuaternion(to[3], to[4], to[5]), k);
+        models.place(root);
+        _markLive();
+      }
+
+      // ── Socket.IO ─────────────────────────────────────────────────────────
+      // Messages are played at the pace the robot moved, not as the network
+      // delivers them (vendor/scene_playout.js); applied in animate().
       const socket = io({ path: "/socket.io/", transports: ["websocket"], forceNew: true, timeout: 10000 });
 
       let _hasMeshData = false;
       let _resyncTimer = null;
-      const _pendingUpdates = {};  // name → spec (merged between frames)
+      const playout = new Playout();
 
       socket.on("connect", () => {
+        playout.reset();
         sendCollisionShown();
         // The server sends its whole scene on connect. Ask only when that has
         // not come: a snapshot is rebuilt by the project and goes to every viewer.
@@ -1359,21 +1373,12 @@ function makeRenderer(opts, mountEl) {
         if (_jointsChip.textContent !== txt) _jointsChip.textContent = txt;
       }
 
-      socket.on("scene_update", (payload) => {
-        if (!payload) return;
-        for (const [n, s] of Object.entries(payload)) {
-          if (!s) continue;
-          if (n === "__joints__") { updateJointsChip(s.joints); continue; }
-          if (n === "__collision__") continue;              // our own toggle, echoed by the server
-          // Merge: later fields overwrite earlier ones for same object
-          const prev = _pendingUpdates[n];
-          _pendingUpdates[n] = prev ? Object.assign(prev, s) : s;
-          // Track mesh data arrival
-          if (!_hasMeshData && s.meshUrl) {
-            _hasMeshData = true;
-            clearInterval(_resyncTimer);
-          }
+      socket.on("scene_update", (payload, span) => {
+        if (!_hasMeshData && Object.values(payload).some(s => s.meshUrl)) {
+          _hasMeshData = true;
+          clearInterval(_resyncTimer);
         }
+        playout.put(payload, span, performance.now());
       });
 
       // ── Lag capture (browser side; LAG_LINES, off by default) ───────────
@@ -1387,13 +1392,13 @@ function makeRenderer(opts, mountEl) {
         if (!LAG_LINES) return;
         console.warn(`[viewer +${(performance.now() / 1000).toFixed(1)}s] ` + msg);
       }
-      function flushPendingUpdates() {
-        const keys = Object.keys(_pendingUpdates);
-        if (!keys.length) return;
+      function playScene() {
         const t0 = performance.now();
+        const whole = playout.step(t0, glideObject), keys = Object.keys(whole);
+        if (!keys.length) return;
         for (const n of keys) {
-          upsertObject(n, _pendingUpdates[n]);
-          delete _pendingUpdates[n];
+          if (n === "__joints__") updateJointsChip(whole[n].joints);
+          else if (n !== "__collision__") upsertObject(n, whole[n]);    // that one is our own toggle, echoed by the server
         }
         const ms = performance.now() - t0;
         _lastApplied = `${keys.length} objects in ${ms.toFixed(0)} ms`;
@@ -1420,11 +1425,11 @@ function makeRenderer(opts, mountEl) {
             + ` (last apply: ${_lastApplied || "none"}${_lastApplyAt ? `, ${((_now - _lastApplyAt) / 1000).toFixed(1)} s ago` : ""})`);
         _lastRaf = _now;
         const _applied = _lastApplyAt;
-        flushPendingUpdates();
+        playScene();
         if (_lastApplyAt !== _applied || snapAnim) _dirty = true;
         // Skip the heavy work when either the user has toggled the
         // eye off, *or* the parent has paused us (pendant open).
-        // ``flushPendingUpdates`` still runs so any state messages
+        // ``playScene`` still runs so any state messages
         // received while paused are applied — we just don't render
         // them until the canvas is visible again.
         if (_renderEnabled && !_pendantPaused && (_dirty || _now - _lastDraw > IDLE_REPAINT_MS)) {

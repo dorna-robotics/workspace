@@ -52,7 +52,12 @@ class Display:
         # backpressure: how many messages the viewer server has not confirmed
         # yet, and what waits until it confirms one
         self._inflight = 0
-        self._pending = None
+        self._pending = None        # (payload, span)
+
+        # when the scene was last read, ms: every message says between which
+        # two readings its solids moved, and the viewer plays it at that pace
+        # (gui/vendor/scene_playout.js)
+        self._read_at = 0.0
 
         # what the viewer has been sent: every pose up to this pass of the
         # scene (Workspace.compute_frame), and while the boxes are shown,
@@ -183,12 +188,12 @@ class Display:
         is sent last is what was read last, whichever threads send."""
         try:
             with self.workspace._scene_lock:
-                snap = self._build_snapshot()
+                snap, span = self._build_snapshot()
                 gone = self._shown_keys - set(snap)
                 self._shown_keys = set(snap)
                 for k in gone:
                     snap[k] = {"delete": True}
-                self._emit_update(snap)
+                self._emit_update(snap, span)
         except Exception as e:
             print("[Display] error in send_snapshot:", e)
 
@@ -251,7 +256,7 @@ class Display:
     def _build_snapshot(self):
         """meshUrl + pose + visible (+ anchors, names) for each solid; the
         collision boxes too while a viewer shows them."""
-        rev, poses, world_boxes, flange_boxes = self._frame_data("snapshot")
+        span, rev, poses, world_boxes, flange_boxes = self._frame_data("snapshot")
         self._sent_rev = rev
         self._sent_boxes = self._box_counts(world_boxes, flange_boxes)
 
@@ -291,7 +296,7 @@ class Display:
         j = self._read_joints()
         if j is not None:
             batch["__joints__"] = {"joints": j}
-        return batch
+        return batch, span
 
     def _read_joints(self):
         """The live 8-joint vector for the viewer's joints chip, or
@@ -309,7 +314,7 @@ class Display:
     def _build_pose_frame(self):
         """What moved since the last one: pose + visible (+ the boxes, while
         shown). Never a meshUrl: the viewer keeps the one it has."""
-        rev, poses, world_boxes, flange_boxes = self._frame_data("frame", self._sent_rev)
+        span, rev, poses, world_boxes, flange_boxes = self._frame_data("frame", self._sent_rev)
         self._sent_rev = rev
         out = {key: {"pose": p, "visible": True} for key, p in poses.items()}
 
@@ -340,7 +345,7 @@ class Display:
             self._last_joints = j
             out["__joints__"] = {"joints": j}
 
-        return out
+        return out, span
 
     # The viewer shows the PLANNER's envelope: boxes inflated by the
     # same default padding core.motion_plan plans with (and only the
@@ -350,12 +355,13 @@ class Display:
     PLAN_PADDING = 10.0
 
     def _frame_data(self, what, since=0):
-        """One pass over the scene: ``(rev, poses, world boxes, flange
-        boxes)``: the poses that changed after pass ``since``, and — only
+        """One pass over the scene: ``(span, rev, poses, world boxes, flange
+        boxes)``: when the pass before and this one read it, the poses that changed after pass ``since``, and — only
         while a viewer shows collision boxes — the boxes per solid (world +
         link-mounted together, flange apart). With the boxes hidden, the
         usual case, no box is computed at all."""
         padding = self.PLAN_PADDING if self.collision_shown else None
+        span, self._read_at = [self._read_at, now := time.monotonic() * 1000.0], now
         try:
             rev, poses, cw, cf, cl = self.workspace.compute_frame(padding, since)
             _log_clear("frame_" + what, f"{what} recovered")
@@ -371,7 +377,7 @@ class Display:
             return out
         # link-mounted boxes (a camera on the wrist) come with their WORLD
         # pose at the current joints: drawn like any world box
-        return rev, poses, by_solid(cw + cl), by_solid(cf)
+        return span, rev, poses, by_solid(cw + cl), by_solid(cf)
 
     @staticmethod
     def _box_counts(world_boxes, flange_boxes):
@@ -386,7 +392,7 @@ class Display:
     # sender instead of filling its queue.
     IN_FLIGHT = 2
 
-    def _emit_update(self, payload: dict):
+    def _emit_update(self, payload: dict, span: list):
         if not payload:
             return
         if not self.sio.connected:
@@ -402,15 +408,14 @@ class Display:
                 # heard about the removal and kept the stale mesh forever
                 # (the "ghost disc in the rack" bug).
                 if self._pending is not None:
-                    merged = dict(self._pending)
-                    merged.update(payload)
-                    self._pending = merged
+                    waiting, since = self._pending
+                    self._pending = ({**waiting, **payload}, [since[0], span[1]])
                 else:
-                    self._pending = payload
+                    self._pending = (payload, span)
                 return
-            self._send(payload)
+            self._send(payload, span)
 
-    def _send(self, payload):
+    def _send(self, payload, span):
         """Hand one message over. Callers hold ``_state_lock``."""
         self._inflight += 1
         t_emit = time.perf_counter()
@@ -426,9 +431,9 @@ class Display:
                 self._inflight -= 1
                 if self._pending is not None:       # goes before anything newer
                     waited, self._pending = self._pending, None
-                    self._send(waited)
+                    self._send(*waited)
 
-        self.sio.emit("upstream_update", payload, callback=ack_cb)
+        self.sio.emit("upstream_update", (payload, span), callback=ack_cb)
 
     # ----------------------------------------------------
     # Main loop
@@ -471,10 +476,10 @@ class Display:
                 with self.workspace._scene_lock:    # read and handed over as one: see send_snapshot
                     # asked in here: a frame never lands on a snapshot that waits
                     if self._inflight < self.IN_FLIGHT and self._pending is None and self.sio.connected:
-                        frame = self._build_pose_frame()
+                        frame, span = self._build_pose_frame()
                         prev_build_ms = (time.perf_counter() - t_start) * 1000.0
                         if frame:  # delta: skip emit if nothing changed
-                            self._emit_update(frame)
+                            self._emit_update(frame, span)
             except Exception as e:
                 _log_once("main_loop", f"error in main loop: {e}")
 
