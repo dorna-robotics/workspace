@@ -138,6 +138,19 @@ class SplinePath:
             acc[j] = 6.0 * d_coeff * ds + 2.0 * c
         return pos, vel, acc
 
+    def positions(self, s):
+        """``get_curve_data``'s position for an array of arc lengths at
+        once: (k,) -> (k, d). The same operations in the same order, so
+        the same numbers to the last bit (tests/certify.py)."""
+        s = np.maximum(s, 0.0)
+        knots = np.array(self.s)
+        i = np.searchsorted(knots, s, side="right") - 1
+        end = s >= self.total_len
+        i[end] = self.n - 2
+        ds = (np.where(end, self.total_len, s) - knots[i])[:, None]
+        a, b, c, d_coeff = np.moveaxis(np.array(self.coeffs, dtype=float)[i], 2, 0)
+        return ((d_coeff * ds + c) * ds + b) * ds + a
+
     def get_curve_point(self, s):
         """Return only position at arc length s."""
         pos, _, _ = self.get_curve_data(s)
@@ -3737,6 +3750,8 @@ class Core:
             j_c = float(jerk)
 
             JOINT = ("j0", "j1", "j2", "j3", "j4", "j5", "rail", "aux")
+            rows = [caps[jx] if caps and jx < len(caps) else (float(vel), float(accel)) for jx in range(path.d)]
+            cap_v, cap_a = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
             bind = {}   # the worst offender of the LAST measure(): joint, kind, ratio, path fraction
 
             def measure(v_c, a_c):
@@ -3751,38 +3766,23 @@ class Core:
                 if dur <= 0.0 or not ticks:
                     return 0.0, 0.0, 0.0
                 m = max(2, int(math.ceil(dur / dt)))
-                poses = []
-                qs = []
-                for i in range(m + 1):
-                    q, _, _ = sim.traverse(jerks, ticks, q0=0.0, v0=0.0,
-                                           a0=0.0, t=min(i * dur / m, dur))
-                    pos, _, _ = path.get_curve_data(min(q, d))
-                    poses.append([float(x) for x in pos])
-                    qs.append(min(float(q), d) / d)
+                q = np.minimum(sim.distances(jerks, ticks, np.minimum(np.arange(m + 1) * dur / m, dur)), d)
                 st = dur / m
-                rv = ra = 0.0
-                rv_at = ra_at = (0, 0.0)
-                prev = None
-                nq = len(poses[0])
-                for i, (a, b) in enumerate(zip(poses, poses[1:])):
-                    vv = [(y - x) / st for x, y in zip(a, b)]
-                    for jx in range(nq):
-                        cv = caps[jx][0] if caps and jx < len(caps) else float(vel)
-                        r = abs(vv[jx]) / cv
-                        if r > rv:
-                            rv, rv_at = r, (jx, i / m)
-                    if prev is not None:
-                        for jx in range(nq):
-                            ca = caps[jx][1] if caps and jx < len(caps) else float(accel)
-                            r = abs(vv[jx] - prev[jx]) / st / ca
-                            if r > ra:
-                                ra, ra_at = r, (jx, i / m)
-                    prev = vv
+                # every joint at every step: |speed| and |change of speed|
+                # over its cap; the first of the worst ones is the bind
+                with np.errstate(divide="raise", invalid="raise"):
+                    v_ = np.diff(path.positions(q), axis=0) / st
+                    over_v = np.abs(v_) / cap_v
+                    over_a = np.abs(np.diff(v_, axis=0)) / st / cap_a
+                i, jx = np.unravel_index(int(np.argmax(over_v)), over_v.shape)
+                rv, rv_at = float(over_v[i, jx]), (int(jx), int(i) / m)
+                i, jx = np.unravel_index(int(np.argmax(over_a)), over_a.shape)
+                ra, ra_at = float(over_a[i, jx]), (int(jx), (int(i) + 1) / m)
                 jx, frac = rv_at if rv >= ra else ra_at
                 bind.update(joint=JOINT[jx] if jx < len(JOINT) else f"q{jx}",
                             kind="vel" if rv >= ra else "accel",
                             ratio=round(max(rv, ra), 3), frac=round(frac, 3),
-                            arc=round(qs[min(int(round(frac * m)), m)], 3))
+                            arc=round(float(q[min(int(round(frac * m)), m)]) / d, 3))
                 return rv, ra, dur
 
             # 1) converge down into the caps
@@ -6146,6 +6146,23 @@ class SimulationAPI:
         v = V_s + m * A_s + 0.5 * j * m * (m - 1)
         q = Q_s + m * V_s + 0.5 * A_s * m * (m - 1) + (j/6.0) * m * (m - 1) * (m - 2)
         return (q, v, a)
+
+    def distances(self, jerks, ticks, t):
+        """``traverse``'s q from rest, for an array of times at once. The
+        same operations in the same order, so the same numbers to the
+        last bit (tests/certify.py)."""
+        n = np.rint(np.asarray(t) * self.FREQ)
+        T, A, V, Q = [0], [0.0], [0.0], [0.0]
+        for j, nn in zip(map(float, jerks), map(int, ticks)):
+            T.append(T[-1] + nn)
+            Q.append(Q[-1] + nn * V[-1] + 0.5 * A[-1] * nn * (nn - 1) + (j/6.0) * nn * (nn - 1) * (nn - 2))
+            V.append(V[-1] + nn * A[-1] + 0.5 * j * nn * (nn - 1))
+            A.append(A[-1] + j * nn)
+        s = np.clip(np.searchsorted(T, n, side="right") - 1, 0, len(jerks) - 1)
+        m = n - np.array(T)[s]
+        j, A_s, V_s, Q_s = np.array(jerks, dtype=float)[s], np.array(A)[s], np.array(V)[s], np.array(Q)[s]
+        q = Q_s + m * V_s + 0.5 * A_s * m * (m - 1) + (j/6.0) * m * (m - 1) * (m - 2)
+        return np.where(n <= 0, 0.0, np.where(n >= T[-1], Q[-1], q))
     
 
 
