@@ -23,7 +23,8 @@ log_keep:
   photos: 10              # the last 10 runs keep their photos
   alarm_photos: 10        # and so do the last 10 runs in which the robot stopped
   text: 100               # the last 100 runs keep their folder
-  disk_max_percent: 80    # the disk fuller than this: the oldest photos go first
+  recordings: 20          # the last 20 recordings made outside a run
+  disk_max_percent: 80    # the disk fuller than this: the oldest photos and recordings go first
 
 # The file browser's tabs, in this order — display only: listing a
 # folder never makes anything be saved into it.
