@@ -1405,11 +1405,12 @@ html:not(.ai-ready) .gh-ask { display: none; }
 /* the scene's CAD edges over the picture: a page of its own, see-through
    (one color scheme on both sides, or the browser gives it a ground) */
 .wt-lines { position: absolute; inset: 0; pointer-events: none; }
-.wt-lines iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: light; }
+.wt-lines iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: light; opacity: 0; }
+.wt-lines iframe.found { opacity: 1; }        /* not before it knows where the camera is */
 /* the picture's own controls, on the picture: the 3D view's dark glass */
 .wt-bar { position: absolute; inset: auto 0 0 0; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); pointer-events: none; }
 .wt-bar:empty { display: none; }
-.wt-bar > * { pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 44px; min-width: 44px;
+.wt-bar > * { position: relative; pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 44px; min-width: 44px;
   border: 0; border-radius: var(--radius-sm); background: rgba(8,14,24,0.72); color: #fff; font: inherit; font-size: var(--text-sm); font-weight: 600; }
 .wt-bar .wt-now { min-height: 28px; min-width: 0; padding: 0 var(--space-3); font-size: var(--text-xs); letter-spacing: 0.04em; margin-right: auto; pointer-events: none; }
 .wt-bar button { padding: 0 var(--space-4); cursor: pointer; }

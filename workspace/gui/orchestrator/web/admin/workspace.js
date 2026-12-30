@@ -1185,8 +1185,8 @@ function _wtDrawLines(cam, pictured) {
 }
 window.addEventListener("message", e => {
   if (e.data?.type !== "lines" || !_wtLines || e.source !== _wtLines.el.contentWindow) return;
-  if (e.data.error) { _wtSetLines(false); toast(`No CAD lines: ${e.data.error}`, "warn"); }
-  else _wtLines.why = e.data.why;
+  if (e.data.error) { _wtSetLines(false); toast(`No CAD: ${e.data.error}`, "warn"); }
+  else { _wtLines.why = e.data.why; _wtLines.el.classList.add("found"); }
   renderWatch();
 });
 function _wtSetLines(on) {
@@ -1199,7 +1199,7 @@ function _wtBar(pictured) {
   const icon = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const full = !!document.fullscreenElement, wait = _wtLines && _wtLines.why === null;
   return `<span class="wt-now"><span class="dot ok"></span>LIVE</span>
-    <button data-wt-pic="lines" aria-pressed="${_wtLinesOn}" title="The scene's CAD over the picture">${icon('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/>')}${wait ? "Aligning…" : "CAD lines"}</button>
+    <button class="sq${wait ? " cmd-busy" : ""}" data-wt-pic="lines" aria-pressed="${_wtLinesOn}" title="${_wtLinesOn ? "Hide the CAD" : "Show the CAD"}" aria-label="CAD">${icon('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/>')}</button>
     ${document.fullscreenEnabled ? `<button class="sq" data-wt-pic="full" title="${full ? "Leave full screen" : "Full screen"}" aria-label="${full ? "Leave full screen" : "Full screen"}">${icon(full
       ? '<path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/>' : '<path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/>')}</button>` : ""}`;
 }
@@ -1310,7 +1310,7 @@ function _wtDrawLive({ title, cam, w }) {
   _wtPut("wtTop", `<div class="dv-hd"><h2>${escHtml(title)}</h2>
       <div class="meta">${w ? `<span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span>` : _wtRecPills(cam)}<span class="id">${escHtml(id)}</span></div></div>
       ${w || !live.simulation ? `<div class="spacer"></div><div class="wt-acts">${w ? _wtButtons(w, pictured) : _wtRecordButton(cam)}</div>` : ""}`);
-  const adrift = _wtLines?.why && `The CAD lines stand where the scene puts this camera, not where it was found: ${_wtLines.why}.`;
+  const adrift = _wtLines?.why && `The CAD is drawn from where the scene puts this camera, not from where it was found: ${_wtLines.why}.`;
   const why = _wtEdit ? "Tap the picture to add a point. Drag a point to move it. Hold it to remove it." : [w?.why || says, adrift].filter(Boolean).join(" ");
   _wtPut("wtWhy", escHtml(why || "") || (w?.area === "whole" ? `<span class="msg-mark sm" data-level="warn">!</span>The fixture plates were not found: the whole picture is watched. Draw the polygon.` : ""));
   _wtPut("wtFrom", "");
