@@ -1364,6 +1364,16 @@ const _noticeKey = n => JSON.stringify([n.level, n.title, n.text, n.img, n.capti
 let _noticeAck = null;       // the notice the operator dismissed (its key)
 let _noticeShown = "";       // the notice on screen (its key)
 
+// A cover over the pendant reaches down the section rail, to the page's
+// end, and leaves the bottom bar open: its buttons always work. Cut out of
+// the cover (its corner at left, top); ``--bar`` keeps its content above.
+function _leaveBarOpen(el, left, top) {
+  const bar = _pendantMode ? $("pendantBar").getBoundingClientRect() : null;
+  el.style.setProperty("--bar", bar ? `${bar.height}px` : "0px");
+  const x = bar && `${bar.left - left}px`, y = bar && `${bar.top - top}px`;
+  el.style.clipPath = bar ? `polygon(0 0, 100% 0, 100% ${y}, ${x} ${y}, ${x} 100%, 0 100%)` : "";
+}
+
 // The launch card covers the pendant's section rail and BODY in pendant
 // mode — the sections are not for switching while it waits; the Steps
 // rail and the bar stay live. On the desktop it covers the page
@@ -1374,15 +1384,15 @@ function _positionLaunchCard() {
   const body = document.querySelector(".pendant-body");
   if (!_pendantMode || !body) {
     el.style.top = el.style.left = el.style.width = el.style.height = "";
+    _leaveBarOpen(el, 0, 0);
     return;
   }
-  const r = body.getBoundingClientRect();
-  const rail = $("pendantRail");
-  const left = rail ? rail.getBoundingClientRect().left : r.left;
-  el.style.top = r.top + "px";
-  el.style.left = left + "px";
-  el.style.width = (r.right - left) + "px";
-  el.style.height = r.height + "px";
+  const r = body.getBoundingClientRect(), rail = $("pendantRail").getBoundingClientRect();
+  el.style.top = rail.top + "px";
+  el.style.left = rail.left + "px";
+  el.style.width = (r.right - rail.left) + "px";
+  el.style.height = rail.height + "px";
+  _leaveBarOpen(el, rail.left, rail.top);
 }
 
 function renderNotice() {
@@ -1454,10 +1464,7 @@ function _closeRecover() {
   $("recoverBody").replaceChildren();
 }
 
-function _positionRecover() {
-  const bar = _pendantMode ? document.querySelector(".pendant-bar").offsetHeight : 0;
-  $("recoverOverlay").style.bottom = `${bar}px`;
-}
+const _positionRecover = () => _leaveBarOpen($("recoverOverlay"), 0, 0);
 
 async function _mountRecover(n, key) {
   if (_rvKey === key) return;
@@ -4732,10 +4739,10 @@ if (window.ResizeObserver) {
   });
   const _p3d = $("pendant3dPane");
   if (_p3d) _paneRO.observe(_p3d);
-  // The launch card covers the section rail + body — it follows the body's
-  // box as the window resizes and either rail collapses or expands.
+  // The launch card and the recovery screen follow the body's box as the
+  // window resizes and either rail collapses or expands.
   const _body = document.querySelector(".pendant-body");
-  if (_body) new ResizeObserver(() => _positionLaunchCard()).observe(_body);
+  if (_body) new ResizeObserver(() => { _positionLaunchCard(); _positionRecover(); }).observe(_body);
 }
 
 // Enter pendant directly from the URL (kiosk mode):

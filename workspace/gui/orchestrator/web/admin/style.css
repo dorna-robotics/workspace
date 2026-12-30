@@ -342,8 +342,18 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   .pendant-state-text { font-size: var(--text-sm); }
 }
 
-/* ── Region: body + event rail ── */
-.pendant-region { flex: 1; display: flex; min-height: 0; }
+/* ── Region: the section rail runs the full height; beside it the body and
+   the event rail, over the bottom bar. A phone has no width to spare: there
+   the bar takes the whole row ── */
+.pendant-region {
+  flex: 1; min-height: 0;
+  display: grid; grid-template: "rail body events" minmax(0, 1fr) "rail bar bar" auto / auto minmax(0, 1fr) auto;
+}
+.pendant-rail { grid-area: rail; }
+.pendant-body { grid-area: body; }
+.pendant-events { grid-area: events; }
+.pendant-bar { grid-area: bar; }
+@media (max-width: 640px) { .pendant-region { grid-template-areas: "rail body events" "bar bar bar"; } }
 .pendant-body {
   flex: 1; min-width: 0; display: flex; flex-direction: column;
   overflow-y: auto; padding: 14px var(--space-4);
@@ -693,7 +703,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 
 /* ── Bottom bar: the run controls, or the setup's buttons ── */
 .pendant-bar {
-  flex: none;
+  container-type: inline-size;
   display: flex; align-items: stretch; gap: 16px;
   padding: 10px 16px;
   background: var(--surface);
@@ -727,11 +737,13 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
               opacity var(--motion-fast) var(--ease);
 }
 @media (max-width: 900px) { .pendant-bar { gap: 10px; } .pendant-btn { gap: 8px; letter-spacing: 0.04em; } }
-/* a phone: the word under its icon */
 @media (max-width: 640px) {
   .pendant-bar { gap: 6px; padding: 10px var(--space-2); }
-  .pendant-btn { flex-direction: column; gap: 2px; font-size: var(--text-xs); letter-spacing: 0; }
   .pendant-setup .btn { padding: 0 var(--space-2); }
+}
+/* a short bar (a phone, or a tablet with the rail open): the word under its icon */
+@container (max-width: 640px) {
+  .pendant-btn { flex-direction: column; gap: 2px; font-size: var(--text-xs); letter-spacing: 0; }
 }
 .pendant-btn:disabled { cursor: not-allowed; opacity: var(--off); }
 .pendant-btn:hover:not(:disabled) { background: var(--surface3); }
@@ -795,7 +807,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
    console of that wait, live. */
 .launch-card {
   position: fixed; z-index: 10002; display: flex;
-  padding: var(--space-6); background: rgba(0,0,0,.5); overflow-y: auto;
+  padding: var(--space-6) var(--space-6) calc(var(--space-6) + var(--bar, 0px)); background: rgba(0,0,0,.5); overflow-y: auto;
 }
 .launch-card.lc-page { inset: 0; }
 /* The card fits its cover: the console gives way (down to a few lines)
@@ -860,9 +872,10 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 /* Replan — neutral like Pause (the default tile), as on the sidebar */
 
 /* ── The project's recovery screen (workspace.html #recoverOverlay) ──
-   Large, and above the pendant's bar (workspace.js _positionRecover):
+   Large, and above the pendant's bar (workspace.js _leaveBarOpen):
    Park and Kill stay in reach. The × sits on the project's drawing, so
    it carries its own ground. */
+#recoverOverlay { padding-bottom: calc(var(--space-5) + var(--bar, 0px)); }
 .modal.recover-modal { position: relative; width: min(1560px, 100%); height: min(900px, 100%); max-height: 100%; }
 #recoverBody, #recoverBody > div { height: 100%; min-height: 0; }
 #recoverBody { overflow: auto; }

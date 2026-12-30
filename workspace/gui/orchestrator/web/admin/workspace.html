@@ -838,47 +838,47 @@
       <div class="pendant-steps" id="pendantSteps"></div>
       <div class="pe-foot" id="peFoot"></div>
     </aside>
-  </div>
 
-  <!-- Bottom bar: the run controls, each in its own slot from launch to
-       kill, disabled while it can't act.
-       Kill stands apart on the right; a hairline divider separates the
-       run pair from the ending pair. All start disabled in the
-       markup: until workspace.js knows the state (updatePendantUI sets
-       each one), nothing on the first paint looks pressable. -->
-  <div class="pendant-bar" id="pendantBar">
-    <!-- Not launched: no run control can do anything, so the bar carries
-         the setup's buttons instead (workspace.js updatePendantUI). -->
-    <div class="pendant-setup">
-      <button class="btn" id="ppUpload" title="Upload a parameter file from this computer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload</button>
-      <button class="btn" id="ppOpen" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
-      <div class="pendant-setup-foot" id="pendantParamsFoot"></div>
+    <!-- Bottom bar: the run controls, each in its own slot from launch to
+         kill, disabled while it can't act.
+         Kill stands apart on the right; a hairline divider separates the
+         run pair from the ending pair. All start disabled in the
+         markup: until workspace.js knows the state (updatePendantUI sets
+         each one), nothing on the first paint looks pressable. -->
+    <div class="pendant-bar" id="pendantBar">
+      <!-- Not launched: no run control can do anything, so the bar carries
+           the setup's buttons instead (workspace.js updatePendantUI). -->
+      <div class="pendant-setup">
+        <button class="btn" id="ppUpload" title="Upload a parameter file from this computer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload</button>
+        <button class="btn" id="ppOpen" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
+        <div class="pendant-setup-foot" id="pendantParamsFoot"></div>
+      </div>
+      <button class="pendant-btn pendant-start" id="pendantStart" data-cmd="start" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        <span>Start</span>
+      </button>
+      <button class="pendant-btn pendant-pause" id="pendantPause" data-cmd="pause" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+        <span>Pause</span>
+      </button>
+      <button class="pendant-btn pendant-clear" id="pendantClear" data-cmd="clear" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 14v5h14v-5"/><line x1="12" y1="15" x2="12" y2="4"/><polyline points="7 9 12 4 17 9"/></svg>
+        <span>Clear</span>
+      </button>
+      <div class="pendant-bar-div"></div>
+      <button class="pendant-btn pendant-park" id="pendantPark" data-cmd="park" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"/></svg>
+        <span>Park</span>
+      </button>
+      <button class="pendant-btn pendant-replan" id="pendantReplan" data-cmd="replan" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
+        <span>Replan</span>
+      </button>
+      <button class="pendant-btn pendant-kill" id="pendantKill" data-cmd="kill" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <span>Kill</span>
+      </button>
     </div>
-    <button class="pendant-btn pendant-start" id="pendantStart" data-cmd="start" disabled>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-      <span>Start</span>
-    </button>
-    <button class="pendant-btn pendant-pause" id="pendantPause" data-cmd="pause" disabled>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-      <span>Pause</span>
-    </button>
-    <button class="pendant-btn pendant-clear" id="pendantClear" data-cmd="clear" disabled>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 14v5h14v-5"/><line x1="12" y1="15" x2="12" y2="4"/><polyline points="7 9 12 4 17 9"/></svg>
-      <span>Clear</span>
-    </button>
-    <div class="pendant-bar-div"></div>
-    <button class="pendant-btn pendant-park" id="pendantPark" data-cmd="park" disabled>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"/></svg>
-      <span>Park</span>
-    </button>
-    <button class="pendant-btn pendant-replan" id="pendantReplan" data-cmd="replan" disabled>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
-      <span>Replan</span>
-    </button>
-    <button class="pendant-btn pendant-kill" id="pendantKill" data-cmd="kill" disabled>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      <span>Kill</span>
-    </button>
   </div>
 </div>
 
