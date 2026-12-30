@@ -97,12 +97,16 @@ class Inspection:
             camera_cfg=cam_cfg,
             simulation=prm["simulation"],
             label=self.name,
-            warn=lambda text: workspace.rt.step(text, level="warning"),
         )
 
         # Detection the operator "Detect" button runs (the last one
         # registered via ``add_detection``; defaults to "default").
         self._default_detection = "default"
+
+    @property
+    def warnings(self) -> list[str]:
+        """What the operator should know (Workspace.say_warnings)."""
+        return [self.vision.warning] if self.vision.warning else []
 
     @property
     def device_ids(self) -> list[str]:

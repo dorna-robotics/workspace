@@ -107,6 +107,7 @@ class Workspace:
         if core is None:
             raise RuntimeError("Workspace requires a 'core' component for Runtime")
         self.rt = Runtime(core)
+        self.say_warnings()
 
         # 1.6) device health bus (MQTT). Best-effort: a missing/unreachable
         # broker must not block startup — devices will appear once it's up.
@@ -263,6 +264,14 @@ class Workspace:
                 self._apply_one_attachment(name, cfg["attach"])
         self._notify_scene_changed()
         return comp
+
+    def say_warnings(self) -> None:
+        """Every component's ``warnings`` (what the operator should know,
+        though it works), as steps: at launch, and as each run starts —
+        Start clears the steps."""
+        for comp in self.components.values():
+            for text in getattr(comp, "warnings", ()):
+                self.rt.step(text, level="warning")
 
     def _keep_component(self, name: str, comp, cfg: dict) -> None:
         """Put a built component in the scene, with its ``label:`` — the
