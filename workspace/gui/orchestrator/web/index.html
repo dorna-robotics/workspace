@@ -486,6 +486,24 @@ function makeRenderer(opts, mountEl) {
       dracoLoader.setDecoderPath("/vendor/three-addons/draco/");
       const gltfLoader    = new GLTFLoader();
       gltfLoader.setDRACOLoader(dracoLoader);
+      // One load per model, a copy per object (the scene builder's way): a
+      // bench has thousands of objects from a few dozen models. Copies share
+      // geometry and materials, so nothing here changes either per object.
+      // A failed load is forgotten: the next object asks again.
+      const _models = new Map();       // url → Promise<Object3D>
+      function loadModel(url) {
+        if (!_models.has(url)) {
+          const p = gltfLoader.loadAsync(url).then((gltf) => {
+            gltf.scene.traverse(o => {
+              if (o.isMesh) for (const m of [o.material].flat()) if (m) m.side = THREE.DoubleSide;
+            });
+            return gltf.scene;
+          });
+          p.catch(() => _models.delete(url));
+          _models.set(url, p);
+        }
+        return _models.get(url).then((model) => model.clone(true));
+      }
       const objectsByName = new Map();
 
       // ── Collision visuals ─────────────────────────────────────────────────
@@ -1280,17 +1298,13 @@ function makeRenderer(opts, mountEl) {
             root.remove(root.children[0]);
           }
           _meshesLoading++;
-          gltfLoader.load(versioned(spec.meshUrl), (gltf) => {
+          loadModel(versioned(spec.meshUrl)).then((model) => {
             _meshesLoading--;
-            gltf.scene.traverse(o => {
-              if (o.isMesh) {
-                const mats = Array.isArray(o.material)?o.material:[o.material];
-                mats.forEach(m => { if (m&&"side"in m) m.side = THREE.DoubleSide; });
-              }
-            });
-            addEdgeOverlay(gltf.scene);
-            root.add(gltf.scene); registerPickables(gltf.scene);
-          }, undefined, err => { _meshesLoading--; console.log("GLB load failed:", spec.meshUrl, err); });
+            // deleted, or given another model, while this one loaded
+            if (objectsByName.get(name) !== root || root.userData.meshUrl !== spec.meshUrl) return;
+            addEdgeOverlay(model);
+            root.add(model); registerPickables(model); _markLive();
+          }, (err) => { _meshesLoading--; console.log("GLB load failed:", spec.meshUrl, err); });
         }
         if (spec.mesh) {
           gltfLoader.parse(base64ToArrayBuffer(spec.mesh), "", (gltf) => {
@@ -1343,7 +1357,8 @@ function makeRenderer(opts, mountEl) {
 
       socket.on("connect", () => {
         sendCollisionShown();
-        socket.emit("request_snapshot");
+        // The server sends its whole scene on connect. Ask only when that has
+        // not come: a snapshot is rebuilt by the project and goes to every viewer.
         _resyncTimer = setInterval(() => {
           if (!_hasMeshData) socket.emit("request_snapshot");
         }, 3000);
