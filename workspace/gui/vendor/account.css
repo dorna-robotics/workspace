@@ -35,7 +35,8 @@
 @keyframes set-fade { from { opacity: 0; } }
 .set-modal {
   position: relative; display: grid; grid-template-columns: 248px 1fr;
-  width: min(1240px, 100%); height: min(860px, calc(100vh - 32px)); height: min(860px, calc(100dvh - 32px));
+  /* the menu + the same 712px cards as the project windows (.modal, 760px) */
+  width: min(1050px, 100%); height: min(860px, calc(100vh - 32px)); height: min(860px, calc(100dvh - 32px));
   background: var(--surface); color: var(--text); font-family: var(--font);
   border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-lg); overflow: hidden;
 }
