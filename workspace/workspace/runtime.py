@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, Optional, TypeVar
 
 from workspace import simclock
 from workspace.episode import Episode
+from workspace.recordings import Recordings
 
 T = TypeVar("T")
 
@@ -293,6 +294,8 @@ class Runtime:
         self.on_run_end: Optional[Callable[[str], None]] = None
         # The run's record, log/<run>/episode.jsonl + photos (episode.py).
         self.episode = Episode(self)
+        # Cameras' live video kept as files (recordings.py).
+        self.recordings = Recordings(self)
 
     # ---------------------------------------------------------------------
     # Status helpers
@@ -357,6 +360,7 @@ class Runtime:
                 print(f"[run] start {self.run_stamp}", flush=True)
                 self._preparing = True
                 self._fire(self.episode.run_started, self.run_log_dir)
+                self._fire(self.recordings.changed)     # rt.op was cleared
                 self._fire(self.on_run_start)
         elif (
             new_state in (RTState.IDLE, RTState.ERROR, RTState.KILLED)
@@ -373,6 +377,7 @@ class Runtime:
             self.run_log_dir = None
             print(f"[run] end {self.run_stamp} ({new_state.value})", flush=True)
             self._fire(self.episode.run_ended, new_state.value)
+            self._fire(self.recordings.run_ended)
             self._fire(self.on_run_end, new_state.value)
 
         self._cv.notify_all()

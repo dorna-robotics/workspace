@@ -642,6 +642,11 @@ class Orchestrator:
             vision_cfg.write(out["config"], {"roi": roi})
         return {"ok": True, "saved": out.get("config") and os.path.basename(out["config"])}
 
+    def record_runtime(self, name: str, data: Dict):
+        """The Watch section's Record button: ``camera``, ``on``
+        (workspace.recordings)."""
+        return self._runtime_cmd(name, "record", {"camera": data.get("camera"), "on": bool(data.get("on"))})
+
     def speed_runtime(self, name: str, speed):
         """Sim speed (0.25x .. 16x) — scales a simulation run's time from
         now on; the runtime refuses it when anything is real."""

@@ -206,6 +206,11 @@ class VisionStation:
         vision server's ``/live`` (vision-guide §2 "Live video")."""
         return {"ip": self.ip, "port": self.port, "camera": self.serial_number}
 
+    @property
+    def video_url(self) -> str:
+        """The same video as it comes, for a recording (recordings.py)."""
+        return f"http://{self.ip}:{self.port}/live/{self.serial_number}.flv"
+
     def add_watch(self, name: str, preset: dict) -> Optional[dict]:
         """Register a watcher's detection (one of that name is replaced)
         -> the area its settings name (``roi:`` with ``corners``), None

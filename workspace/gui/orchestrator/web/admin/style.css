@@ -1420,6 +1420,8 @@ html:not(.ai-ready) .gh-ask { display: none; }
 .wt-g .fold-in { padding-left: var(--space-5); }
 .wt-g .dv-empty { padding: var(--space-2) var(--space-3) var(--space-3); }
 .wt-g .dv-item:not(:has(> .dot)) { grid-template-columns: 1fr; }
+.wt-acts .btn .dot { flex: none; }
+.wt-stop { width: 10px; height: 10px; border-radius: 2px; background: var(--red); flex: none; }   /* the square of Stop */
 /* upright: the picture right under its title, its caption right under it */
 @media (orientation: portrait) { .wt-stage { flex: 0 1 auto; aspect-ratio: var(--wt-ratio, 1.333); } }
 /* phone: the list over the detail */

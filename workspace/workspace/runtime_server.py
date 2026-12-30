@@ -562,6 +562,18 @@ class CmdHandler(tornado.web.RequestHandler):
                 self.set_status(409)
                 self.write({"error": str(ex)})
                 return
+        elif cmd == "record":
+            # The Watch section's Record button, also while a run goes on:
+            # {"camera": <component>, "on": true|false}
+            cam = self.workspace.components.get(data.get("camera"))
+            try:
+                if not hasattr(cam, "operator_record"):
+                    raise ValueError(f"No camera {data.get('camera')!r} in this project.")
+                cam.operator_record() if data.get("on") else cam.operator_record_stop()
+            except Exception as ex:
+                self.set_status(409)
+                self.write({"error": str(ex)})
+                return
         elif cmd in ("replan", "remove", "replan_cancel"):
             # Operator Replan — only inside Pause (bt-framework-guide §8.6):
             #   replan         open it; the items appear on status["replan"]
@@ -671,6 +683,16 @@ class EventsHandler(tornado.web.RequestHandler):
         self.set_header("Access-Control-Allow-Origin", "*")
         self.set_header("Cache-Control", "no-store")
         self.write(self.rt.episode.events())
+
+
+class RecordingsHandler(EventsHandler):
+    """GET /recordings — this launch's recordings (Recordings.list).
+    rt.op's ``recordings_n`` is a new number each time they change."""
+
+    def get(self):
+        self.set_header("Access-Control-Allow-Origin", "*")
+        self.set_header("Cache-Control", "no-store")
+        self.write(self.rt.recordings.list())
 
 
 # --------------------------------------------------
@@ -2105,9 +2127,11 @@ class RuntimeServer:
             (r"/records(\.csv)?", RecordsHandler, dict(rt=self.rt)),
             (r"/op/asset/([A-Za-z0-9_.-]+)", AssetHandler, dict(rt=self.rt)),
             (r"/events", EventsHandler, dict(rt=self.rt)),
-            # a run's photos and videos, log/<run>/photos/<file> (episode.py);
-            # a video is asked for in pieces, which this handler answers
-            (r"/log/([\w.-]+/photos/[\w.-]+)", tornado.web.StaticFileHandler,
+            (r"/recordings", RecordingsHandler, dict(rt=self.rt)),
+            # a run's photos and videos, log/<run>/photos/<file> (episode.py),
+            # and log/recordings/<file> (recordings.py); a video is asked
+            # for in pieces, which this handler answers
+            (r"/log/((?:[\w.-]+/photos|recordings)/[\w.-]+)", tornado.web.StaticFileHandler,
              {"path": os.environ.get("WORKSPACE_LOG_DIR") or os.path.join(os.getcwd(), "log")}),
             (r"/ws/steps", StepWebSocket, dict(rt=self.rt)),
             (r"/ws/status", StatusWebSocket, dict(rt=self.rt, workspace=self.workspace)),

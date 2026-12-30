@@ -1107,7 +1107,7 @@ function applyOpState(payload) {
   // The Watch tab's two keys are the platform's own, and ``watchers``
   // changes with every picture: the project's screen is not redrawn for them.
   const changed = [...Object.keys(payload.set || {}), ...(payload.unset || [])];
-  const watch = k => k === "watchers" || k === "run_events";
+  const watch = k => k === "watchers" || k === "run_events" || k === "recordings_n";
   if (payload.snapshot || !changed.every(watch)) applyProjectHmiValues();
   if (payload.snapshot || changed.some(watch)) renderWatch();
   if (payload.snapshot || "notice" in (payload.set || {}) || (payload.unset || []).includes("notice")) {
@@ -1122,14 +1122,17 @@ function applyOpState(payload) {
 // is, and under it each watcher of the run that looks through it (rt.op
 // ``watchers``, workspace.bt.watcher), the same picture with its area and
 // what it finds — and EVENTS, what happened in this run, newest first
-// (GET /events, workspace.episode; rt.op ``run_events`` is a new
+// (GET /events, workspace.episode), and RECORDINGS, what a camera's Record
+// button or the project kept of its live video (GET /recordings,
+// workspace.recordings); rt.op ``run_events`` / ``recordings_n`` is a new
 // number each time they change). A video is read only for the one camera
 // on screen. Each part is drawn only when what it says changed, so a
 // finger never loses its button and a video is not started again.
-let _wtSel = null;          // "c:<camera>" | "w:<watcher>" | "e:<the event's time>"
+let _wtSel = null;          // "c:<camera>" | "w:<watcher>" | "e:<the event's time>" | "r:<the recording's file>"
 let _wtEdit = null;         // {key, corners} while a watcher's area is drawn
-let _wtEvents = [], _wtEventsN = null, _wtAsking = false;
-const _wtFolded = new Set();                // "live" | "events"
+let _wtEvents = [], _wtRecs = [];
+const _wtN = {};                            // of each list: the number it was asked at; "asking"
+const _wtFolded = new Set();                // "live" | "events" | "recordings"
 const _wtSig = {};
 const _wtPut = (id, html) => { if (_wtSig[id] !== html) { _wtSig[id] = html; $(id).innerHTML = html; } };
 const _wtBase = () => (_devicesUrl || "").replace(/\/$/, "");
@@ -1171,6 +1174,9 @@ function _wtLives() {
     ...watchers.filter(w => w.camera === cam.name).map(w => ({ id: `w:${w.key}`, title: w.name, cam, w }))]);
 }
 const _wtLive = () => _wtLives().find(l => l.id === _wtSel) || null;
+const _wtTitle = name => _opComponents.find(c => c.name === name)?.label || name;      // a camera's
+const _wtRec = () => _wtRecs.find(x => `r:${x.file}` === _wtSel) || null;
+const _wtRecording = name => _wtRecs.filter(x => x.camera === name && x.state === "recording");
 const _wtEvent = () => _wtEvents.find(e => `e:${e.t}` === _wtSel) || null;
 function _wtMarks(w) {
   if (w?.size) $("wtFound").setAttribute("viewBox", `0 0 ${w.size[0]} ${w.size[1]}`);
@@ -1193,17 +1199,17 @@ const WT_STATE = {
   sim: ["sim", "Simulation", "The camera is simulated: nothing is watched."],
 };
 
-// The run's events, asked for when they changed and somebody looks.
-async function _wtAsk() {
-  const n = _opValues.run_events;
-  if (_wtAsking || n === undefined || n === _wtEventsN) return;
-  _wtAsking = true;
+// The run's events and the recordings, asked for when they changed and
+// somebody looks.
+async function _wtAsk(what, op, take) {
+  const n = _opValues[op];
+  if (_wtN[what] === "asking" || n === undefined || n === _wtN[what]) return;
+  _wtN[what] = "asking";
   try {
-    const r = await (await fetch(`${_wtBase()}/events`)).json();
-    _wtEvents = r.events.reverse(); _wtEventsN = r.n;
-  } catch { setTimeout(() => { if (_wtShown()) _wtAsk(); }, 1000); return; }
-  finally { _wtAsking = false; }
-  if (_wtShown()) renderWatch();
+    const r = await (await fetch(`${_wtBase()}/${what}`)).json();
+    take(r[what].reverse()); _wtN[what] = r.n;
+  } catch { _wtN[what] = null; setTimeout(renderWatch, 1000); return; }
+  renderWatch();
 }
 
 const _wtItem = (key, cls, name, sub) => `<div class="dv-item${key === _wtSel ? " sel" : ""}" role="tab" tabindex="0" aria-selected="${key === _wtSel}" data-wt="${escAttr(key)}">
@@ -1219,21 +1225,25 @@ const _wtLiveItem = ({ id, title, cam, w }) => w ? _wtItem(id, WT_STATE[w.state]
   : _wtItem(id, cam.live.simulation ? "sim" : "ok", title, cam.live.simulation ? "Simulation" : "Live view");
 const _wtList = () => _wtGroup("live", "Live", _wtLives().map(_wtLiveItem), "No live camera")
     + _wtGroup("events", "Events", _wtEvents.map(x => _wtItem(`e:${x.t}`, "", x.title,
-      `${DornaTime.clock(x.t, true)}${x.action ? ` · ${x.action}` : ""}`)), "No events in this run");
+      `${DornaTime.clock(x.t, true)}${x.action ? ` · ${x.action}` : ""}`)), "No events in this run")
+    + _wtGroup("recordings", "Recordings", _wtRecs.map(x => _wtItem(`r:${x.file}`, x.state === "recording" ? "bad" : "", x.title,
+      `${DornaTime.clock(x.t, true)} · ${_wtTitle(x.camera)}`)), "No recordings since the launch");
 
 function renderWatch() {
   if (!_wtShown()) return;
-  _wtAsk();
-  if (!_wtLive() && !_wtEvent()) _wtSel = _wtLives()[0]?.id || (_wtEvents.length ? `e:${_wtEvents[0].t}` : null);
-  const live = _wtLive(), ev = _wtEvent();
+  _wtAsk("events", "run_events", l => { _wtEvents = l; });
+  _wtAsk("recordings", "recordings_n", l => { _wtRecs = l; });
+  if (!_wtLive() && !_wtEvent() && !_wtRec()) _wtSel = _wtLives()[0]?.id || (_wtEvents.length ? `e:${_wtEvents[0].t}` : null);
+  const live = _wtLive(), ev = _wtEvent(), rec = _wtRec();
   if (_wtEdit && _wtEdit.key !== live?.w?.key) _wtEdit = null;
   _wtPut("wtItems", _wtList());
   $("wtStage").hidden = !live;
   if (!live) _wtStopVideo();
-  $("wtClip").hidden = !ev;
-  if (!ev) _wtPut("wtClip", "");                 // the video ends with its page
+  $("wtClip").hidden = !ev && !rec;
+  if (!ev && !rec) _wtPut("wtClip", "");                 // the video ends with its page
   if (live) _wtDrawLive(live);
   else if (ev) _wtDrawEvent(ev);
+  else if (rec) _wtDrawRec(rec);
   else {
     _wtPut("wtTop", ""); _wtPut("wtFrom", "");
     _wtPut("wtWhy", "No camera has a live view, and nothing happened in this run. A camera gets its live view in the scene: camera_cfg, live: true.");
@@ -1254,11 +1264,12 @@ function _wtDrawLive({ title, cam, w }) {
   const id = [...(w ? [cam.title] : cam.title === cam.name ? [] : [cam.name]), cam.type].filter(Boolean).join(" · ");
   const [cls, word, says] = w ? WT_STATE[w.state] : [];
   _wtPut("wtTop", `<div class="dv-hd"><h2>${escHtml(title)}</h2>
-      <div class="meta">${w ? `<span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span>` : ""}<span class="id">${escHtml(id)}</span></div></div>
-      ${w ? `<div class="spacer"></div><div class="wt-acts">${_wtButtons(w, pictured)}</div>` : ""}`);
+      <div class="meta">${w ? `<span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span>` : _wtRecPills(cam)}<span class="id">${escHtml(id)}</span></div></div>
+      ${w || !live.simulation ? `<div class="spacer"></div><div class="wt-acts">${w ? _wtButtons(w, pictured) : _wtRecordButton(cam)}</div>` : ""}`);
   const why = _wtEdit ? "Tap the picture to add a point. Drag a point to move it. Hold it to remove it." : w?.why || says;
   _wtPut("wtWhy", escHtml(why || "") || (w?.area === "whole" ? `<span class="msg-mark sm" data-level="warn">!</span>The fixture plates were not found: the whole picture is watched. Draw the polygon.` : ""));
   _wtPut("wtFrom", "");
+  _wtTick();
 }
 
 function _wtButtons(w, pictured) {
@@ -1270,6 +1281,35 @@ function _wtButtons(w, pictured) {
     : (w.state === "sim" ? "" : `${w.area === "own" ? `<button class="btn" data-wt-do="plates">Use the fixture plates</button>` : ""}
       <button class="btn" data-wt-do="edit"${pictured && w.size ? "" : " disabled"}>${icon('<path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/>')}Edit polygon</button>`)
       + `<label class="switch" title="Switch ${escAttr(w.name)} on or off"><input type="checkbox" data-wt-on aria-label="${escAttr(w.name)}"${w.on ? " checked" : ""}></label>`;
+}
+
+// What is being recorded of a camera, and the operator's own Record button.
+// The clock ticks in place (_wtTick): a new second draws nothing again.
+const WT_REC = "Recording";                 // Inspection.OPERATOR_RECORDING
+const _wtRecPills = cam => _wtRecording(cam.name).map(x =>
+  `<span class="pill bad"><span class="dot bad"></span>${escHtml(x.title)}</span>`).join("");
+function _wtRecordButton(cam) {
+  const mine = _wtRecording(cam.name).find(x => x.title === WT_REC);
+  return mine ? `<button class="btn" data-wt-rec="off"><span class="wt-stop"></span>Stop · <span class="mono" data-wt-since="${mine.t}"></span></button>`
+    : `<button class="btn" data-wt-rec="on"><span class="dot bad"></span>Record</button>`;
+}
+const _wtTick = () => document.querySelectorAll("#pendantWatchPane [data-wt-since]").forEach(el => {
+  el.textContent = DornaTime.timer(Math.max(0, Date.now() / 1000 - el.dataset.wtSince));
+});
+setInterval(() => { if (_wtShown()) _wtTick(); }, 1000);
+
+function _wtDrawRec(x) {
+  const going = x.state === "recording";
+  _wtPut("wtTop", `<div class="dv-hd"><h2>${escHtml(x.title)}</h2>
+      <div class="meta"><span class="id">${escHtml([DornaTime.clock(x.t, true), !going && x.seconds && DornaTime.took(x.seconds), !going && x.mb && `${x.mb} MB`].filter(Boolean).join(" · "))}</span></div></div>
+      ${going ? `<div class="spacer"></div><span class="pill bad"><span class="dot bad"></span><span class="mono" data-wt-since="${x.t}"></span></span>` : ""}`);
+  _wtPut("wtWhy", x.why ? escHtml(`It ended by itself: ${x.why}`) : "");
+  $("wtClip").classList.toggle("empty", x.state !== "saved");
+  _wtPut("wtClip", x.state === "saved"
+    ? `<div class="wt-pic"><video src="${escAttr(`${_wtBase()}/log/${x.file}`)}" controls preload="metadata" playsinline></video></div>`
+    : `<div class="wt-none">${going ? "Recording. It plays here once it is stopped." : "Nothing was recorded."}</div>`);
+  _wtPut("wtFrom", escHtml(_wtTitle(x.camera)));
+  _wtTick();
 }
 
 // One video: the event's own camera's (a watcher's, the one it names),
@@ -1310,6 +1350,13 @@ $("wtTop").addEventListener("change", async e => {
   delete _wtSig.wtTop; renderWatch();              // refused: back to what the run says
 });
 $("wtTop").addEventListener("click", async e => {
+  const rec = e.target.closest("[data-wt-rec]"), cam = _wtLive()?.cam;
+  if (rec && cam) {
+    rec.disabled = true;                            // until the list says it (recordings_n)
+    try { await sendCmd("record", undefined, { camera: cam.name, on: rec.dataset.wtRec === "on" }); }
+    catch (ex) { toast(ex.message, "warn"); delete _wtSig.wtTop; renderWatch(); }
+    return;
+  }
   const b = e.target.closest("[data-wt-do]"), w = _wtLive()?.w;
   if (!b || !w) return;
   const act = b.dataset.wtDo;

@@ -194,6 +194,9 @@ def project_folders(project_dir, launch: Optional[dict] = None,
     return out
 
 
+RECORDINGS_DIR = "recordings"       # in log/: the recordings made outside a run (recordings.py)
+
+
 # launch.yaml ``log_keep:`` — how much of the run folders log/<run>/ stays.
 # Applied by the orchestrator as each run starts (workspace_info.prune_runs);
 # a key left out has the value here.
@@ -201,6 +204,7 @@ LOG_KEEP = {
     "photos": 10,             # the last 10 runs keep their photos
     "alarm_photos": 10,       # and so do the last 10 runs in which the robot stopped
     "text": 100,              # the last 100 runs keep their folder
+    "recordings": 20,         # the last 20 recordings made outside a run (one made in a run is one of its photos)
     "disk_max_percent": 80,   # the disk fuller than this: the oldest photos go first
 }
 

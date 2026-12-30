@@ -200,7 +200,7 @@ def runs(n, alarms=()):
 def left(d):
     r = sorted(x for x in os.listdir(d) if x.startswith("2026"))
     return [int(x[8:10]) for x in r], [int(x[8:10]) for x in r if os.path.isdir(f"{d}/{x}/photos")]
-K = dict(photos=3, alarm_photos=2, text=6, disk_max_percent=80)
+K = dict(photos=3, alarm_photos=2, text=6, recordings=20, disk_max_percent=80)
 d = runs(12, alarms=(1, 2, 8)); said = prune_runs(d, K, lambda: 50)
 ok("kept: the last 3 with photos, the last 2 alarm runs however old, the last 6 with text",
    left(d) == ([2, 7, 8, 9, 10, 11, 12], [2, 8, 10, 11, 12]) and os.path.isdir(d + "/not_a_run"), left(d))

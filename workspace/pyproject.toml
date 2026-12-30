@@ -19,6 +19,7 @@ dependencies = [
   "pyyaml",             # Workspace likely loads config.yaml
 "python-socketio",    # display.py client + server.py
   "websocket-client",   # ensures WS transport for the python-socketio client
+  "av>=14",             # recordings.py: the MP4 of a camera's live video (its wheel carries FFmpeg, on Pi and Jetson)
   "tornado",            # server.py (AsyncServer with Tornado)
   "Jinja2",
   "mergedeep",

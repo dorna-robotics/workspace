@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from copy import deepcopy
 from mergedeep import merge
 from dorna2 import Solid
@@ -169,6 +170,52 @@ class Inspection:
             return None
         return {"simulation": True} if self.vision.simulation else self.vision.live_video
 
+    # ── Recording (workspace/recordings.py) ────────────────────────────
+
+    @pure
+    def record_start(self, title: str) -> None:
+        """Keep this continuous camera's live video as a file, from now to
+        ``record_stop(title)``; started in a run, it ends with the run at
+        the latest. ``title`` is its name in the Watch section; one of
+        that name that is going on goes on. Returns at once. Nothing in
+        simulation."""
+        if self.vision.simulation:
+            return
+        if not self.continuous:
+            raise ValueError(f"{self.name}: only a continuous camera records - camera_cfg: "
+                             "acquisition: \"continuous\", stream: {fps: 10}")
+        self.workspace.rt.recordings.start(self.name, title, self.vision.video_url)
+
+    @pure
+    def record_stop(self, title: str) -> None:
+        """End the recording ``title``; nothing when it is not going on."""
+        self.workspace.rt.recordings.stop(self.name, title)
+
+    @pure
+    @contextmanager
+    def recording(self, title: str):
+        """``with cam.recording("Filling"):`` - recorded while inside."""
+        self.record_start(title)
+        try:
+            yield
+        finally:
+            self.record_stop(title)
+
+    OPERATOR_RECORDING = "Recording"
+
+    def operator_record(self) -> str:
+        """The "Record" button: here and in the Watch section."""
+        if not self.continuous:
+            return "simulation - nothing recorded" if self.vision.simulation else "not a continuous camera - nothing recorded"
+        self.record_start(self.OPERATOR_RECORDING)
+        return "recording - it is in the Watch section"
+
+    def operator_record_stop(self) -> str:
+        """The "Stop recording" button."""
+        going = self.workspace.rt.recordings.going(self.name, self.OPERATOR_RECORDING)
+        self.record_stop(self.OPERATOR_RECORDING)
+        return "saved - it is in the Watch section" if going else "nothing was recording"
+
     def frame(self, quality: int = 100):
         """One frame from this camera as JPEG bytes, no detection
         (VisionStation.frame); ``None`` in simulation."""
@@ -254,7 +301,11 @@ class Inspection:
         return self.detect(self._default_detection)
 
     def operator_actions(self) -> list[dict]:
-        return [{"label": "Detect", "method": "operator_detect", "icon": "eye", "group": "Inspect"},
+        record = [{"label": "Record", "method": "operator_record", "group": "Record",
+                   "hint": "keep the live video as a file, until Stop recording"},
+                  {"label": "Stop recording", "method": "operator_record_stop", "group": "Record"}
+                  ] if self.vision.acquisition == "continuous" else []
+        return record + [{"label": "Detect", "method": "operator_detect", "icon": "eye", "group": "Inspect"},
                 {"label": "Fit camera", "method": "operator_fit", "icon": "eye", "group": "Inspect",
                  "hint": "find where the camera really is from one photo of the fixture plates, and prove it"}]
 

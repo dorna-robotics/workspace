@@ -261,17 +261,15 @@ def prune_runs(log_dir: str, keep: Dict[str, int], disk_percent: Optional[Callab
                         (an ``alarm_*`` file in photos/), however old
       text              the last N runs keep their folder; so does every
                         run that keeps its photos
-      disk_max_percent  the disk fuller than this: photos/ go, oldest run
-                        first, until it is not
+      recordings        the last N recordings made outside a run
+      disk_max_percent  the disk fuller than this: photos/ and those
+                        recordings go, oldest first, until it is not
     """
+    from workspace.project_dirs import RECORDINGS_DIR
+    outside = os.path.join(log_dir, RECORDINGS_DIR)
     def photos(run):
         return os.path.join(log_dir, run, "photos")
 
-    def used():
-        d = shutil.disk_usage(log_dir)
-        return 100.0 * d.used / (d.used + d.free)       # as df counts it
-
-    disk_percent = disk_percent or used
     said = []
     runs = sorted(d for d in os.listdir(log_dir)        # names sort by time
                   if _RUN_DIR.match(d) and os.path.isdir(os.path.join(log_dir, d)))
@@ -289,14 +287,26 @@ def prune_runs(log_dir: str, keep: Dict[str, int], disk_percent: Optional[Callab
         elif r not in with_photos and os.path.isdir(photos(r)):
             shutil.rmtree(photos(r), ignore_errors=True)
             said.append(f"[log_keep] deleted the photos of run {r}")
+    def used():
+        d = shutil.disk_usage(log_dir)
+        return 100.0 * d.used / (d.used + d.free)       # as df counts it
+
+    disk_percent = disk_percent or used
+    recordings = sorted(os.listdir(outside)) if os.path.isdir(outside) else []      # by time too
+    for name in recordings[:max(0, len(recordings) - keep["recordings"])]:
+        os.remove(os.path.join(outside, name))
+        said.append(f"[log_keep] deleted {name}")
+    left = [n for n in recordings if os.path.isfile(os.path.join(outside, n))]
+    # oldest first, whatever it is
+    can_go = sorted([(r, f"the photos of run {r}", photos(r)) for r in runs[:-1] if os.path.isdir(photos(r))]
+                    + [(n.split("_", 1)[-1], n, os.path.join(outside, n)) for n in left])
     full = disk_percent()
-    for r in runs[:-1]:
+    for _, what, path in can_go:
         if full <= keep["disk_max_percent"]:
             break
-        if os.path.isdir(photos(r)):
-            shutil.rmtree(photos(r), ignore_errors=True)
-            said.append(f"[log_keep] the disk is {full:.0f} % full: deleted the photos of run {r}")
-            full = disk_percent()
+        shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else os.remove(path)
+        said.append(f"[log_keep] the disk is {full:.0f} % full: deleted {what}")
+        full = disk_percent()
     if full > keep["disk_max_percent"]:
         said.append(f"[log_keep] the disk is {full:.0f} % full (log_keep allows {keep['disk_max_percent']} %) and "
                     f"no older run has photos left to delete — make room on it")
