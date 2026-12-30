@@ -366,7 +366,8 @@ let P = null, ST = {};
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const plateNo = p => p ? p.replace("fixture_plate_", "") : "?";
-const PROBE = { probe_vertical_50: "50 mm vertical probe", probe_vertical_150: "150 mm vertical probe", probe_vertical_offset_50: "offset probe", probe_horizontal: "horizontal probe" };
+const PROBE = { probe_vertical_20: "20 mm vertical probe", probe_vertical_120: "120 mm vertical probe", probe_vertical_offset_20: "offset probe", probe_vertical_50: "50 mm vertical probe", probe_vertical_150: "150 mm vertical probe", probe_vertical_offset_50: "offset probe", probe_horizontal: "horizontal probe" };
+const STRAIGHT = new Set(["probe_vertical_20", "probe_vertical_120", "probe_vertical_50", "probe_vertical_150"]);
 
 /* theme */
 
@@ -927,7 +928,7 @@ function renderCard() {
             `Hold the <span class="where">${PROBE[s.to]}</span> against the arm's tool changer and lock it${runSim ? " by hand" : " (<b>Attach tool</b> locks it)"}.`,
             `Press <b>I've mounted it</b>. The calibration then knows the ${PROBE[s.to]} is on the arm.`];
     const uses = steps.filter(t => t.kind === "point" && t.pt.probe === s.to).length;
-    note = `The ${PROBE[s.to]} does the next ${uses} point${uses > 1 ? "s" : ""}.` + (s.to === "probe_vertical_50" || s.to === "probe_vertical_150" ? "" : " It reads the calibration block on its middle hole: both big pockets and the hole.");
+    note = `The ${PROBE[s.to]} does the next ${uses} point${uses > 1 ? "s" : ""}.` + (STRAIGHT.has(s.to) ? "" : " It reads the calibration block on its middle hole: both big pockets and the hole.");
     primary = r ? "Next" : "I've mounted it";
   } else if (s.kind === "unmount") {
     kicker = "Finish"; title = `Take the ${PROBE[s.from]} off`;

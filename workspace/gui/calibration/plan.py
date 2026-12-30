@@ -44,12 +44,13 @@ from dorna2.pose import xyzabc_to_T
 from workspace.j2 import render_text
 
 MAX_POINTS = 8          # a station with more (an SBS adapter has 24) gets its corners and middle
-PROBE = {"simple": "probe_vertical_50", "precise": "probe_vertical_offset_50", "sideways": "probe_horizontal"}
+PROBE = {"simple": "probe_vertical_20", "precise": "probe_vertical_offset_20", "sideways": "probe_horizontal"}
+# the 50 / 150 / offset_50 rods are still in the library (older projects name them), not picked any more
 # A station a long tool works at (a pipettor or a needle reaches lower than a
-# gripper) is probed with the long rod instead of probe_vertical_50 — when the
+# gripper) is probed with the long rod instead of probe_vertical_20 — when the
 # scene holds such a tool: its dip / dosing / pH sites and its tip racks. A
 # project names others in calibration.py (station["probe"] = LONG_PROBE).
-LONG_PROBE = "probe_vertical_150"
+LONG_PROBE = "probe_vertical_120"
 LONG_TOOLS = ("pipettor", "needle")
 LONG_RECIPES = ("DipSite", "DosingSite", "PhMeterSite", "PhMeter")
 
@@ -316,8 +317,9 @@ def build(main_py, port=5997):
     for alias, also in shares.items():
         stations[alias]["shares"] = also
 
-    # simple stations first (the 50 mm rod, then the long one), then the tool racks (the offset probe), then sideways points
-    rank = {"probe_vertical_50": 0, LONG_PROBE: 1, "probe_vertical_offset_50": 2, "probe_horizontal": 3}
+    # simple stations first (the 20 mm rod, then the long one), then the tool racks (the offset probe), then sideways points
+    rank = {PROBE["simple"]: 0, "probe_vertical_50": 0, LONG_PROBE: 1, "probe_vertical_150": 1,
+            PROBE["precise"]: 2, "probe_vertical_offset_50": 2, "probe_horizontal": 3}
     order = sorted(stations, key=lambda h: rank.get(stations[h]["probe"], 3))
     rail = getattr(core, "rail_cfg", None) or {}
     out = dict(ok=True, project=launch.get("project_name") or os.path.basename(project_dir),
