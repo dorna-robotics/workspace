@@ -647,6 +647,10 @@ BENCH = """{{# THIS unit's values — git-ignored, one per unit (robot). {chassi
 {{# simulation — robot_sim: the robot ({chassis}.j2) #}}
 {{% set robot_sim = {sim} %}}
 
+{{# the rail's measured zero on THIS unit, mm (rail_cfg.offset, Rail
+   Calibration). A new value counts after a relaunch AND Home Rail. #}}
+{{% set rail_offset = 0 %}}
+
 {{# addresses #}}
 {{% set robot_ip  = "{ip}" %}}
 """
@@ -654,7 +658,7 @@ BENCH = """{{# THIS unit's values — git-ignored, one per unit (robot). {chassi
 
 def _unit_values(scene_dir: str, chassis: str, src_chassis: str) -> None:
     """The chassis copied with its unit-specific values (simulation, the
-    robot's address) read from scene/bench.j2 — git-ignored, so several units
+    robot's address, the rail's zero) read from scene/bench.j2 — git-ignored, so several units
     share one project — and bench.example.j2, the committed template."""
     with open(src_chassis) as f:
         text = f.read()
@@ -662,6 +666,9 @@ def _unit_values(scene_dir: str, chassis: str, src_chassis: str) -> None:
     if head not in text:
         raise ProjectError(f"The {chassis} chassis template has changed — its core block isn't recognised.")
     text = text.replace(head, '  simulation: {{ bench.robot_sim }}\n  ip: "{{ bench.robot_ip }}"\n', 1)
+    text, rails = re.subn(r'(  rail_cfg:\n    type: "[^"]+"\n)', r'\1    offset: {{ bench.rail_offset }}\n', text)
+    if rails != 1:
+        raise ProjectError(f"The {chassis} chassis template has changed — its rail isn't recognised.")
     imp = '{%- import "bench.j2" as bench -%}\n'
     text = (imp + text) if text.startswith("core:\n") else text.replace("\ncore:\n", "\n" + imp + "core:\n", 1)
     with open(os.path.join(scene_dir, f"{chassis}.j2"), "w") as f:
