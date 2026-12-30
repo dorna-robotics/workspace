@@ -281,15 +281,6 @@
       });
       main.querySelector(".set-gh-open")?.addEventListener("click", () => { if (ghFlow) ghFlow.win = openPopup(ghFlow.url, "Opening GitHub…") || ghFlow.win; });
       main.querySelector(".set-gh-cancel")?.addEventListener("click", () => { stopGitHub(); paintSettings(); });
-      main.querySelectorAll(".set-gh-perm").forEach((sel) => sel.addEventListener("change", async () => {
-        const login = sel.dataset.login, can_edit = sel.value === "edit";
-        sel.disabled = true;
-        const r = await post("/github", { cmd: "set", login, can_edit }).catch(() => ({ ok: false }));
-        if (!r.ok) { toast(r.error || "Couldn't change it", "bad"); paintSettings(); return; }
-        if (status) status.github_links = r.github_links;
-        toast(`${login} can ${can_edit ? "edit" : "view"} this system's projects on GitHub`, "ok");
-        paintSettings();
-      }));
       main.querySelectorAll(".set-gh-unlink").forEach((b) => b.addEventListener("click", async () => {
         const login = b.dataset.login;
         if (window.confirmDialog && !await window.confirmDialog({ title: `Remove ${login}?`,
@@ -334,7 +325,7 @@
   // username and shares the account's project repositories with it. Done when status has it.
   const GH_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`;
   // Settings → Account → GitHub: the account's linked GitHub accounts (each gets every one of
-  // the account's project repositories, can edit or can view), and linking another one.
+  // the account's project repositories), and linking another one.
 
   // ── Claude: the assistant runs on Claude Code, Anthropic's program, on this
   // system (gui/ai/claude_cli.py), signed in with the customer's own Claude
@@ -500,10 +491,7 @@
     const rows = links.map((g) => markRow(ghFace(g.login),
       `<a href="https://github.com/${encodeURIComponent(g.login)}" target="_blank" rel="noopener">${esc(g.login)}</a>`,
       g.can_edit ? "Opens and edits this system's projects" : "Opens this system's projects",
-      `<div class="set-cl-acts"><select class="set-gh-perm" data-login="${esc(g.login)}" aria-label="${esc(g.login)}'s access"${off}>
-          <option value="edit"${g.can_edit ? " selected" : ""}>Can edit</option>
-          <option value="view"${g.can_edit ? "" : " selected"}>Can view</option></select>
-        <button type="button" class="btn set-gh-unlink" data-login="${esc(g.login)}"${off}>Remove</button></div>`)).join("");
+      `<button type="button" class="btn set-gh-unlink" data-login="${esc(g.login)}"${off}>Remove</button>`)).join("");
     const add = (inner) => (rows ? sec("GitHub", rows) + sec("Add an account", inner) : sec("GitHub", inner));
     if (ghFlow) {
       return add(markRow(ghMark, "Link a GitHub account", "It finishes here by itself once you authorize.",

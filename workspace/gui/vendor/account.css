@@ -89,7 +89,7 @@ html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="
 /* dark: a plain button sits on the card's own surface2: lift it one step so it reads */
 html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost) { background: var(--surface3); }
 html:not([data-theme="light"]) .set-group .btn:not(.btn-primary):not(.btn-danger):not(.btn-warn):not(.btn-ghost):hover:not(:disabled) { background: #48484a; }
-html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="light"]) .set-group .pill.off { background: var(--surface3); }
+html:not([data-theme="light"]) .set-group .pill.off { background: var(--surface3); }
 
 .set-usage { flex: 1; display: grid; gap: 10px; }
 .set-usage-row { display: flex; align-items: baseline; gap: 6px; }
@@ -152,7 +152,7 @@ html:not([data-theme="light"]) .set-group .set-gh-perm, html:not([data-theme="li
 .set-cl-mark svg { width: 22px; height: 22px; }
 .set-cl-num { font-size: var(--text-md); font-weight: 600; width: 28px; height: 28px; border-radius: 50%; background: var(--surface3); color: var(--text); }
 .set-cl-acts { display: flex; gap: var(--space-2); }
-.set-cl .btn, .set-cl .set-gh-perm { min-width: 112px; }
+.set-cl .btn { min-width: 112px; }
 .set-cl-end { display: flex; gap: var(--space-3); width: var(--cl-end); }
 .set-cl-end.two > * { flex: 1; }
 .set-cl-end.one { justify-content: flex-end; }
@@ -193,7 +193,7 @@ html:not([data-theme="light"]) .set-cl-steps { background: var(--surface); }
   .set-cl-ways { grid-template-columns: 1fr; padding-left: 18px; }
   .set-cl-steps { margin-left: 18px; }
 }
-/* Account → GitHub: the same rows; its mark, the code to copy, the access menu */
+/* Account → GitHub: the same rows; its mark, the code to copy */
 .set-cl-mark.gh { position: relative; overflow: hidden; background: var(--surface3); color: var(--text); }
 .set-cl-mark.gh:has(img) { border-radius: 50%; }
 .set-cl-mark img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surface); }
@@ -201,7 +201,3 @@ html:not([data-theme="light"]) .set-cl-steps { background: var(--surface); }
 .set-row-t a:hover { text-decoration: underline; }
 .set-gh-code { flex: 1; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-family: var(--mono); font-size: var(--text-xl); font-weight: 700; letter-spacing: 2px; user-select: all; }
-.set-gh-perm { min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface2); color: var(--text); font: inherit; font-size: var(--text-md); font-weight: 500; cursor: pointer; }
-[data-theme="light"] .set-gh-perm { background: rgba(0,0,0,0.07); }   /* a .btn's fill: it sits beside one */
-.set-gh-perm:focus-visible { outline: none; box-shadow: var(--glow); }
-.set-gh-perm:disabled { opacity: .5; }

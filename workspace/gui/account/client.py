@@ -238,19 +238,18 @@ class Account:
         sid, name = sy.get("id"), sy.get("name")
         return {"id": sid, "name": name, "label": name or sid}
 
-    def github_link(self, cmd, link=None, login=None, can_edit=None):
+    def github_link(self, cmd, link=None, login=None):
         """The account's GitHub accounts (Settings → Account): cmd "start" → {ok, user_code,
         verify_url, link, interval} (the code is entered on GitHub's page) or {ok, auth_url};
-        "poll" {link} → {ok, status, login?, github_links?}; "set" {login, can_edit} and
-        "unlink" {login} → {ok, github_links}."""
+        "poll" {link} → {ok, status, login?, github_links?}; "unlink" {login} → {ok, github_links}."""
         d = self._load()
         if not d:
             return {"ok": False, "error": "not logged in"}
-        if cmd not in ("start", "poll", "set", "unlink"):
+        if cmd not in ("start", "poll", "unlink"):
             return {"ok": False, "error": "bad request"}
         try:
             code, j = _http("POST", "/s/device/api/github/link",
-                            {"cmd": cmd, "link": str(link or ""), "login": str(login or ""), "can_edit": bool(can_edit)},
+                            {"cmd": cmd, "link": str(link or ""), "login": str(login or "")},
                             token=d["token"], timeout=20)
         except OSError:
             return {"ok": False, "error": "Couldn't reach the Dorna server — check this system's internet connection."}

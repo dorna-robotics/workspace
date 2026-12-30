@@ -5,7 +5,7 @@ needs the Dorna server. The system is the account: no sign-in.
                                     machine: {address, uptime_s, disk_free, disk_total}}
                                     (logged_in: the system has its token from the server)
     GET  /account/api/components    {all, types, library}
-    POST /account/api/github        GitHub links: start / poll / set / unlink
+    POST /account/api/github        GitHub links: start / poll / unlink
 
 ``login_required`` wraps a handler method: 401 until the system has reached
 the Dorna server once (what needs it: GitHub, new components, Dorna AI).
@@ -129,13 +129,12 @@ class StatusHandler(_JsonHandler):
 
 
 class GitHubLinkHandler(_JsonHandler):
-    """POST {cmd: start | poll | set | unlink, link?, login?, can_edit?} → the account's GitHub
+    """POST {cmd: start | poll | unlink, link?, login?} → the account's GitHub
     accounts, from Settings → Account."""
     @login_required
     async def post(self):
         b = self.body()
-        self.write(await _off_loop(account.github_link, str(b.get("cmd") or ""), b.get("link"),
-                                   b.get("login"), b.get("can_edit")))
+        self.write(await _off_loop(account.github_link, str(b.get("cmd") or ""), b.get("link"), b.get("login")))
 
 
 class ComponentsHandler(_JsonHandler):
