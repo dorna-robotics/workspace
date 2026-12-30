@@ -660,9 +660,9 @@ class AssetHandler(tornado.web.RequestHandler):
         self.write(data)
 
 
-class StopsHandler(tornado.web.RequestHandler):
-    """GET /stops — this run's robot stops (Episode.stops). rt.op's
-    ``robot_stops`` is a new number each time they change."""
+class EventsHandler(tornado.web.RequestHandler):
+    """GET /events — this run's events (Episode.events). rt.op's
+    ``run_events`` is a new number each time they change."""
 
     def initialize(self, rt: Runtime):
         self.rt = rt
@@ -670,7 +670,7 @@ class StopsHandler(tornado.web.RequestHandler):
     def get(self):
         self.set_header("Access-Control-Allow-Origin", "*")
         self.set_header("Cache-Control", "no-store")
-        self.write(self.rt.episode.stops())
+        self.write(self.rt.episode.events())
 
 
 # --------------------------------------------------
@@ -1571,10 +1571,11 @@ def _operator_actions_snapshot(workspace) -> list[dict]:
 def _operator_components_snapshot(workspace) -> list[dict]:
     """Every component an operator works with — it has a device, operator
     actions or operator facts — in stable name order: ``{name, label,
-    type, devices, facts}``. ``label`` is the scene's (``label:``) or
+    type, devices, facts, live}``. ``label`` is the scene's (``label:``) or
     None; ``devices`` its device ids, whose state the device snapshot
-    carries; ``facts`` whether it answers a ``facts`` request. The
-    pendant's Devices tab lists exactly these."""
+    carries; ``facts`` whether it answers a ``facts`` request; ``live``
+    its live video for the Watch tab (``live_view``), None without one.
+    The pendant's Devices tab lists exactly these."""
     from workspace.components.operator_actions import component_operator_actions
     from workspace.devices import component_device_ids
     labels = getattr(workspace, "component_labels", {}) or {}
@@ -1587,7 +1588,7 @@ def _operator_components_snapshot(workspace) -> list[dict]:
         if not (devices or facts or component_operator_actions(comp)):
             continue
         out.append({"name": name, "label": labels.get(name), "type": getattr(comp, "type", None),
-                    "devices": devices, "facts": facts})
+                    "devices": devices, "facts": facts, "live": getattr(comp, "live_view", None)})
     return out
 
 
@@ -2103,7 +2104,7 @@ class RuntimeServer:
             (r"/status", StatusHandler, dict(rt=self.rt, workspace=self.workspace)),
             (r"/records(\.csv)?", RecordsHandler, dict(rt=self.rt)),
             (r"/op/asset/([A-Za-z0-9_.-]+)", AssetHandler, dict(rt=self.rt)),
-            (r"/stops", StopsHandler, dict(rt=self.rt)),
+            (r"/events", EventsHandler, dict(rt=self.rt)),
             # a run's photos and videos, log/<run>/photos/<file> (episode.py);
             # a video is asked for in pieces, which this handler answers
             (r"/log/([\w.-]+/photos/[\w.-]+)", tornado.web.StaticFileHandler,

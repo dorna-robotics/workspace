@@ -53,6 +53,10 @@ ok("continuous: 2 s, half size; never in simulation", (s.history_s, s.photo_scal
 ok("continuous: the camera itself is not told", set(s.camera_cfg) == {"type", "stream"}, s.camera_cfg)
 ok("a typo is refused", raises(lambda: station(acquisition="stream"), "stream", "trigger"))
 ok("continuous without a rate is refused", raises(lambda: station(acquisition="continuous", stream=None), "fps"))
+s = station(acquisition="continuous", stream={"fps": 10}, live=True)
+ok("live: the scene's word, kept from the camera; none by default", s.live and set(s.camera_cfg) == {"stream"} and not station().live, s.camera_cfg)
+ok("live on a trigger camera is refused, and so is a typo", raises(lambda: station(live=True), "continuous") and
+   raises(lambda: station(acquisition="continuous", stream={"fps": 10}, live="yes"), "yes"))
 ok("a wrong scale is refused", raises(lambda: station(photo_scale=0.3), "0.25"))
 
 # ── a run ─────────────────────────────────────────────────────────────
@@ -77,7 +81,7 @@ cam = ws.components["inspection_oak_w_1"]
 real_vision = cam.vision
 
 started, moved, parked = predicate("started"), predicate("moved"), predicate("parked")
-tries = {}
+tries, waits = {}, []
 class Start(Action):
     resource = "robot"
     def pre(self): return ~started()
@@ -92,6 +96,9 @@ class Move(Action):
         if t == 1 and tries[t] == 1: return False
         if t == 1 and tries[t] == 2: raise RuntimeError("the scale is off")
         rt.sleep(0.2)
+        t0 = time.time()
+        if t == 0: rt.event("Tube tilted", "Slot 3", camera="inspection_oak_w_1", slot=3); rt.event("No picture of this"); rt.event("A typo", camera="oak")
+        waits.append(time.time() - t0)
         return "moved"
 class Park(Action):
     resource, tool = "robot", None
@@ -131,7 +138,7 @@ time.sleep(1); t0 = time.time()
 while time.time() - t0 < 30 and "run_ended" not in (open(folder + "/episode.jsonl").read() if os.path.exists(folder + "/episode.jsonl") else ""): time.sleep(0.1)
 lines = lambda: [json.loads(l) for l in open(folder + "/episode.jsonl")]
 starts = [l for l in lines() if l["what"] == "action_started"]
-while time.time() - t0 < 40 and n_photos() < 2 * len(starts) + 2: time.sleep(0.1)
+while time.time() - t0 < 40 and n_photos() < 2 * len(starts) + 4: time.sleep(0.1)
 time.sleep(0.3)
 L = lines(); of = lambda w: [l for l in L if l["what"] == w]
 print("   " + " ".join(l["action"] for l in starts))
@@ -156,7 +163,14 @@ ok("a photo before and after every action, the camera in the name", set(want) <=
 ok("a stop: one video and one full photo", sorted(f[-4:] for f in files if f.startswith("alarm_")) == [".jpg", ".mp4"]
    and all(f.split(".")[1][4:] == "inspection_oak_w_1" for f in files if f.startswith("alarm_")), files)
 ok("an expected alarm (homing) is no stop", len(of("robot_stopped")) == 1 and of("robot_stopped")[0]["stop"] == "alarm", of("robot_stopped"))
-st = rt.episode.stops()["stops"]
+E = rt.episode.events()["events"]; st, notes = [e for e in E if e["stop"]], [e for e in E if not e["stop"]]
+move0 = next(l for l in starts if l["action"].startswith("move(t0"))
+ok("rt.event: noted in its action, with its text", [(e["title"], e["text"], e["action"]) for e in notes] ==
+   [("Tube tilted", "Slot 3", move0["action"]), ("No picture of this", "", move0["action"]), ("A typo", "", move0["action"])], notes)
+ok("... its video from the camera it names, none without one", [len(e["cameras"]) for e in notes] == [1, 0, 0]
+   and os.path.isfile(f"{folder}/{notes[0]['cameras'][0]['video']}") and "/event_" in notes[0]["cameras"][0]["video"], notes)
+ok("... a line each, with the project's own keys", [l.get("slot") for l in of("event")] == [3, None, None] and of("event")[0]["action_no"] == move0["action_no"], of("event"))
+ok("... it does not wait for the video, and is no pause", max(waits) < 0.1 and len(of("paused")) == 1 and all(e["resumed_at"] is None for e in notes), (waits, notes))
 ok("the stop is kept for the Watch section: what, where, its files, the answer", len(st) == 1 and st[0]["stop"] == "alarm"
    and st[0]["title"] == of("robot_stopped")[0]["title"] == "Robot alarm" and st[0]["action"] == starts[of("robot_stopped")[0]["action_no"] - 1]["action"]
    and st[0]["folder"] == os.path.basename(folder) and all(os.path.isfile(f"{folder}/{st[0]['cameras'][0][k]}") for k in ("photo", "video"))
@@ -169,7 +183,7 @@ ok("the scene copy is the scene", load_scene([folder + "/scene.yaml"]) == ws.sce
 cam.vision = real_vision
 del os.environ["WORKSPACE_LOG_DIR"]
 n = len(os.listdir(LOG)); f, out = run()
-ok("a new run starts with no stops", rt.episode.stops()["stops"] == [], rt.episode.stops())
+ok("a new run starts with its own events", [e["title"] for e in rt.episode.events()["events"]] == ["Tube tilted", "No picture of this", "A typo"], rt.episode.events())
 ok("no run folder: nothing written, the run is the same", f is None and len(os.listdir(LOG)) == n and out["s"].name == "SUCCESS")
 
 # ── how long runs are kept ────────────────────────────────────────────

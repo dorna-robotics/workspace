@@ -55,6 +55,9 @@ class Inspection:
             "acquisition": "trigger",
             "history_s": 2,
             "photo_scale": 0.5,
+            # True: the pendant's Watch section shows this camera's live
+            # video. Needs "continuous".
+            "live": False,
         },
         simulation=True,
     )
@@ -156,6 +159,15 @@ class Inspection:
         """Does this camera record (``camera_cfg.acquisition``)? False in
         simulation."""
         return self.vision.continuous
+
+    @property
+    def live_view(self) -> dict | None:
+        """The camera's live video for the Watch section, None when the
+        scene does not ask for one (``camera_cfg.live``): where a page
+        finds it, or ``{"simulation": True}``."""
+        if not self.vision.live:
+            return None
+        return {"simulation": True} if self.vision.simulation else self.vision.live_video
 
     def frame(self, quality: int = 100):
         """One frame from this camera as JPEG bytes, no detection

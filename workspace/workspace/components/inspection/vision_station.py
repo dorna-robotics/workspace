@@ -150,7 +150,7 @@ class VisionStation:
 
     def _continuous_cfg(self, label: str) -> None:
         """camera_cfg's recording keys -> ``acquisition``, ``history_s``,
-        ``photo_scale``, ``fps``. They are not Camera.connect parameters:
+        ``photo_scale``, ``fps``, ``live``. They are not Camera.connect parameters:
         a trigger camera (the default) is added exactly as without them,
         on any vision server."""
         cfg = self.camera_cfg
@@ -158,6 +158,7 @@ class VisionStation:
         self.history_s = float(cfg.pop("history_s", None) or 2)
         self.photo_scale = cfg.pop("photo_scale", None) or 0.5
         self.fps = (cfg.get("stream") or {}).get("fps")
+        self.live = cfg.pop("live", None) or False
         if self.acquisition not in self.ACQUISITIONS:
             raise ValueError(f"{label}: camera_cfg.acquisition is {self.acquisition!r} — "
                              f"\"trigger\" or \"continuous\"")
@@ -166,6 +167,9 @@ class VisionStation:
         if self.acquisition == "continuous" and not self.fps:
             raise ValueError(f"{label}: a continuous camera needs its photos a second — "
                              f"camera_cfg: stream: {{fps: 10}}")
+        if self.live is not False and (self.live is not True or self.acquisition != "continuous"):
+            raise ValueError(f"{label}: camera_cfg.live is {self.live!r} on a {self.acquisition} camera — "
+                             f"true or false, and true needs acquisition: \"continuous\"")
         if self.acquisition == "continuous":        # looked at all the time: the camera's channels for that
             cfg["stream"] = {**cfg["stream"], "live": True}
 
@@ -197,7 +201,7 @@ class VisionStation:
         return self._client.camera_clip(self.serial_number, t0, t1, scale=self.photo_scale)
 
     @property
-    def live(self) -> dict:
+    def live_video(self) -> dict:
         """Where a page finds this continuous camera's live video: the
         vision server's ``/live`` (vision-guide §2 "Live video")."""
         return {"ip": self.ip, "port": self.port, "camera": self.serial_number}

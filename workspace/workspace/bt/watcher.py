@@ -22,6 +22,9 @@ Resume finishes the motion; inside a station Clear is offered too
 stop is not a failure of the step. NOTHING IS REMEMBERED: still there
 after Resume, and the robot stops again.
 
+``stops = False``: it only looks. The run goes on, and what it saw is one
+of the run's events (Runtime.event), once each time it appears.
+
 Only the robot is halted; a device's own step (a pump, a shaker) ends by
 itself. In the pendant's Watch section, during the run too, the
 operator switches a watcher off and on (kept until the next launch) and
@@ -51,6 +54,7 @@ class Watcher:
     title: str = ""             # the question's title ...
     text: str = ""              # ... and what the operator does before Resume
     on: bool = True             # when a run starts for the first time after a launch
+    stops: bool = True          # the robot; False: the run goes on, it is an event
 
     def __init__(self, ctx: Any):
         self.ctx = ctx
@@ -128,12 +132,13 @@ class _Watch(threading.Thread):
         self._find = threading.Event()      # the area is to be found (again)
         self._find.set()
         self.stopped = False                # by this watcher, and not resumed yet
+        self.noted, self.gone = False, 0    # stops=False: said, until ``confirm`` photos in a row are without it
         self._end = threading.Event()
         self._changed = threading.Event()
 
     def shown(self) -> dict:
         return {"key": self.key, "name": self.watcher.name, "on": self.on, "state": self.state, "why": self.why,
-                "live": None if self.camera.simulation else self.camera.camera.vision.live,
+                "camera": self.camera.camera.name,
                 "size": self.camera.size, "found": self.found, "area": self.area, "corners": self.camera.outlines, "own": self.camera.own}
 
     def _say(self, state: str, why: str = "") -> None:
@@ -146,14 +151,14 @@ class _Watch(threading.Thread):
         self.camera.own = roi
         self._find.set()                            # before the next photo
         self.rt.step(f"{self.watcher.name}: the operator chose {AREAS['own' if roi else 'plates']}")
-        self.rt.episode.event("watcher", watcher=self.key, area=roi)
+        self.rt.episode.line("watcher", watcher=self.key, area=roi)
 
     def switch(self, on: bool) -> None:
         if on == self.on:
             return
         self.on = self.rt.watcher_choice[self.key] = on
         self.rt.step(f"{self.watcher.name}: switched {'on' if on else 'off'} by the operator")
-        self.rt.episode.event("watcher", watcher=self.key, on=on)
+        self.rt.episode.line("watcher", watcher=self.key, on=on)
         self.owner.publish()
         self._changed.set()
 
@@ -200,12 +205,19 @@ class _Watch(threading.Thread):
                 down = None
                 self.rt.step(f"{self.watcher.name}: watching again")
             seen = seen + 1 if hit and self.rt.may_halt else 0
+            self.gone = 0 if hit else self.gone + 1
+            self.noted = self.noted and self.gone < self.camera.confirm
             self.found = [r["corners"] for r in results if r.get("corners")]
             self.stopped = self.stopped and not self.rt.may_halt
             self._say("stopped" if self.stopped else "watching")
             if seen >= self.camera.confirm and self.on:
                 seen = 0
-                if self.rt.halt_robot(self.watcher.title, self.watcher.text, img=jpeg,
+                if not self.watcher.stops:
+                    if not self.noted:
+                        self.rt.event(self.watcher.title, self.watcher.text, camera=self.camera.camera.name,
+                                      watcher=self.key, found=results, photo_t=last)
+                    self.noted = True
+                elif self.rt.halt_robot(self.watcher.title, self.watcher.text, img=jpeg,
                                       watcher=self.key, camera=self.camera.camera.name, found=results, photo_t=last):
                     self.stopped = True
                     self._say("stopped")

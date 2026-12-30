@@ -382,7 +382,7 @@ class Runtime:
         self._paused_from = self._pre_pause_state
         note = self._op.get(NOTICE_KEY) or {}
         title, text = self._pause_why or (note.get("title") or "", note.get("text") or "")
-        self.episode.event("paused", reason=title, text=text)
+        self.episode.line("paused", reason=title, text=text)
 
     def _episode_resumed(self, state: RTState) -> None:
         answer = self._answer if self._op.get(NOTICE_KEY) else None
@@ -471,6 +471,25 @@ class Runtime:
     # ---------------------------------------------------------------------
 
     _STEP_LEVELS = ("info", "success", "warning", "error", "progress")
+
+    def event(self, title: str, text: str = "", *, camera=None, **about: Any) -> None:
+        """Something happened that is worth looking at later, and the run
+        goes on: an entry in the pendant's Watch section, with the video
+        that led up to it, and a line in the run's record.
+
+            rt.event("Tube missing", f"Rack 2, {well}", camera="inspection_oak_w_1")
+
+        ``camera``: the component, or a list of them, whose last
+        ``history_s`` seconds go with it (continuous cameras,
+        vision-guide §2); None: no video. ``about``: the project's own keys
+        for the record (``episode.jsonl``).
+
+        From an action, a recipe, a component or a Watcher. Observability,
+        as ``step``: it never pauses, never waits for the video and never
+        fails the run. To stop the robot: a Watcher, or ``ask``."""
+        cameras = [camera] if isinstance(camera, str) else list(camera or ())
+        self.episode.noted(time.time(), str(title), str(text), cameras,
+                           by=getattr(threading.current_thread(), "_bt_leaf", None), **about)
 
     def step(self, label, level: str = "info") -> None:
         """Mark a workflow step. Accumulates as a timeline in the dashboard.

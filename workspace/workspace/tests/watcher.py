@@ -50,7 +50,6 @@ class Camera:
     n = 0
     class camera:
         name = "inspection_oak_w_1"
-        class vision: live = {"ip": "127.0.0.1", "port": 4001, "camera": "123"}
     own, outlines, size, preset = None, [], [4000, 3000], {"config": "/p/vision/hand.yaml"}
     def find_area(self):
         self.outlines = [self.own["corners"]] if self.own else [[[0, 0], [9, 0], [9, 9]], [[5, 5], [8, 5], [8, 8]]]
@@ -192,10 +191,17 @@ if HALF == 2:
     r = Run(); CAM.broken = True; r.until(lambda: any("NOT watching" in s for s in steps)); CAM.broken = False
     ok("a camera that fails: said once, watching again, the run goes on",
        r.until(lambda: any("watching again" in s for s in steps), 10) and r.end() == "SUCCESS" and sum("NOT watching" in s for s in steps) == 1, steps)
+    HandWatcher.stops = False; noted = lambda: [e["title"] for e in rt.episode.events()["events"]]
+    r = Run(); r.until(lambda: rt.watchers and rt.watchers.all[0].state == "watching"); CAM.hand = True
+    ok("stops = False: an event", r.until(lambda: noted() == ["Hand on the bench"], 3), noted())
+    time.sleep(0.3); ok("... once while it stays, and the run goes on", noted() == ["Hand on the bench"] and not halts and not rt.paused, noted())
+    CAM.hand = False; time.sleep(0.2); CAM.hand = True
+    ok("... gone and back: a second one", r.until(lambda: len(noted()) == 2, 3), noted()); CAM.hand = False
+    ok("... finished, nothing halted", r.end() == "SUCCESS" and not halts, halts); HandWatcher.stops = True
     r = Run(); r.until(lambda: rt.watchers and rt.watchers.all[0].state == "watching"); w = rt.watchers.all[0]
     CAM.hand = True
-    ok("what is found is shown, with where the live video is", r.until(lambda: w.shown()["found"] == [[[1, 1], [2, 1], [2, 2]]], 3)
-       and w.shown()["live"]["camera"] == "123", w.shown()); CAM.hand = False
+    ok("what is found is shown, with its camera", r.until(lambda: w.shown()["found"] == [[[1, 1], [2, 1], [2, 2]]], 3)
+       and w.shown()["camera"] == "inspection_oak_w_1", w.shown()); CAM.hand = False
     r.asked() if halts or rt.paused else None; rt.resume() if rt.paused else None
     n = []; pub = rt.watchers.publish; rt.watchers.publish = lambda: (n.append(1), pub())
     r.until(lambda: w.state == "watching", 5); n.clear(); time.sleep(0.5)

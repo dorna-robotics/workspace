@@ -23,7 +23,7 @@ threading.Thread(target=server.run, daemon=True).start()
 found_at, got_at, gone = {}, {}, threading.Event()      # the photo's number -> when
 class Camera:
     simulation, confirm, own, outlines, size, preset = False, 10 ** 6, None, [], [4000, 3000], {}
-    camera = types.SimpleNamespace(name="cam", vision=types.SimpleNamespace(live=None))
+    camera = types.SimpleNamespace(name="cam")
     n = 0
     def find_area(self): return "whole"
     def look(self, after):
