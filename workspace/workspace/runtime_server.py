@@ -1797,6 +1797,7 @@ class AllWebSocket(tornado.websocket.WebSocketHandler):
         return self._subs is None or etype in self._subs
 
     def open(self):
+        self.set_nodelay(True)          # small messages, each its own (_nodelay_handler)
         _all_ws_clients.add(self)
         # Initial snapshots — same payloads each legacy endpoint sends
         # on its open(), wrapped in the envelope.
@@ -2141,6 +2142,9 @@ class RuntimeServer:
 
         # Wire step push: rt.on_step → broadcast to all step WS clients
         self.rt.on_step = _broadcast_steps
+
+        # Wire rt.on_op → the flush of _op_flush, at once
+        self.rt.on_op = lambda: _main_ioloop and _main_ioloop.add_callback(_op_flush, self.rt)
 
         # Wire status push: rt.on_status → broadcast a FULL status
         # payload (runtime state + devices_summary) to /ws/status

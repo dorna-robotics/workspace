@@ -244,6 +244,10 @@ class Runtime:
         # under the runtime lock — the wired listener schedules the
         # broadcast on the IO loop and returns immediately.
         self.on_status: Optional[Callable[[dict], None]] = None
+        # Sends the rt.op values written so far to the pages now, not at
+        # the server's next flush. Wired by ``RuntimeServer``; for a
+        # writer that keeps its own pace (a watcher: once a photo).
+        self.on_op: Optional[Callable[[], None]] = None
         # Callback signature: (steps_snapshot: list, progress: int) → None.
         # ``progress`` is 0-100 or -1 when not set. Fired on every
         # workflow step (including progress-only updates) so the UI's

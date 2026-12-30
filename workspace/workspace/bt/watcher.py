@@ -80,8 +80,11 @@ class Watchers:
                 w.start()
 
     def publish(self) -> None:
-        """The Watch section's content (rt.op ``watchers``)."""
+        """The Watch section's content (rt.op ``watchers``), sent at once:
+        its outlines lie over the live video."""
         self.rt._op_write({"watchers": [w.shown() for w in self.all]})
+        if self.rt.on_op:
+            self.rt.on_op()
 
     def _get(self, key: str) -> "_Watch":
         w = next((w for w in self.all if w.key == key), None)
