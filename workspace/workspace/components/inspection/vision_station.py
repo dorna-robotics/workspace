@@ -165,6 +165,8 @@ class VisionStation:
         if self.acquisition == "continuous" and not self.fps:
             raise ValueError(f"{label}: a continuous camera needs its photos a second — "
                              f"camera_cfg: stream: {{fps: 10}}")
+        if self.acquisition == "continuous":        # looked at all the time: the camera's channels for that
+            cfg["stream"] = {**cfg["stream"], "live": True}
 
     @property
     def continuous(self) -> bool:
@@ -193,6 +195,12 @@ class VisionStation:
         bytes, the last photo in full, meta)`` — VisionClient.camera_clip."""
         return self._client.camera_clip(self.serial_number, t0, t1, scale=self.photo_scale)
 
+    def view(self, after: float) -> tuple:
+        """A continuous camera's newest picture for a screen, once it is
+        one taken later than ``after``: ``(jpeg bytes, when it was taken)``
+        — VisionClient.camera_view."""
+        return self._client.camera_view(self.serial_number, after)
+
     def add_watch(self, name: str, preset: dict) -> Optional[dict]:
         """Register a watcher's detection (one of that name is replaced)
         -> the area its settings name (``roi:`` with ``corners``), None
@@ -204,12 +212,12 @@ class VisionStation:
         roi = ((reply or {}).get("config") or preset).get("roi") or {}
         return dict(roi) if roi.get("corners") else None
 
-    def watch(self, name: str, after: float, scale: float, roi=None, img: bool = False) -> tuple:
+    def watch(self, name: str, after: float, scale: float, roi=None) -> tuple:
         """The detection ``name`` on this continuous camera's newest photo,
         later than ``after``: ``(results, jpeg or None, meta)`` —
         VisionClient.detection_photo. Out of the server's memory, beside
         every other detection. Raises when it fails; the server stays up."""
-        return self._client.detection_photo(name, after, scale=scale, roi=roi, img=img)
+        return self._client.detection_photo(name, after, scale=scale, roi=roi)
 
     def about(self) -> dict:
         """What this camera is and its optics in effect: ``type``,

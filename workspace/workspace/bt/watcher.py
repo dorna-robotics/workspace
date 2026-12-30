@@ -36,7 +36,6 @@ import threading
 import time
 from typing import Any, List, Optional
 
-PICTURE_S = 1.0         # the section's picture is renewed this often
 RETRY_S = 1.0           # a camera that does not answer is asked again after
 
 AREAS = {"own": "the drawn polygon", "plates": "the fixture plates",
@@ -103,6 +102,14 @@ class Watchers:
         w.set_area(roi)
         return w.camera.preset.get("config")
 
+    def view(self, key: str, after: float) -> tuple:
+        """The section's live picture: the newest one taken later than
+        ``after`` -> (JPEG, when it was taken, the outlines of what is
+        found right now). Waits for it; only who looks asks."""
+        w = self._get(key)
+        jpeg, t = w.camera.view(after)
+        return jpeg, t, w.found
+
     def close(self) -> None:
         for w in self.all:
             w.stop()
@@ -119,7 +126,9 @@ class _Watch(threading.Thread):
         self.camera = watcher.ctx.recipes[watcher.recipe]
         # the operator's choice holds for every run of this launch
         self.on = self.rt.watcher_choice.get(self.key, bool(watcher.on))
-        self.state, self.why, self.img = "starting", "", None   # starting | sim | off | watching | stopped | down
+        self.state, self.why = "starting", ""       # starting | sim | off | watching | stopped | down
+        self.found = []                     # the outlines on the last photo
+        self.told = None                    # what the section was last told
         self.area = None                    # which of AREAS; None = not found yet
         self._find = threading.Event()      # the area is to be found (again)
         self._find.set()
@@ -129,12 +138,12 @@ class _Watch(threading.Thread):
 
     def shown(self) -> dict:
         return {"key": self.key, "name": self.watcher.name, "on": self.on, "state": self.state, "why": self.why,
-                "img": self.img, "size": self.camera.size,
-                "area": self.area, "corners": self.camera.outlines, "own": self.camera.own}
+                "size": self.camera.size, "area": self.area, "corners": self.camera.outlines, "own": self.camera.own}
 
     def _say(self, state: str, why: str = "") -> None:
-        if (state, why) != (self.state, self.why):
-            self.state, self.why = state, why
+        self.state, self.why = state, why
+        if self.shown() != self.told:
+            self.told = self.shown()
             self.owner.publish()
 
     def set_area(self, roi: Optional[dict]) -> None:
@@ -161,9 +170,10 @@ class _Watch(threading.Thread):
             self._say("sim")
             return
         down = None
-        seen, last, pictured = 0, time.time(), 0.0
+        seen, last = 0, time.time()
         while not self._end.is_set():
             if not self.on:
+                self.found = []
                 self._say("off")
                 self._changed.wait()
                 self._changed.clear()
@@ -179,15 +189,14 @@ class _Watch(threading.Thread):
                         raise
                     self.rt.step(f"{self.watcher.name}: watching {AREAS[self.area]}")
                     seen, last = 0, time.time()
-                want = time.time() - pictured >= PICTURE_S
-                results, jpeg, last = self.camera.look(last, img=want)
+                results, jpeg, last = self.camera.look(last)
                 hit = self.watcher.found(results)
             except Exception as ex:
                 if self._end.is_set():
                     return
                 if down is None:
                     self.rt.step(f"{self.watcher.name}: NOT watching. {ex}", level="warning")
-                down, seen, last = str(ex), 0, time.time()
+                down, seen, last, self.found = str(ex), 0, time.time(), []
                 self._say("down", down)
                 self._end.wait(RETRY_S)
                 continue
@@ -195,16 +204,12 @@ class _Watch(threading.Thread):
                 down = None
                 self.rt.step(f"{self.watcher.name}: watching again")
             seen = seen + 1 if hit and self.rt.may_halt else 0
-            if want:
-                pictured = time.time()
-                self.img = self.rt.asset(f"watcher_{self.key}", jpeg)
-                self.stopped = self.stopped and not self.rt.may_halt
-                self.state, self.why = "stopped" if self.stopped else "watching", ""
-                self.owner.publish()
+            self.found = [r["corners"] for r in results if r.get("corners")]
+            self.stopped = self.stopped and not self.rt.may_halt
+            self._say("stopped" if self.stopped else "watching")
             if seen >= self.camera.confirm and self.on:
                 seen = 0
                 if self.rt.halt_robot(self.watcher.title, self.watcher.text, img=jpeg,
                                       watcher=self.key, camera=self.camera.camera.name, found=results, photo_t=last):
                     self.stopped = True
-                    self.state = "stopped"
-                    self.owner.publish()
+                    self._say("stopped")

@@ -1399,6 +1399,8 @@ html:not(.ai-ready) .gh-ask { display: none; }
 .wt-pic { position: relative; border-radius: var(--radius-md); overflow: hidden; background: var(--surface2);
   width: min(100cqw, 100cqh * var(--wt-ratio, 1.333)); aspect-ratio: var(--wt-ratio, 1.333); }
 .wt-pic img, .wt-pic video { display: block; width: 100%; height: 100%; transition: filter var(--motion-med) var(--ease); }
+.wt-found { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wt-found polygon { fill: none; stroke: var(--amber); stroke-width: 3; vector-effect: non-scaling-stroke; }
 .wt-stage.still .wt-pic img { filter: grayscale(0.6) brightness(0.55); }
 .wt-stage.empty .wt-pic { display: none; }
 .wt-none { display: none; max-width: 340px; text-align: center; color: var(--muted); font-size: var(--text-md); line-height: 1.45; }

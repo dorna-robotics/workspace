@@ -1130,20 +1130,42 @@ const _wtFolded = new Set();                // "live" | "stops"
 const _wtSig = {};
 const _wtPut = (id, html) => { if (_wtSig[id] !== html) { _wtSig[id] = html; $(id).innerHTML = html; } };
 const _wtBase = () => (_devicesUrl || "").replace(/\/$/, "");
-let _wtSrc = null, _wtLoading = false;      // the newest picture there is; one is on its way
-// One picture at a time, then the newest there is by then: on a slow
-// network the pictures come slower, never not at all.
-function _wtPicture(src) {
-  _wtSrc = src;
+// THE LIVE PICTURE: one after the other, each the newest there is by then
+// (GET /watch/<watcher>?after=<when the last one was taken>). On a slow
+// network they come slower, never late. Only while somebody looks.
+let _wtOn = null;               // the watcher whose picture is on the stage
+let _wtFound = [];              // the outlines of what is found on it
+let _wtPlaying = false;
+const _wtPlays = () => !document.hidden && _wtShown() && !_wtEdit && !["sim", "down"].includes(_wtLive()?.state) ? _wtLive() : null;
+async function _wtPlay() {
+  if (_wtPlaying) return;
+  _wtPlaying = true;
   const img = $("wtImg");
-  if (_wtLoading || !src || img.getAttribute("src") === src) return;
-  _wtLoading = true;
-  img.src = src;
+  let taken = 0;
+  for (let w; (w = _wtPlays()); ) {
+    if (_wtOn !== w.key) taken = 0;
+    try {
+      const r = await fetch(`${_wtBase()}/watch/${w.key}?after=${taken}`);
+      if (!r.ok) throw new Error(r.status);
+      const url = URL.createObjectURL(await r.blob()), old = img.src;
+      if (_wtPlays()?.key !== w.key) { URL.revokeObjectURL(url); continue; }
+      img.src = url;
+      await img.decode().catch(() => {});
+      if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+      taken = r.headers.get("X-Taken");
+      _wtFound = JSON.parse(r.headers.get("X-Found"));
+      if (_wtOn !== w.key) { _wtOn = w.key; renderWatch(); } else _wtMarks();
+    } catch { await new Promise(done => setTimeout(done, 1000)); }
+  }
+  _wtPlaying = false;
 }
-for (const done of ["load", "error"]) $("wtImg").addEventListener(done, () => {
-  _wtLoading = false;
-  if (_wtShown()) _wtPicture(_wtSrc);
-});
+document.addEventListener("visibilitychange", () => _wtPlay());
+function _wtMarks() {
+  const size = _wtLive()?.size, svg = $("wtFound");
+  if (size) svg.setAttribute("viewBox", `0 0 ${size[0]} ${size[1]}`);
+  const html = size && !_wtEdit ? _wtFound.map(c => `<polygon points="${c.map(p => p.join(",")).join(" ")}"/>`).join("") : "";
+  if (svg.innerHTML !== html) svg.innerHTML = html;
+}
 const _wtShown = () => _pendantMode && _pendantTab === "watch";
 const _wtLive = () => (_opValues.watchers || []).find(w => `w:${w.key}` === _wtSel) || null;
 const _wtStop = () => _wtStops.find(s => `s:${s.t}` === _wtSel) || null;
@@ -1159,7 +1181,7 @@ const WT_STATE = {
   starting: ["off", "Starting", "Finding the area to watch.", "Waiting for the first picture."],
   watching: ["ok", "Watching", "", "Waiting for the first picture."],
   stopped: ["warn", "Stopped the robot", "", ""],
-  off: ["off", "Off", "Nothing is watched. A new launch switches it on again.", "Switched off before the first picture."],
+  off: ["off", "Off", "Nothing is watched. A new launch switches it on again.", "Waiting for the first picture."],
   down: ["bad", "Not watching", "", "No picture: the camera does not answer."],
   sim: ["sim", "Simulation", "", "The camera is simulated: nothing is watched."],
 };
@@ -1215,11 +1237,13 @@ function renderWatch() {
 function _wtDrawLive(w) {
   const [cls, word, says, none] = WT_STATE[w.state];
   const stage = $("wtStage");
-  stage.classList.toggle("empty", !w.img);
+  const pictured = _wtOn === w.key;
+  stage.classList.toggle("empty", !pictured);
   stage.classList.toggle("still", w.state === "off" || w.state === "down");
   $("wtNone").textContent = none;
   if (w.size) stage.style.setProperty("--wt-ratio", (w.size[0] / w.size[1]).toFixed(4));
-  if (w.img && !_wtEdit) _wtPicture(_wtBase() + w.img);
+  _wtPlay();
+  _wtMarks();
   _wtLayer.draw();
 
   const n = _wtEdit?.corners.length;
@@ -1228,7 +1252,7 @@ function _wtDrawLive(w) {
       <button class="btn" data-wt-do="clear"${n ? "" : " disabled"}>Clear all</button>
       <button class="btn btn-primary" data-wt-do="save"${n >= 3 ? "" : " disabled"}>${icon('<polyline points="20 6 9 17 4 12"/>')}Save polygon</button>`
     : (w.state === "sim" ? "" : `${w.area === "own" ? `<button class="btn" data-wt-do="plates">Use the fixture plates</button>` : ""}
-      <button class="btn" data-wt-do="edit"${w.img && w.size ? "" : " disabled"}>${icon('<path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/>')}Edit polygon</button>`)
+      <button class="btn" data-wt-do="edit"${pictured && w.size ? "" : " disabled"}>${icon('<path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/>')}Edit polygon</button>`)
       + `<label class="switch" title="Switch ${escAttr(w.name)} on or off"><input type="checkbox" data-wt-on aria-label="${escAttr(w.name)}"${w.on ? " checked" : ""}></label>`;
   _wtPut("wtTop", `<div class="dv-hd"><h2>${escHtml(w.name)}</h2>
       <div class="meta"><span class="pill ${cls}"><span class="dot ${cls}"></span>${word}</span></div></div><div class="spacer"></div><div class="wt-acts">${buttons}</div>`);

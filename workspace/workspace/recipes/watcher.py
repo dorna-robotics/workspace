@@ -62,11 +62,16 @@ class WatcherCamera(Recipe):
         self.area = {"corners": found[0]["outlines"], "crop": True}
         return "plates"
 
-    def look(self, after: float, img: bool = False):
+    def look(self, after: float):
         """The newest photo, later than ``after`` -> (what was found, the
-        picture with it drawn in — a JPEG, None when nothing was found and
-        ``img`` is False —, when it was taken)."""
+        picture with it drawn in — a JPEG, None when nothing was found —,
+        when it was taken)."""
         found, jpeg, meta = self.camera.vision.watch(self.detection_name, after, scale=self.SCALE,
-                                                     roi=self.area, img=img)
+                                                     roi=self.area)
         self.size, self.outlines = meta["size"], meta["area"]
         return found, jpeg, meta["t"]
+
+    def view(self, after: float) -> tuple:
+        """The newest picture for the live view, later than ``after`` ->
+        (a JPEG, when it was taken)."""
+        return self.camera.vision.view(after)
