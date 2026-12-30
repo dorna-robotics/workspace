@@ -4,6 +4,7 @@ import logging
 from mergedeep import merge
 import hashlib
 import json
+import importlib
 import math
 import os
 from pathlib import Path
@@ -242,6 +243,9 @@ class Core:
 
         # planner
         self.planner = Planner()
+        # chain_prm's timing library takes a second or two to load: now, in
+        # the background, and not in front of the first chain of a run
+        threading.Thread(target=importlib.import_module, args=("toppra",), daemon=True).start()
 
         self.planner.update(
             aux_dir=[[1, 0, 0], [0, 0, 0]],
@@ -4827,49 +4831,12 @@ class Core:
 
         ``internal=False``: the bench too. Use this to ask "is this pose
         free?" for a pose out in the open."""
-        scene = []
-        tool = []
-        link_boxes = []
-        padding = 0
-        if hasattr(self.workspace, "compute_collision_boxes"):
-            world_boxes, tool_boxes, link_boxes = self.workspace.compute_collision_boxes(padding)
-            for box in world_boxes:
-                try:
-                    pose = box["pose"]
-                    scale = box["scale"]
-                    scene.append(
-                        Planner.create_cube(pose, [scale[0], scale[1], scale[2]])
-                    )
-                except Exception:
-                    # If a malformed box slips through, skip it rather than failing the whole move
-                    continue
-
-            for box in tool_boxes:
-                try:
-                    pose = box["pose"]
-                    scale = box["scale"]
-                    tool.append(
-                        Planner.create_cube(pose, [scale[0], scale[1], scale[2]])
-                    )
-                except Exception:
-                    # If a malformed box slips through, skip it rather than failing the whole move
-                    continue
-
-        #print("world box: ", world_boxes)
-        #print("tool box: ", tool_boxes)
-        # -------------------------
-        # Planner update args
-        # -------------------------
-        # base_in_world is derived from the rail_base pose in world coordinates.
-        # If no rail exists, fall back to robot_A0 (robot base link).
-        base_solid = self.rail_base
-
+        world_boxes, tool_boxes, link_boxes = self.workspace.compute_collision_boxes(0)
         base_in_world = self._planner_base()
-
         self.planner.update(
-            scene=scene,
-            gripper=tool,
-            base_in_world=list(base_in_world),
+            scene=[] if internal else self._boxes_to_cubes(world_boxes),
+            gripper=self._boxes_to_cubes(tool_boxes),
+            base_in_world=base_in_world,
             link_boxes=self._link_boxes_to_cubes(link_boxes, base_in_world),
         )
 
@@ -4893,16 +4860,16 @@ class Core:
 # (j3..j5) + rail interpolation, nearest-branch closed-form IK chained
 # point to point.
 
-_PI = np.pi
-_PI2 = np.pi / 2.0
+_PI = math.pi
+_PI2 = math.pi / 2.0
 
 _DORNA_TA_DH = {
-    "a":     np.array([0.0, 80.0, 210.0, 0.0, 0.0, 0.0, 0.0], dtype=float),
-    "d":     np.array([230.018, 0.0, 0.0, 41.80, 175.0, -89.0, 35.0], dtype=float),
-    "alpha": np.array([0.0, _PI2, 0.0, _PI2, _PI2, _PI2, 0.0], dtype=float),
-    "delta": np.array([0.0, 0.0, 0.0, _PI2, _PI, _PI, 0.0], dtype=float),
-    "limit_n": np.array([-185.0, -150.0, -160.0, -175.0, -185.0, -180.0], dtype=float),
-    "limit_p": np.array([ 175.0,  210.0,  200.0,  185.0,  175.0,  180.0], dtype=float),
+    "a":     [0.0, 80.0, 210.0, 0.0, 0.0, 0.0, 0.0],
+    "d":     [230.018, 0.0, 0.0, 41.80, 175.0, -89.0, 35.0],
+    "alpha": [0.0, _PI2, 0.0, _PI2, _PI2, _PI2, 0.0],
+    "delta": [0.0, 0.0, 0.0, _PI2, _PI, _PI, 0.0],
+    "limit_n": [-185.0, -150.0, -160.0, -175.0, -185.0, -180.0],
+    "limit_p": [ 175.0,  210.0,  200.0,  185.0,  175.0,  180.0],
 }
 
 
@@ -4912,19 +4879,22 @@ def _dh_T_i(joint, i):
     ai    = _DORNA_TA_DH["a"][i]
     di    = _DORNA_TA_DH["d"][i]
 
-    ct = np.cos(joint + delta)
-    st = np.sin(joint + delta)
-    ca = np.cos(alpha)
-    sa = np.sin(alpha)
+    ct = math.cos(joint + delta)
+    st = math.sin(joint + delta)
+    ca = math.cos(alpha)
+    sa = math.sin(alpha)
 
-    res = np.array([
+    return [
         [ ct,     -st * ca,  st * sa,  ai * ct],
         [ st,      ct * ca, -ct * sa,  ai * st],
         [ 0.0,          sa,       ca,      di ],
         [ 0.0,         0.0,      0.0,     1.0 ]
-    ], dtype=float)
+    ]
 
-    return res
+
+def _mat_mul(A, B):
+    """A @ B for 4x4 nested lists: at this size numpy's overhead is the cost."""
+    return [[r[0]*B[0][k] + r[1]*B[1][k] + r[2]*B[2][k] + r[3]*B[3][k] for k in range(4)] for r in A]
 
 
 def _solve_cs_equation(aa, bb, cc, i):
@@ -4939,7 +4909,7 @@ def _solve_cs_equation(aa, bb, cc, i):
         s1 = -aa / cc
         if abs(s1) > 1.0:
             return None
-        c1 = np.sqrt(1.0 - s1 * s1)
+        c1 = math.sqrt(1.0 - s1 * s1)
         if i == 1:
             c1 = -c1
         return c1, s1
@@ -4947,15 +4917,15 @@ def _solve_cs_equation(aa, bb, cc, i):
         c1 = -aa / bb
         if abs(c1) > 1.0:
             return None
-        s1 = np.sqrt(1.0 - c1 * c1)
+        s1 = math.sqrt(1.0 - c1 * c1)
         if i == 1:
             s1 = -s1
         return c1, s1
 
     if i == 0:
-        c1 = (-aa * bb + np.sqrt(delta)) / (bb * bb + cc * cc)
+        c1 = (-aa * bb + math.sqrt(delta)) / (bb * bb + cc * cc)
     else:
-        c1 = (-aa * bb - np.sqrt(delta)) / (bb * bb + cc * cc)
+        c1 = (-aa * bb - math.sqrt(delta)) / (bb * bb + cc * cc)
 
     s1 = -(aa + bb * c1) / cc
 
@@ -4968,7 +4938,7 @@ def _clamp(x, lo, hi):
 
 def _wrap_to_limits(q, qmin, qmax):
     # shift by 2π until within [qmin, qmax)
-    two_pi = 2.0 * np.pi
+    two_pi = 2.0 * math.pi
     while q >= qmax:
         q -= two_pi
     while q < qmin:
@@ -4979,14 +4949,13 @@ def _wrap_to_limits(q, qmin, qmax):
 def _angle_distance(a, b):
     # shortest angular distance between angles a and b (radians)
     d = a - b
-    d = (d + np.pi) % (2.0 * np.pi) - np.pi
+    d = (d + math.pi) % (2.0 * math.pi) - math.pi
     return d
 
 
 def _joint_space_distance(q, qref):
     # simple Euclidean norm of wrapped angular differences over 6 joints
-    diffs = [_angle_distance(q[k], qref[k]) for k in range(6)]
-    return float(np.linalg.norm(diffs))
+    return math.sqrt(sum(_angle_distance(q[k], qref[k]) ** 2 for k in range(6)))
 
 
 # ── cmove: the firmware's circle (server/motion.cpp createCircle /
@@ -5112,25 +5081,13 @@ def _fw_xyzj(xyz, joints):
 def _xyzj_to_joints(xyzj, curJoints, tool_pose, kinematic):
 
     T_tool = dorna2.pose.xyzabc_to_T(tool_pose)
-    T345 = np.eye(4)
-    temp1 = None
-    temp2 = None
+    xyz = [float(xyzj[0]), float(xyzj[1]), float(xyzj[2])]
+    j345 = [math.radians(v) for v in xyzj[3:6]]
+    T345 = _mat_mul(_mat_mul(_mat_mul(_dh_T_i(j345[0], 4), _dh_T_i(j345[1], 5)), _dh_T_i(j345[2], 6)), T_tool)
 
-    xyz = np.array([xyzj[0], xyzj[1], xyzj[2]], dtype=float)
-    j345 = np.deg2rad([xyzj[3], xyzj[4], xyzj[5]])
-
-    for i in range(4, 8):
-        if i < 7:
-            temp1 = _dh_T_i(j345[i - 4], i)
-        else:
-            temp1 = T_tool
-        temp2 = T345.copy()
-        T345 = temp2 @ temp1
-
-    lx = T345[0, 3]
-    ly = T345[2, 3]
-    lz = T345[1, 3]
-    lxy = np.sqrt(lx * lx + ly * ly)
+    lx = T345[0][3]
+    ly = T345[2][3]
+    lxy = math.sqrt(lx * lx + ly * ly)
 
     j0 = 0.0
     j1 = 0.0
@@ -5147,15 +5104,15 @@ def _xyzj_to_joints(xyzj, curJoints, tool_pose, kinematic):
     d6 = _DORNA_TA_DH["d"][5]
     d7 = _DORNA_TA_DH["d"][6]
 
-    jointMin_ = np.deg2rad(_DORNA_TA_DH["limit_n"][:6])
-    jointMax_ = np.deg2rad(_DORNA_TA_DH["limit_p"][:6])
+    jointMin_ = [math.radians(v) for v in _DORNA_TA_DH["limit_n"]]
+    jointMax_ = [math.radians(v) for v in _DORNA_TA_DH["limit_p"]]
 
     num_res = 0
     res = []
 
-    rhoxyz = float(np.hypot(xyz[0], xyz[1]))
+    rhoxyz = math.hypot(xyz[0], xyz[1])
     nz = xyz[2] - d1
-    lz = T345[1, 3] + d4
+    lz = T345[1][3] + d4
 
     T00, T01, T02, T03 = T_tool[0][0], T_tool[0][1], T_tool[0][2], T_tool[0][3]
     T10, T11, T12, T13 = T_tool[1][0], T_tool[1][1], T_tool[1][2], T_tool[1][3]
@@ -5163,18 +5120,18 @@ def _xyzj_to_joints(xyzj, curJoints, tool_pose, kinematic):
 
     for idx_j0 in range(2):
         for idx_j2 in range(2):
-            j0 = np.arctan2(xyz[1], xyz[0])
+            j0 = math.atan2(xyz[1], xyz[0])
 
             if abs(rhoxyz) < abs(lz):
                 continue
-            nxy = np.sqrt(rhoxyz * rhoxyz - lz * lz)
+            nxy = math.sqrt(rhoxyz * rhoxyz - lz * lz)
 
-            dj0 = np.arctan2(lz, nxy)
+            dj0 = math.atan2(lz, nxy)
 
             if (idx_j0 % 2) == 0:
                 j0 += dj0
             else:
-                j0 += -dj0 + np.pi
+                j0 += -dj0 + math.pi
 
             j0 = _wrap_to_limits(j0, jointMin_[0], jointMax_[0])
 
@@ -5182,14 +5139,14 @@ def _xyzj_to_joints(xyzj, curJoints, tool_pose, kinematic):
                 nxy = -nxy
 
             nxy += -a2
-            dis = float(np.hypot(nxy, nz))
+            dis = math.hypot(nxy, nz)
 
-            if dis > a3 + lxy + 1e-5:
+            if dis > a3 + lxy + 1e-5 or dis == 0.0:
                 continue
 
-            j1 = np.arctan2(nz, nxy)
+            j1 = math.atan2(nz, nxy)
             arg = (a3 * a3 + dis * dis - lxy * lxy) / (2.0 * a3 * dis)
-            phi = np.arccos(_clamp(arg, -1.0, 1.0))
+            phi = math.acos(_clamp(arg, -1.0, 1.0))
 
             if idx_j2 == 0:
                 j1 += phi
@@ -5200,13 +5157,13 @@ def _xyzj_to_joints(xyzj, curJoints, tool_pose, kinematic):
 
             for idx_j3 in range(2):
                 cj2_sj2 = _solve_cs_equation(
-                    d1 + a3 * np.sin(j1) - xyz[2],
-                    np.sin(j1) * (d5 + (d7 + T23) * np.cos(j4) - T03 * np.cos(j5) * np.sin(j4) + T13 * np.sin(j4) * np.sin(j5))
-                    + np.cos(j1) * (-np.sin(j3) * (d6 + T13 * np.cos(j5) + T03 * np.sin(j5))
-                    + np.cos(j3) * (T03 * np.cos(j4) * np.cos(j5) + (d7 + T23) * np.sin(j4) - T13 * np.cos(j4) * np.sin(j5))),
-                    np.cos(j1) * (d5 + (d7 + T23) * np.cos(j4) - T03 * np.cos(j5) * np.sin(j4) + T13 * np.sin(j4) * np.sin(j5))
-                    + np.sin(j1) * (np.sin(j3) * (d6 + T13 * np.cos(j5) + T03 * np.sin(j5))
-                    - np.cos(j3) * (T03 * np.cos(j4) * np.cos(j5) + (d7 + T23) * np.sin(j4) - T13 * np.cos(j4) * np.sin(j5))),
+                    d1 + a3 * math.sin(j1) - xyz[2],
+                    math.sin(j1) * (d5 + (d7 + T23) * math.cos(j4) - T03 * math.cos(j5) * math.sin(j4) + T13 * math.sin(j4) * math.sin(j5))
+                    + math.cos(j1) * (-math.sin(j3) * (d6 + T13 * math.cos(j5) + T03 * math.sin(j5))
+                    + math.cos(j3) * (T03 * math.cos(j4) * math.cos(j5) + (d7 + T23) * math.sin(j4) - T13 * math.cos(j4) * math.sin(j5))),
+                    math.cos(j1) * (d5 + (d7 + T23) * math.cos(j4) - T03 * math.cos(j5) * math.sin(j4) + T13 * math.sin(j4) * math.sin(j5))
+                    + math.sin(j1) * (math.sin(j3) * (d6 + T13 * math.cos(j5) + T03 * math.sin(j5))
+                    - math.cos(j3) * (T03 * math.cos(j4) * math.cos(j5) + (d7 + T23) * math.sin(j4) - T13 * math.cos(j4) * math.sin(j5))),
                     idx_j3
                 )
 
@@ -5214,7 +5171,7 @@ def _xyzj_to_joints(xyzj, curJoints, tool_pose, kinematic):
                     continue
 
                 cj2, sj2 = cj2_sj2
-                j2 = np.arctan2(sj2, cj2)
+                j2 = math.atan2(sj2, cj2)
                 j2 = _wrap_to_limits(j2, jointMin_[2], jointMax_[2])
 
                 res.append([j0, j1, j2, j3, j4, j5])
@@ -5223,19 +5180,13 @@ def _xyzj_to_joints(xyzj, curJoints, tool_pose, kinematic):
     best_ans_idx = -1
     best_ans_dis = 1e9
 
-    current_joint = np.deg2rad([
-        curJoints[0], curJoints[1], curJoints[2],
-        curJoints[3], curJoints[4], curJoints[5]
-    ])
+    current_joint = [math.radians(v) for v in curJoints[:6]]
 
+    kinematic.set_tcp_xyzabc(tool_pose)
     for i in range(num_res):
 
-        kinematic.set_tcp_xyzabc(tool_pose)
-        xyz_tmp = kinematic.fw(np.rad2deg(res[i]))
-
-        res_xyz = np.array([xyz_tmp[0] - xyz[0], xyz_tmp[1] - xyz[1], xyz_tmp[2] - xyz[2]], dtype=float)
-        l = float(res_xyz @ res_xyz)
-        if l > 1e-4:
+        T = kinematic.fw_base(res[i])
+        if (T[0, 3] - xyz[0]) ** 2 + (T[1, 3] - xyz[1]) ** 2 + (T[2, 3] - xyz[2]) ** 2 > 1e-4:
             continue
 
         dis_to_current = _joint_space_distance(res[i], current_joint)
@@ -5248,18 +5199,9 @@ def _xyzj_to_joints(xyzj, curJoints, tool_pose, kinematic):
         return None
 
     out = np.zeros(8, dtype=float)
-    out[:6] = np.rad2deg(res[best_ans_idx][:6])
+    out[:6] = np.rad2deg(res[best_ans_idx])
     out[6] = xyzj[6]
     out[7] = xyzj[7]
-
-    # we do a sanity check on the ouput.
-    # first we find the x,y,z of the output joints
-    kinematic.set_tcp_xyzabc(tool_pose)
-    fk = kinematic.fw(out[:6])
-    dx = fk[0] - xyzj[0]
-    dy = fk[1] - xyzj[1]
-    dz = fk[2] - xyzj[2]
-    err = math.sqrt(dx*dx + dy*dy + dz*dz)
     return out
 
 
@@ -5423,7 +5365,7 @@ def blend_path_points(kinematic, points, junctions, radius, tool_pose=[0, 0, 0, 
                 continue  # arc cuts into an obstacle — keep the corner
 
         pts = pts[:ia] + blend_pts + pts[ib + 1:]
-        X = [fk_xyz(p) for p in pts]
+        X = X[:ia] + [fk_xyz(p) for p in blend_pts] + X[ib + 1:]
 
     return pts
 

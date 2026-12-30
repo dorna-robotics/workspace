@@ -45,10 +45,13 @@ class Display:
         # threading / state
         self._thread = None
         self._stop_event = threading.Event()
-        self._state_lock = threading.RLock()  # protects _inflight/_pending
+        # held while a message is handed to the socket too: they leave in the
+        # order they were made, whichever thread sends
+        self._state_lock = threading.RLock()
 
-        # backpressure
-        self._inflight = False
+        # backpressure: how many messages the viewer server has not confirmed
+        # yet, and what waits until it confirms one
+        self._inflight = 0
         self._pending = None
 
         # what the viewer has been sent: every pose up to this pass of the
@@ -84,7 +87,7 @@ class Display:
             # a frame on its way when the last connection broke is never
             # acknowledged: start clean, with the whole scene
             with self._state_lock:
-                self._inflight, self._pending = False, None
+                self._inflight, self._pending = 0, None
             self.send_snapshot()
 
         @self.sio.event
@@ -378,6 +381,11 @@ class Display:
     # ----------------------------------------------------
     # Emit with backpressure
     # ----------------------------------------------------
+    # Two on their way: a confirmation a little later than one period does
+    # not cost a picture, and a server that falls behind still stops the
+    # sender instead of filling its queue.
+    IN_FLIGHT = 2
+
     def _emit_update(self, payload: dict):
         if not payload:
             return
@@ -386,7 +394,7 @@ class Display:
             return
 
         with self._state_lock:
-            if self._inflight:
+            if self._inflight >= self.IN_FLIGHT or self._pending is not None:
                 # MERGE into the pending payload (key-wise, newest spec per
                 # key wins) instead of replacing it. Replacing dropped the
                 # one-shot ``{delete: true}`` markers whenever two scene
@@ -400,10 +408,11 @@ class Display:
                 else:
                     self._pending = payload
                 return
-            self._inflight = True
-        self._send(payload)
+            self._send(payload)
 
     def _send(self, payload):
+        """Hand one message over. Callers hold ``_state_lock``."""
+        self._inflight += 1
         t_emit = time.perf_counter()
         n_objects = len(payload)
 
@@ -414,12 +423,10 @@ class Display:
                 self._lag_line(f"the ack for a {n_objects}-object frame arrived after {ack_ms:.0f} ms "
                                f"(viewer server slow, or this process too busy to read it)")
             with self._state_lock:
-                next_payload, self._pending = self._pending, None
-                # what waited goes next, before anything newer: the line
-                # stays taken until it is out
-                self._inflight = next_payload is not None
-            if next_payload is not None:
-                self._send(next_payload)
+                self._inflight -= 1
+                if self._pending is not None:       # goes before anything newer
+                    waited, self._pending = self._pending, None
+                    self._send(waited)
 
         self.sio.emit("upstream_update", payload, callback=ack_cb)
 
@@ -458,12 +465,12 @@ class Display:
                     f"frame loop late by {late_ms:.0f} ms (its own build took {build:.0f} ms"
                     + (", while waiting for the viewer server's ack" if waited else "")
                     + f") — busy: {busy_threads(exclude_ident=me)}")
-            prev_waited = self._inflight
+            prev_waited = self._inflight >= self.IN_FLIGHT
             prev_build_ms = 0.0
             try:
                 with self.workspace._scene_lock:    # read and handed over as one: see send_snapshot
                     # asked in here: a frame never lands on a snapshot that waits
-                    if not self._inflight and self.sio.connected:
+                    if self._inflight < self.IN_FLIGHT and self._pending is None and self.sio.connected:
                         frame = self._build_pose_frame()
                         prev_build_ms = (time.perf_counter() - t_start) * 1000.0
                         if frame:  # delta: skip emit if nothing changed

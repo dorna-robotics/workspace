@@ -45,6 +45,30 @@ def abc_of(R):
     return out
 
 
+def rmat_of(abc):
+    """``dorna2.pose.abc_to_rmat`` for many at once: (k, 3) -> (k, 3, 3)."""
+    deg = np.linalg.norm(abc, axis=1)
+    still = deg < 1e-12
+    u = abc / np.where(still, 1.0, deg)[:, None]
+    ct, st = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    x, y, z = u.T
+    K = np.zeros((len(abc), 3, 3))
+    K[:, 0, 1], K[:, 0, 2], K[:, 1, 2] = -z, y, -x
+    K[:, 1, 0], K[:, 2, 0], K[:, 2, 1] = z, -y, x
+    R = ct[:, None, None] * np.eye(3) + (1.0 - ct)[:, None, None] * (u[:, :, None] * u[:, None, :]) + st[:, None, None] * K
+    R[still] = np.eye(3)
+    return R
+
+
+def poses_in(frames, local):
+    """Where ``local`` poses stand, each in its own frame: k 4x4 and k
+    [x, y, z, a, b, c] -> k lists [x, y, z, a, b, c]."""
+    frames, local = np.asarray(frames, dtype=float), np.asarray(local, dtype=float)
+    R, p = frames[:, :3, :3], frames[:, :3, 3]
+    xyz = p + (R @ local[:, :3, None])[:, :, 0]
+    return np.concatenate([xyz, abc_of(R @ rmat_of(local[:, 3:]))], axis=1).tolist()
+
+
 class ScenePoses:
     def __init__(self, components):
         self._components = components       # the workspace's live dict

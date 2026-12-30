@@ -7,7 +7,8 @@ Uses examples/shaker with 600 more tubes. Proves, in seconds and without a robot
     nobody told, the next pass has every solid where dorna2's own walk up the
     tree puts it, and solid._world_T is set on all of them
   - a pass reports the solids that moved and no others
-  - abc_of is dorna2's rmat_to_abc, at 0 and 180 degrees too
+  - abc_of / rmat_of are dorna2's rmat_to_abc / abc_to_rmat for many at once,
+    at 0 and 180 degrees too, and poses_in is a pose in a frame
   - a solid whose rack was removed stays where it was
   - with threads attaching, adding, removing and moving the arm at once, and
     the connection lost on the way, the viewer ends with exactly the scene
@@ -16,7 +17,7 @@ import copy, os, queue, random, sys, threading, time
 import numpy as np, yaml
 from dorna2.pose import T_to_xyzabc, xyzabc_to_T, rmat_to_abc, abc_to_rmat
 from workspace.display import Display
-from workspace.scene_poses import abc_of
+from workspace.scene_poses import abc_of, poses_in, rmat_of
 from workspace.workspace import Workspace
 
 EX = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "examples", "shaker")
@@ -76,6 +77,11 @@ ok("solid._world_T is set, and is the pass's own, on every solid", unset == 0, u
 R = np.array([abc_to_rmat(v) for v in ([0, 0, 0], [180, 0, 0], [0, 180, 0], [0, 0, 180], [0, 127.27922061, 127.27922061], [0, 0, 179.9999], [1e-7, 0, 0],
               *[[rng.uniform(-170, 170) / 1.8 for _ in range(3)] for _ in range(300)])])
 ok("abc_of is dorna2's rmat_to_abc", max(np.abs(a - np.array(rmat_to_abc(r))).max() for a, r in zip(abc_of(R), R)) < 1e-9)
+local = np.concatenate([np.array([[rng.uniform(-500, 500) for _ in range(3)] for _ in R]), abc_of(R)], axis=1)
+frames = [np.array(xyzabc_to_T([rng.uniform(-900, 900) for _ in range(3)] + [rng.uniform(-100, 100) for _ in range(3)])) for _ in R]
+frames[0], local[0] = np.eye(4), 0.0
+ok("rmat_of is dorna2's abc_to_rmat", max(np.abs(a - abc_to_rmat(p[3:])).max() for a, p in zip(rmat_of(local[:, 3:]), local)) < 1e-12)
+ok("poses_in is a pose in a frame", max(np.abs(np.array(xyzabc_to_T(a)) - T @ np.array(xyzabc_to_T(list(p)))).max() for a, T, p in zip(poses_in(frames, local), frames, local)) < 1e-9)
 
 # ── a rack goes, its item stays standing ──
 base = cfg["attach"]["parent_name"]

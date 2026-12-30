@@ -6,10 +6,10 @@ from pathlib import Path
 from workspace.display import Display
 from workspace.components import factory as comp_factory
 from workspace.runtime import Runtime
-from workspace.scene_poses import ScenePoses
+from workspace.scene_poses import ScenePoses, poses_in
 from workspace.devices import MQTTOrchestrator, component_device_ids
 from workspace.devices.component_contract import component_device_claim
-from dorna2.pose import T_to_xyzabc, xyzabc_to_T, inv_T
+from dorna2.pose import inv_T
 
 
 def _simulate_all(project_dir) -> bool:
@@ -524,6 +524,7 @@ class Workspace:
         collision_world = []
         collision_flange = []
         collision_link = []
+        entries, frames, local = [], [], []     # every box, posed in one go at the end
 
         def _parent_solid(s):
             if s is None:
@@ -659,45 +660,28 @@ class Workspace:
                     if _is_descendant_of(solid, tool_load_solid):
                         continue
 
+                # in the flange's frame for the tool and its load; at its
+                # world pose for the rest, a robot link's own included
+                in_flange = downstream and T_world_flange is not None
+                frame = T_world_flange @ T_solid_world if in_flange else T_solid_world
                 for box in boxes:
-                    T_box_local = xyzabc_to_T(box["pose"])
-                    T_box_world = T_solid_world @ T_box_local
-
-                    if downstream and (T_world_flange is not None):
-                        # Pose in flange frame: T_flange^-1 * T_box_world
-                        T_box_flange = T_world_flange @ T_box_world
-                        pose_out = T_to_xyzabc(T_box_flange)
-                        collision_flange.append({
-                            "pose": pose_out,
-                            "scale": pad(box),
-                            "componentName": comp_name,
-                            "solidName": solid_name,
-                            "frame": "flange",
-                        })
+                    entry = {"pose": None, "scale": pad(box), "componentName": comp_name, "solidName": solid_name}
+                    if in_flange:
+                        entry["frame"] = "flange"
+                        collision_flange.append(entry)
                     elif link_solid is not None:
-                        # Rides a robot link: world pose NOW, plus which link
-                        collision_link.append({
-                            "pose": T_to_xyzabc(T_box_world),
-                            "scale": pad(box),
-                            "componentName": comp_name,
-                            "solidName": solid_name,
-                            "frame": "link",
-                            "link_solid": link_solid,
-                        })
+                        entry.update(frame="link", link_solid=link_solid)
+                        collision_link.append(entry)
                     else:
-                        # Pose in world frame (old behavior)
-                        pose_out = T_to_xyzabc(T_box_world)
-                        entry = {
-                            "pose": pose_out,
-                            "scale": pad(box),
-                            "componentName": comp_name,
-                            "solidName": solid_name,
-                            "frame": "world",
-                        }
-                        if isinstance(box.get("pose"), (list, tuple)):
-                            entry["poseLocal"] = list(box["pose"])
+                        entry.update(frame="world", poseLocal=list(box["pose"]))
                         collision_world.append(entry)
+                    entries.append(entry)
+                    frames.append(frame)
+                    local.append(box["pose"])
 
+        if entries:
+            for entry, pose in zip(entries, poses_in(frames, local)):
+                entry["pose"] = pose
         return collision_world, collision_flange, collision_link
 
     def stop(self):
