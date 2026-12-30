@@ -5856,16 +5856,17 @@ class SimulationAPI:
         # Digital output states — recorded so the approach-IO barrier's
         # pin verification runs identically in sim and real.
         self._outputs = [0] * 16
+        self._halts = 0           # halts so far: a motion ends when one comes while it plays
 
     def joint(self):
         return self.joints[:]
 
     def halt(self, accel=None, **kwargs):
-        """Real-SDK compatibility (dorna2.halt): the sim executes every
-        motion to completion serially, so by the time a caller can
-        issue halt there is nothing in flight — acknowledge and move
-        on. Lets scan-while-moving flows (BarcodeReader.code_rotate
-        continuous mode) run the same call sequence in sim and real."""
+        """Stop the motion that plays now where it is: it replies -600
+        (HALTED), as the controller's does. Nothing plays: nothing
+        happens, the next motion runs. The controller's braking (a few
+        tenths of a second) is not simulated."""
+        self._halts += 1
         return True
 
     def alarm(self, val=None):
@@ -6118,6 +6119,18 @@ class SimulationAPI:
     # end prints the count, the worst tick and the wall-vs-profile time.
     STALL_S = 0.05
 
+    HALTED = -600       # a halted motion's reply
+
+    def _tick(self, verb, pace, dt, step, halts) -> bool:
+        """Wait for a motion's next tick, on sim time (the speed control
+        scales it). -> False when the robot was halted since the motion
+        began (``halts``: ``_halts`` then)."""
+        sleep_for = pace.next(dt)
+        self._tick_late(verb, sleep_for, step)
+        if sleep_for > 0:
+            time.sleep(sleep_for)
+        return self._halts == halts
+
     def _tick_late(self, verb, sleep_for, step):
         from workspace.lag import LAG_LINES
         if not LAG_LINES:
@@ -6166,6 +6179,7 @@ class SimulationAPI:
             2 : if successful
         """
 
+        halts = self._halts
         # --- Setup start/goal
         cur = list(self.joints[:])
         tgt = list(joint)
@@ -6205,12 +6219,9 @@ class SimulationAPI:
             # update joints
             self.joints = [c + s * di for c, di in zip(cur, delta)]
 
-            # sleep until next interpolation tick
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
-            self._tick_late("jmove", sleep_for, step)
-            if sleep_for > 0:
-                time.sleep(sleep_for)
+            if not self._tick("jmove", pace, dt, step, halts):
+                return self.HALTED
 
         self.joints = tgt[:]
         self._tick_summary("jmove", t0, t_total)
@@ -6228,6 +6239,7 @@ class SimulationAPI:
             -1 : error
             2 : success
         """
+        halts = self._halts
         # Prepend the current joints as ONE waypoint (a flat concat would
         # mix scalars with waypoint lists and blow up SplinePath).
         points = [list(self.joint())] + [list(p) for p in points]
@@ -6275,10 +6287,8 @@ class SimulationAPI:
             self.joints = pos
 
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
-            self._tick_late("smove", sleep_for, step)
-            if sleep_for > 0:
-                time.sleep(sleep_for)
+            if not self._tick("smove", pace, dt, step, halts):
+                return self.HALTED
 
         # Ensure exact final position
         self.joints = points[-1][:]
@@ -6331,6 +6341,7 @@ class SimulationAPI:
             -1 : if any error happens
             2 : if successful
         """
+        halts = self._halts
         # --- Setup start/goal
         cur_joints = list(self.joints[:])
         tgt_joints = list(joint)
@@ -6391,12 +6402,9 @@ class SimulationAPI:
 
 
 
-            # sleep until next interpolation tick
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
-            self._tick_late("lmove", sleep_for, step)
-            if sleep_for > 0:
-                time.sleep(sleep_for)
+            if not self._tick("lmove", pace, dt, step, halts):
+                return self.HALTED
 
 
         # ensure exact final value
@@ -6438,6 +6446,7 @@ class SimulationAPI:
         on the same condition). Returns 2, or -1 on a point that has no
         circle or no joint solution, like lmove.
         """
+        halts = self._halts
         fields = {}
         if joint:
             mid, end = (list(joint) + [[]])[:2]
@@ -6497,9 +6506,8 @@ class SimulationAPI:
             else:
                 self.joints = pt
             step += 1
-            sleep_for = pace.next(dt)   # sim time: the speed control scales it
-            if sleep_for > 0:
-                time.sleep(sleep_for)
+            if not self._tick("cmove", pace, dt, step, halts):
+                return self.HALTED
 
         self.joints = tar
         return 2  # success
@@ -6541,13 +6549,14 @@ class SimulationAPI:
         along their uniform cubic B-spline (components/core/tmove/
         follower.py) — the same curve the planner's limits were checked
         on, in the same (n + 1) * dt seconds. ``stop_t`` is the
-        controller's halt ramp; the sim plays every motion to its end.
+        controller's halt ramp; the sim stops at once (halt).
         Returns 2 on success. A first sample that is not the commanded
         position is refused exactly as RobotStation.tmove refuses it —
         the real controller would cover the difference in a
         millisecond."""
         if not samples:
             return 2
+        halts = self._halts
         gap = max(abs(float(a) - float(b)) for a, b in zip(self.joints, samples[0]))
         if gap > 0.001:
             raise RuntimeError(
@@ -6563,10 +6572,8 @@ class SimulationAPI:
         pace = simclock.Pacer()
         for step in range(1, len(X)):
             self.joints = [float(v) for v in X[step]]
-            sleep_for = pace.next(step_s)   # sim time: the speed control scales it
-            self._tick_late("tmove", sleep_for, step)
-            if sleep_for > 0:
-                time.sleep(sleep_for)
+            if not self._tick("tmove", pace, step_s, step, halts):
+                return self.HALTED
         self.joints = [float(v) for v in samples[-1]]
         self._tick_summary("tmove", t0, t_total)
         return 2
@@ -6645,6 +6652,7 @@ class SimulationAPI:
         (nextReady always true) — on the real robot a starved command
         queue breaks the chain into a stop, which the sim cannot
         show."""
+        halts = self._halts
         pts = [start] + [list(p) for p in targets]
         n = len(targets)
         dt = 1.0 / float(self.INTERP_FREQ)
@@ -6677,9 +6685,8 @@ class SimulationAPI:
                 if final:
                     break
                 step += 1
-                sleep_for = pace.next(dt)   # sim time: the speed control scales it
-                if sleep_for > 0:
-                    time.sleep(sleep_for)
+                if not self._tick("chain", pace, dt, step, halts):
+                    return self.HALTED
             v_tick, a_tick = prof["vFinal"], 0.0
             last_curve = curve
         # land exactly on the final target

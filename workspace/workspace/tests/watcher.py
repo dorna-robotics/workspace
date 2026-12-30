@@ -7,8 +7,8 @@ the same time, under a minute each.
 
 A copy of examples/recovery (tube: rack -> decapper -> rack; Place has an
 ``on_stop``), run by the real launcher and engine. The camera is a fake
-that "sees" a hand on command; the simulator's motions wait for the halt
-and stop half-way, as the controller does (-600).
+that "sees" a hand on command, while a motion plays: the simulator's halt
+stops it where it is, as the controller does (-600).
 """
 import importlib, os, shutil, sys, tempfile, threading, time
 os.environ["OMP_NUM_THREADS"] = "1"      # two halves at once: before numpy loads
@@ -67,21 +67,24 @@ A.WATCHERS = [HandWatcher]
 halted = threading.Event()
 halts = []
 _halt = SIM.halt
-def halt(*a, **k): halts.append(time.time()); halted.set(); return 2
+def halt(*a, **k): _halt(*a, **k); halts.append(time.time()); halted.set(); return 2
 SIM.halt = halt
 trips = []                      # (action, the motion's place in it, the reply, keep the hand there)
 leaf_name = lambda: getattr(getattr(threading.current_thread(), "_bt_leaf", None), "name", "")
-count = {}
+count, replies = {}, []
 def spy(name, real):
     def f(*a, **k):
         leaf = leaf_name(); count[leaf] = count.get(leaf, 0) + 1
         if trips and leaf.startswith(trips[0][0]) and count[leaf] == trips[0][1]:
             _, _, reply, keep = trips.pop(0)
             halted.clear(); CAM.hand = True
-            f.stopped = halted.wait(5); CAM.hand = keep
-            J = k.get("joint")
-            if name in ("lmove", "jmove") and J: SIM.joints = [(p + q) / 2 for p, q in zip(SIM.joints, J)]
-            return reply
+            if reply == -600:                           # the simulator's own: slow, so that it still plays
+                simclock.set_speed(0.25); got = real(*a, **k); simclock.set_speed(16)
+                replies.append(got)
+            else:
+                halted.wait(5); got = reply
+            CAM.hand = keep
+            return got
         return real(*a, **k)
     return f
 for n in ("lmove", "jmove", "smove", "tmove", "clmove", "cjmove"):
@@ -95,7 +98,7 @@ rt.step = lambda label, *a, **k: (steps.append(label), _step(label, *a, **k))[1]
 class Run:
     def __init__(s, *stops):
         rt.reset(); ws.reset_scene(); core.tail_consume()
-        trips[:] = list(stops); count.clear(); notes.clear(); steps.clear(); halts.clear()
+        trips[:] = list(stops); count.clear(); replies.clear(); notes.clear(); steps.clear(); halts.clear()
         CAM.hand = CAM.blink = CAM.broken = False
         s.status = None; rt.start(); rt.mark_running()
         def go(): s.status = run_protocol(ws, core, A, recipes=RCP, project_name="watcher", tick_hz=50, tube_count=1)
@@ -106,7 +109,7 @@ class Run:
             if fn(): return True
             time.sleep(0.01)
         return bool(fn())
-    def asked(s): return s.until(lambda: rt.paused and rt._paused_threads and notes and not notes[-1][1].endswith("\nPress Resume."))
+    def asked(s): return s.until(lambda: rt.paused and rt._paused_threads and notes)
     def go_on(s, fn):
         n = len(notes); fn(); s.until(lambda: not rt.paused or len(notes) != n, 5)
     def end(s):
@@ -124,10 +127,13 @@ if HALF == 1:
         ok(f"Place, motion {which} of {n[place]}: halted, the watcher's question with the picture",
            a and halts and notes[-1][0] == "Hand on the bench" and "Take the hand out" in notes[-1][1]
            and "larm" not in notes[-1][1] and notes[-1][2].get("img") == b"jpeg", notes[-1:])
+        ok("... the simulated robot really stopped in it, and asked ONCE", replies == [-600] and len(notes) == 1
+           and sum(s.startswith("Hand on the bench") for s in steps) == 1, (replies, notes))
         here = list(SIM.joints); time.sleep(0.2)
         ok("... nothing moves before the answer", here == list(SIM.joints))
         r.go_on(rt.resume); st = r.end()
-        ok("... Resume: the step finishes, it did not fail (no on_stop)", st == "SUCCESS" and not any("ends as" in s for s in steps) and len(halts) == 1, (st, steps[-3:]))
+        ok("... Resume: the step finishes, it did not fail (no on_stop), no second question", st == "SUCCESS" and not any("ends as" in s for s in steps)
+           and len(notes) == 1, (st, notes, steps[-3:]))
 
     r = Run(("place", n[place] - 1, -600, False)); r.asked()
     if rt.clear_offered:
@@ -136,6 +142,32 @@ if HALF == 1:
     r.go_on(rt.resume); ok("... Resume: finished", r.end() == "SUCCESS", steps[-3:])
 
 if HALF == 2:
+    # beside the run: nothing moves, a motion, and several calls that are one (the scanner's turn)
+    def beside(work):
+        rt.reset(); core.tail_consume(); notes.clear(); steps.clear(); rt.start(); rt.mark_running(); box = []
+        t = threading.Thread(target=lambda: box.append(work()), daemon=True); t.start(); time.sleep(0.15)
+        t0 = time.time(); rt.halt_robot("Hand", "Take it out.", img=b"jpeg"); took = time.time() - t0
+        while not (rt._paused_threads and notes) and time.time() - t0 < 5: time.sleep(0.01)
+        time.sleep(0.2); asked = list(notes); rt.resume(); t.join(20); return box, asked, took
+    box, asked, _ = beside(lambda: [rt.sleep(0.05) for _ in range(120)] and "done")
+    ok("nothing moves: one card, Press Resume, the run goes on", box == ["done"] and len(asked) == len(notes) == 1 and asked[0][1].endswith("Press Resume."), (box, notes))
+    simclock.set_speed(1); home = list(SIM.joints); there = list(home); there[0] += 40
+    box, asked, took = beside(lambda: rt.jmove(joint=there, vel=20, accel=200, jerk=2000))
+    ok("a direct move: halted at once (%.0f ms), one card, Resume finishes it" % (took * 1000), box == [2] and took < 0.3 and len(asked) == len(notes) == 1
+       and "finishes the move" in asked[0][1] and max(abs(p - q) for p, q in zip(SIM.joints, there)) < 1e-6, (box, notes))
+    from workspace.runtime import WatcherHalt
+    def turn():                             # its move returns at once; reads go on until it is halted
+        try:
+            with rt.raising(), rt.one_command():
+                h = rt._halts
+                while rt._halts == h: rt.checkpoint(); time.sleep(0.02)
+                rt.sleep(0.05)
+                raise rt._fault(-600, "jmove", True)
+        except WatcherHalt as f: return rt.ask_operator(f.title, "its own question", img=f.img)
+    box, asked, took = beside(turn)
+    ok("the scanner's turn: ends before the pause holds it, asks once, itself", box == ["resume"] and [n[1] for n in asked] == ["its own question"] == [n[1] for n in notes], (box, notes))
+    simclock.set_speed(16)
+
     r = Run(("place", 1, 2.0, False)); a = r.asked()
     ok("a reply of 2 to a halted motion is a stop too", a and notes[-1][0] == "Hand on the bench"); r.go_on(rt.resume); ok("... finished", r.end() == "SUCCESS")
 

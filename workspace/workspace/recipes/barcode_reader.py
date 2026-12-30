@@ -144,7 +144,7 @@ class BarcodeReader(Recipe):
             rt.checkpoint()
             if getattr(self.core, "_simulation_mode", False):
                 # Sim: full blocking turn, then the canned read — the
-                # halt below is the SimulationAPI's acknowledged no-op.
+                # halt below finds nothing moving.
                 self.rotate(sweep, vaj=sweep_vaj)
                 code = self.code(allowed=allowed, timeout=timeout,
                                  sim_return=sim_return)
@@ -155,7 +155,7 @@ class BarcodeReader(Recipe):
                 tgt = start[:]
                 tgt[5] += float(sweep)
                 try:
-                    with rt.raising():
+                    with rt.raising(), rt.one_command():
                         return self._sweep_read(tgt, sweep, sweep_vaj, allowed, trigger_timeout, sim_return)
                 except RobotFault as fault:
                     # the wrist turns on the spot: after Resume a whole
@@ -185,7 +185,7 @@ class BarcodeReader(Recipe):
         deadline = simclock.now() + abs(sweep) / max(sweep_vaj[0], 1) + 3.0
         code = None
         try:
-            while simclock.now() < deadline:
+            while simclock.now() < deadline and rt._halts == halts:
                 code = self.code(allowed=allowed,
                                  timeout=trigger_timeout,
                                  sim_return=sim_return)

@@ -126,6 +126,8 @@ class Runtime:
         self._halts = 0
         self._under_way = 0
         self._halt_asked: tuple = ("", "", None)
+        self._pause_why: Optional[tuple] = None     # (title, text) of a pause without its card yet
+        self._halt_owned = False                # it stopped a motion: that one's recovery asks
         self.watchers = None                    # the run's (bt.watcher.Watchers)
         self.watcher_choice: dict = {}          # the operator's switches, for this launch
 
@@ -375,7 +377,8 @@ class Runtime:
     def _episode_paused(self) -> None:
         self._paused_from = self._pre_pause_state
         note = self._op.get(NOTICE_KEY) or {}
-        self.episode.event("paused", reason=note.get("title") or "", text=note.get("text") or "")
+        title, text = self._pause_why or (note.get("title") or "", note.get("text") or "")
+        self.episode.event("paused", reason=title, text=text)
 
     def _episode_resumed(self, state: RTState) -> None:
         answer = self._answer if self._op.get(NOTICE_KEY) else None
@@ -1667,24 +1670,27 @@ class Runtime:
     def halt_robot(self, title: str, text: str, *, img: Optional[bytes] = None, **about: Any) -> bool:
         """Pause the run and halt the robot in the middle of what it does;
         the operator reads ``title`` and ``text`` over the picture. From a
-        thread beside the run. A motion it interrupts is recovered on its
-        own line like any stop (workspace.recovery: Resume, Clear) with
-        this question. ``about``: the ``robot_stopped`` line's own keys.
-        -> False when the run was not moving on.
+        thread beside the run. ``about``: the ``robot_stopped`` line's own
+        keys. -> False when the run was not moving on.
 
         The pause comes first, so no new command starts; then the robot is
         halted until no command is under way: one that was just being sent
-        would begin after the first halt."""
+        would begin after the first halt.
+
+        ONE QUESTION, once the robot stands still. A motion was stopped:
+        it is recovered on its own line like any stop (workspace.recovery:
+        Resume, Clear), and the recovery asks, with this title, text and
+        picture. No motion was: it is asked here, Resume just goes on."""
         with self._lock:
             if not self.may_halt:
                 return False
-            self._halt_asked = (title, text, img)
-            self._answer = "resume"
-            ask = text + "\nPress Resume."
-            self.notice(title, ask, img=img)
-            self.pause()
+            self._halt_asked, self._halt_owned = (title, text, img), False
+            self._pause_why = (title, text)
+            try:
+                self.pause()
+            finally:
+                self._pause_why = None
         self.episode.robot_stopped("watcher", time.time(), title, **about)
-        self.step(f"{title}: {ask}", level="error")
         while True:
             with self._lock:
                 self._halts += 1
@@ -1692,12 +1698,40 @@ class Runtime:
             with self._cv:
                 if not self._cv.wait_for(lambda: not self._under_way or not self.paused, timeout=0.05):
                     continue
+                # an alarm at the same moment asks its own question
+                if self._halt_owned or not self.paused or self._op.get(NOTICE_KEY):
+                    return True
+                self._question(title, text + "\nPress Resume.", img=img)
                 return True
+
+    @contextmanager
+    def one_command(self):
+        """Several calls that are ONE robot command: a turn that returns at
+        once, and the scanner read while it goes on. The pause holds this
+        thread before it, never inside, and halt_robot waits for its end.
+        A stop inside raises its RobotFault. An operator's call is not the
+        run's: nothing to hold, nothing to wait for."""
+        if not self._is_workflow_thread():
+            yield
+            return
+        self._begin(True)
+        prev = getattr(self._op_tl, "one_command", False)
+        self._op_tl.one_command = True
+        fault = None
+        try:
+            yield
+        except RobotFault as ex:
+            fault = ex
+            raise
+        finally:
+            self._op_tl.one_command = prev
+            self._ended(fault)
 
     def _begin(self, checkpoint: bool) -> int:
         """A robot command starts on the workflow's side -> the halts so
         far. With ``checkpoint``, never while paused: decided and counted
         in one go, so halt_robot misses none."""
+        checkpoint = checkpoint and not getattr(self._op_tl, "one_command", False)
         while True:
             if checkpoint:
                 self.checkpoint()
@@ -1707,8 +1741,12 @@ class Runtime:
                 self._under_way += 1
                 return self._halts
 
-    def _ended(self) -> None:
+    def _ended(self, fault: Optional[RobotFault]) -> None:
+        """The command is over, with its fault: a halted motion's owner
+        asks the operator, halt_robot does not."""
         with self._lock:
+            if isinstance(fault, WatcherHalt):
+                self._halt_owned = True
             self._under_way -= 1
             self._cv.notify_all()
 
@@ -1780,11 +1818,14 @@ class Runtime:
         me = threading.current_thread()
         if getattr(me, "_bt_cancel", None) == "hard":
             raise ActionCancelled()
+        inside = getattr(self._op_tl, "one_command", False)
         with self._lock:
             try:
                 while True:
                     if self._killed:
                         raise KillRequested()
+                    if inside:                  # held after the command, not in it
+                        return
                     # Re-checked on EVERY wake: a worker the engine
                     # cancels while it waits here (Replan) must unwind
                     # now — never return into its next robot command
@@ -1832,16 +1873,16 @@ class Runtime:
         ours = self._is_workflow_thread()
         while True:
             halts = self._begin(checkpoint) if ours else self._halts
+            name = getattr(fn, "__name__", "robot command")
+            fault = None
             try:
                 result = fn(*a, **k)
+                # Motion commands return int status: >=1 ok, <0 alarm/error
+                if isinstance(result, (int, float)) and not isinstance(result, bool):
+                    fault = self._fault(result, name, ours and self._halts != halts and name in MOTIONS)
             finally:
                 if ours:
-                    self._ended()
-            name = getattr(fn, "__name__", "robot command")
-            # Motion commands return int status: >=1 ok, <0 alarm/error
-            if isinstance(result, bool) or not isinstance(result, (int, float)):
-                return result
-            fault = self._fault(result, name, ours and self._halts != halts and name in MOTIONS)
+                    self._ended(fault)
             if fault is None:
                 return result
             # Operator-thread call hit an alarm: surface the failure to the
@@ -1873,17 +1914,23 @@ class Runtime:
                 "3. Check that the way to the end of this move is free: it goes there straight from where the robot stands.\n"
                 "4. Press Resume: the command is sent again.")
 
-    def ask_operator(self, title: str, text: str, *, clear: bool = False, img: Optional[bytes] = None) -> str:
-        """Pause the run with a question on the pendant (rt.notice) and
-        wait for the operator -> ``"resume"``, or ``"clear"`` when Clear
-        was offered (``clear=True``) and pressed. Park answers as Resume:
-        the step is finished, then the run parks. Kill raises."""
+    def _question(self, title: str, text: str, *, clear: bool = False, img: Optional[bytes] = None) -> None:
+        """THE pause with a card that Resume (or Clear) answers, whatever
+        stopped the run: on the pendant, on the timeline, and the run is
+        paused. Does not wait."""
         with self._lock:
             self._clear_offered = bool(clear)
             self._answer = "resume"
         self.notice(title, text, level="warning", clear=clear, img=img)
         self.step(f"{title}: {text}", level="error")
         self.pause()
+
+    def ask_operator(self, title: str, text: str, *, clear: bool = False, img: Optional[bytes] = None) -> str:
+        """Pause the run with a question on the pendant (rt.notice) and
+        wait for the operator -> ``"resume"``, or ``"clear"`` when Clear
+        was offered (``clear=True``) and pressed. Park answers as Resume:
+        the step is finished, then the run parks. Kill raises."""
+        self._question(title, text, clear=clear, img=img)
         try:
             self.checkpoint()
             return self._answer
