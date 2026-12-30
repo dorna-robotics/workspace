@@ -265,6 +265,7 @@
     import { GLTFLoader }    from "three/addons/loaders/GLTFLoader.js";
     import { DRACOLoader }   from "three/addons/loaders/DRACOLoader.js";
     import { makeAnchorGizmo, addAnchorGizmo, removeAnchorGizmo, placeAnchorGizmo, setAnchorHover, nearestAnchorHit } from "/vendor/anchor_gizmos.js";
+    import { ModelInstances } from "/vendor/model_instances.js";
     import io from "/vendor/socket.io.esm.min.js";
 
     // -------- cache-busting --------
@@ -504,6 +505,10 @@ function makeRenderer(opts, mountEl) {
         }
         return _models.get(url).then((model) => model.clone(true));
       }
+      // The objects: one tree each, posed and picked here, drawn by `models`
+      // (vendor/model_instances.js), which is why `bench` is not in the scene.
+      const bench  = new THREE.Group();
+      const models = new ModelInstances(scene, 0x555555);
       const objectsByName = new Map();
 
       // ── Collision visuals ─────────────────────────────────────────────────
@@ -613,7 +618,7 @@ function makeRenderer(opts, mountEl) {
       // ── UI button handlers ────────────────────────────────────────────────
       let showCollisionBoxes = false;
       // Per-object edge outlines (the black lines around each component).
-      // On by default; addEdgeOverlay seeds new objects from this flag.
+      // On by default.
       let showEdges = true;
 
       document.getElementById("btnGrid").addEventListener("click", () => {
@@ -646,11 +651,7 @@ function makeRenderer(opts, mountEl) {
 
       document.getElementById("btnEdges").addEventListener("click", () => {
         showEdges = !showEdges;
-        // Flip every existing edge overlay in the scene.
-        scene.traverse(o => {
-          const el = o.userData && o.userData.__edgeLines;
-          if (el) el.visible = showEdges;
-        });
+        models.showOutlines(showEdges);
         document.getElementById("btnEdges").classList.toggle("active", showEdges);
       });
 
@@ -996,14 +997,11 @@ function makeRenderer(opts, mountEl) {
           if (obj.userData?.componentName === "core" && obj.userData?.solidName === "robot_flange") return obj;
         return null;
       }
-      function ensureFlangeGroupAttached() {
+      function placeFlangeGroup() {
         const fr = findFlangeRoot();
-        if (fr && collisionFlangeGroup.parent !== fr) {
-          fr.add(collisionFlangeGroup);
-          collisionFlangeGroup.position.set(0,0,0);
-          collisionFlangeGroup.quaternion.identity();
-          collisionFlangeGroup.scale.set(1,1,1);
-        }
+        if (!fr) return;
+        collisionFlangeGroup.position.copy(fr.position);
+        collisionFlangeGroup.quaternion.copy(fr.quaternion);
       }
       function base64ToArrayBuffer(b64) {
         const bin = atob(b64), bytes = new Uint8Array(bin.length);
@@ -1218,44 +1216,17 @@ function makeRenderer(opts, mountEl) {
         }
       });
 
-      function registerPickables(node) {
-        node.traverse(o => { if (o.isMesh) pickableMeshes.add(o); });
+      // An object's model: drawn, and picked. In place of the one it had.
+      function setModel(root, model) {
+        dropModel(root);
+        models.add(root, model);
+        model.traverse(o => { if (o.isMesh) pickableMeshes.add(o); });
+        _markLive();
       }
-      // EdgesGeometry is the most expensive call in a scene load, and
-      // instances of the same component share their BufferGeometry —
-      // cache the extraction per source geometry (same fix as the
-      // scene builder's). Cached geometry is shared: never disposed
-      // per-instance.
-      const __edgeGeoCache = new WeakMap();
-      function addEdgeOverlay(node) {
-        node.traverse(obj => {
-          if (!obj.isMesh) return;
-          if (!obj.userData.__originalMat) obj.userData.__originalMat = obj.material;
-          obj.material = obj.userData.__originalMat;
-          if (obj.userData.__edgeLines) {
-            obj.remove(obj.userData.__edgeLines);
-            obj.userData.__edgeLines.material.dispose();
-            obj.userData.__edgeLines = null;
-          }
-          let __eg = __edgeGeoCache.get(obj.geometry);
-          if (!__eg) {
-            __eg = new THREE.EdgesGeometry(obj.geometry, 75);
-            __edgeGeoCache.set(obj.geometry, __eg);
-          }
-          const el = new THREE.LineSegments(
-            __eg,
-            new THREE.LineBasicMaterial({ color: 0x555555, toneMapped: false })
-          );
-          // Children of pickable meshes get raycast-tested per segment
-          // — decoration only, opt out.
-          el.raycast = () => {};
-          el.renderOrder = 10;
-          // Respect the current toggle so objects added while edges are
-          // hidden don't pop back in with outlines.
-          el.visible = showEdges;
-          obj.add(el);
-          obj.userData.__edgeLines = el;
-        });
+      function dropModel(root) {
+        models.remove(root);
+        root.traverse(o => { if (o.isMesh) pickableMeshes.delete(o); });
+        root.clear();
       }
 
       // ── upsert pipeline ───────────────────────────────────────────────────
@@ -1264,18 +1235,8 @@ function makeRenderer(opts, mountEl) {
           const prev = objectsByName.get(name);
           if (prev) {
             if (activeAnchors?.obj === prev) clearAnchors();
-            prev.traverse(o => {
-              if (!o.isMesh) return;
-              pickableMeshes.delete(o);
-              // The edge outline's material is this instance's own (the
-              // geometry is cached and shared — never disposed here). A
-              // project that creates and removes a component per item
-              // (apc: one disc per cycle, thousands per run) would
-              // otherwise keep one dead material per mesh per item.
-              const el = o.userData.__edgeLines;
-              if (el) { o.remove(el); el.material.dispose(); o.userData.__edgeLines = null; }
-            });
-            scene.remove(prev);
+            dropModel(prev);
+            bench.remove(prev);
             objectsByName.delete(name);
           }
           clearCollisionMeshesFor(name);
@@ -1284,7 +1245,7 @@ function makeRenderer(opts, mountEl) {
         let root = objectsByName.get(name);
         if (!root) {
           root = new THREE.Group(); root.name = name;
-          scene.add(root); objectsByName.set(name, root);
+          bench.add(root); objectsByName.set(name, root);
         }
         // collision_box components are scene-builder affordances (the red
         // handle cube). The orchestrator communicates them via the red
@@ -1293,33 +1254,24 @@ function makeRenderer(opts, mountEl) {
               (spec.meshUrl && /\/collision_box\.glb$/.test(spec.meshUrl));
         if (spec.meshUrl && !isCollisionBoxComp && root.userData.meshUrl !== spec.meshUrl) {
           root.userData.meshUrl = spec.meshUrl;
-          while (root.children.length) {
-            root.children[0].traverse(o => { if (o.isMesh) pickableMeshes.delete(o); });
-            root.remove(root.children[0]);
-          }
+          dropModel(root);
           _meshesLoading++;
           loadModel(versioned(spec.meshUrl)).then((model) => {
             _meshesLoading--;
             // deleted, or given another model, while this one loaded
             if (objectsByName.get(name) !== root || root.userData.meshUrl !== spec.meshUrl) return;
-            addEdgeOverlay(model);
-            root.add(model); registerPickables(model); _markLive();
+            setModel(root, model);
           }, (err) => { _meshesLoading--; console.log("GLB load failed:", spec.meshUrl, err); });
         }
         if (spec.mesh) {
           gltfLoader.parse(base64ToArrayBuffer(spec.mesh), "", (gltf) => {
-            while (root.children.length) {
-              root.children[0].traverse(o => { if (o.isMesh) pickableMeshes.delete(o); });
-              root.remove(root.children[0]);
-            }
             gltf.scene.traverse(o => {
               if (o.isMesh) {
                 const mats = Array.isArray(o.material)?o.material:[o.material];
                 mats.forEach(m => { if (m&&"side"in m) m.side = THREE.DoubleSide; });
               }
             });
-            addEdgeOverlay(gltf.scene);
-            root.add(gltf.scene); registerPickables(gltf.scene);
+            setModel(root, gltf.scene);
           }, () => {});
         }
         if (Array.isArray(spec.pose) && spec.pose.length === 6) {
@@ -1331,6 +1283,7 @@ function makeRenderer(opts, mountEl) {
           if (!root.quaternion.equals(q)) root.quaternion.copy(q);
         }
         if (typeof spec.visible === "boolean")              root.visible = spec.visible;
+        models.place(root);
         if (spec.anchors && typeof spec.anchors === "object") root.userData.anchors = spec.anchors;
         if (spec.componentName) root.userData.componentName = spec.componentName;
         if (spec.solidName)     root.userData.solidName     = spec.solidName;
@@ -1479,7 +1432,7 @@ function makeRenderer(opts, mountEl) {
           updateSnap();
           controls.update();
           updateAnchorsNow();
-          ensureFlangeGroupAttached();
+          placeFlangeGroup();
           updateTrail(performance.now());
           renderer.render(scene, camera);
 
