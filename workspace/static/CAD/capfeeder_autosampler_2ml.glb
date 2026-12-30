@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 25830
+      "count": 18216
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 8742,
+      "count": 6241,
       "max": [
         1.1974118947982788,
         11.003479957580566,
@@ -27,17 +27,17 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 8742
+      "count": 6241
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 120720
+      "count": 74496
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 40748,
+      "count": 25262,
       "max": [
         12.341594696044922,
         24.9377384185791,
@@ -52,25 +52,25 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 40748
+      "count": 25262
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 30903
+      "byteLength": 23437
     },
     {
       "buffer": 0,
-      "byteOffset": 30903,
-      "byteLength": 136539
+      "byteOffset": 23437,
+      "byteLength": 83753
     }
   ],
   "buffers": [
     {
       "uri": "capfeeder_autosampler_2ml.glb.bin",
-      "byteLength": 167442
+      "byteLength": 107190
     }
   ],
   "materials": [

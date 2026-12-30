@@ -1,21 +1,21 @@
 {
   "asset": {
-    "generator": "glTF-Transform v4.5.1",
+    "generator": "glTF-Transform v4.4.0",
     "version": "2.0"
   },
   "accessors": [
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 372096
+      "count": 223650
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 119625,
+      "count": 75197,
       "max": [
         3.4620065689086914,
-        10.632474899291992,
+        10.632658958435059,
         0.0002040863037109375
       ],
       "min": [
@@ -27,19 +27,19 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 119625
+      "count": 75197
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 6708
+      "count": 732
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 2268,
+      "count": 288,
       "max": [
-        -3.095918655395508,
+        -3.37086820602417,
         1.4629989862442017,
         -6.7958550453186035
       ],
@@ -52,7 +52,7 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 2268
+      "count": 288
     },
     {
       "type": "SCALAR",
@@ -82,12 +82,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 7296
+      "count": 7290
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1360,
+      "count": 1359,
       "max": [
         -4.125207901000977,
         1.371246099472046,
@@ -102,35 +102,35 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1360
+      "count": 1359
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 409243
+      "byteLength": 260864
     },
     {
       "buffer": 0,
-      "byteOffset": 409243,
-      "byteLength": 7804
+      "byteOffset": 260864,
+      "byteLength": 1334
     },
     {
       "buffer": 0,
-      "byteOffset": 417047,
-      "byteLength": 5052
+      "byteOffset": 262198,
+      "byteLength": 5066
     },
     {
       "buffer": 0,
-      "byteOffset": 422099,
-      "byteLength": 6650
+      "byteOffset": 267264,
+      "byteLength": 6670
     }
   ],
   "buffers": [
     {
       "uri": "falcon_shaker_rotating.glb.bin",
-      "byteLength": 428749
+      "byteLength": 273934
     }
   ],
   "materials": [

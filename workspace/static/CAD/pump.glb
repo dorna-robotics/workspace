@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 327771
+      "count": 273798
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 84312,
+      "count": 69775,
       "max": [
         2.239414691925049,
         13.499706268310547,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 84312
+      "count": 69775
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 340271
+      "byteLength": 285990
     }
   ],
   "buffers": [
     {
       "uri": "pump.glb.bin",
-      "byteLength": 340271
+      "byteLength": 285990
     }
   ],
   "materials": [

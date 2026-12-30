@@ -6,17 +6,17 @@
   "accessors": [
     {
       "type": "SCALAR",
-      "componentType": 5125,
-      "count": 604662
+      "componentType": 5123,
+      "count": 182094
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 185302,
+      "count": 61429,
       "max": [
         3.5,
-        5.960000038146973,
-        3.2502059936523438
+        5.960019588470459,
+        3.2503128051757812
       ],
       "min": [
         -3.5,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 185302
+      "count": 61429
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 598377
+      "byteLength": 184991
     }
   ],
   "buffers": [
     {
       "uri": "decapper_two_slot_autosampler_2ml.glb.bin",
-      "byteLength": 598377
+      "byteLength": 184991
     }
   ],
   "materials": [

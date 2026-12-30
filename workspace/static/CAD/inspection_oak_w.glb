@@ -7,14 +7,14 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 190086
+      "count": 92073
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 31684,
+      "count": 15991,
       "max": [
-        17.25652503967285,
+        17.256526947021484,
         32.40385437011719,
         30.41741943359375
       ],
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 31684
+      "count": 15991
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 166124
+      "byteLength": 94203
     }
   ],
   "buffers": [
     {
       "uri": "inspection_oak_w.glb.bin",
-      "byteLength": 166124
+      "byteLength": 94203
     }
   ],
   "materials": [

@@ -6,17 +6,17 @@
   "accessors": [
     {
       "type": "SCALAR",
-      "componentType": 5125,
-      "count": 544638
+      "componentType": 5123,
+      "count": 180096
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 168480,
+      "count": 60758,
       "max": [
         3.5,
-        6.960000038146973,
-        2.7502050399780273
+        6.959836483001709,
+        2.7500696182250977
       ],
       "min": [
         -3.5,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 168480
+      "count": 60758
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 528947
+      "byteLength": 183971
     }
   ],
   "buffers": [
     {
       "uri": "decapper_two_slot_nalgene_2ml.glb.bin",
-      "byteLength": 528947
+      "byteLength": 183971
     }
   ],
   "materials": [

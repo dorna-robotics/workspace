@@ -7,15 +7,15 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 60750
+      "count": 7287
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 19527,
+      "count": 2547,
       "max": [
-        4.300000190734863,
-        9.300000190734863,
+        4.299735069274902,
+        9.300236701965332,
         20.80500030517578
       ],
       "min": [
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 19527
+      "count": 2547
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 159966
+      "count": 25968
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 51011,
+      "count": 10148,
       "max": [
-        4.049837112426758,
-        9.049347877502441,
+        4.0490007400512695,
+        9.049162864685059,
         20.7549991607666
       ],
       "min": [
@@ -52,7 +52,7 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 51011
+      "count": 10148
     },
     {
       "type": "SCALAR",
@@ -62,11 +62,11 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1420,
+      "count": 1372,
       "max": [
         3.25,
         3.25,
-        0.6000000238418579
+        0.5998901128768921
       ],
       "min": [
         -3.25,
@@ -77,7 +77,7 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 1420
+      "count": 1372
     },
     {
       "type": "SCALAR",
@@ -87,10 +87,10 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 502,
+      "count": 496,
       "max": [
-        4.851043224334717,
-        9.839734077453613,
+        4.850772380828857,
+        9.84007740020752,
         20.30500030517578
       ],
       "min": [
@@ -102,35 +102,35 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 502
+      "count": 496
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 56028
+      "byteLength": 8248
     },
     {
       "buffer": 0,
-      "byteOffset": 56028,
-      "byteLength": 151144
+      "byteOffset": 8248,
+      "byteLength": 27613
     },
     {
       "buffer": 0,
-      "byteOffset": 207172,
-      "byteLength": 3775
+      "byteOffset": 35861,
+      "byteLength": 3771
     },
     {
       "buffer": 0,
-      "byteOffset": 210947,
-      "byteLength": 1472
+      "byteOffset": 39632,
+      "byteLength": 1455
     }
   ],
   "buffers": [
     {
       "uri": "rack_tip_waste_bag_192.glb.bin",
-      "byteLength": 212419
+      "byteLength": 41087
     }
   ],
   "materials": [

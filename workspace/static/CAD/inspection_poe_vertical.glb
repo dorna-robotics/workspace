@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 129627
+      "count": 54762
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 40506,
+      "count": 16896,
       "max": [
         0.5998644828796387,
         3.3959999084472656,
@@ -27,19 +27,19 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 40506
+      "count": 16896
     },
     {
       "type": "VEC2",
       "componentType": 5126,
-      "count": 40506
+      "count": 16896
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 137120
+      "byteLength": 58244
     }
   ],
   "samplers": [
@@ -66,7 +66,7 @@
   "buffers": [
     {
       "uri": "inspection_poe_vertical.glb.bin",
-      "byteLength": 137120
+      "byteLength": 58244
     }
   ],
   "materials": [

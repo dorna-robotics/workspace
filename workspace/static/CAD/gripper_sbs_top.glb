@@ -6,17 +6,17 @@
   "accessors": [
     {
       "type": "SCALAR",
-      "componentType": 5125,
-      "count": 497466
+      "componentType": 5123,
+      "count": 151383
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 155701,
+      "count": 49037,
       "max": [
-        3.200042963027954,
-        5.699757099151611,
-        8.849928855895996
+        3.1996960639953613,
+        5.699756622314453,
+        8.849910736083984
       ],
       "min": [
         -3.200366973876953,
@@ -27,20 +27,20 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 155701
+      "count": 49037
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 481961
+      "byteLength": 150119
     }
   ],
   "buffers": [
     {
       "uri": "gripper_sbs_top.glb.bin",
-      "byteLength": 481961
+      "byteLength": 150119
     }
   ],
   "materials": [

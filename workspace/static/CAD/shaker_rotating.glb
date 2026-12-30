@@ -7,12 +7,12 @@
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 372660
+      "count": 224976
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 119708,
+      "count": 75422,
       "max": [
         3.4620065689086914,
         7.632474422454834,
@@ -27,19 +27,19 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 119708
+      "count": 75422
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 6708
+      "count": 783
     },
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 2268,
+      "count": 311,
       "max": [
-        -3.095918655395508,
+        -3.362468957901001,
         1.4629989862442017,
         -6.7958550453186035
       ],
@@ -52,7 +52,7 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 2268
+      "count": 311
     },
     {
       "type": "SCALAR",
@@ -109,28 +109,28 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 409520
+      "byteLength": 261622
     },
     {
       "buffer": 0,
-      "byteOffset": 409520,
-      "byteLength": 7646
+      "byteOffset": 261622,
+      "byteLength": 1434
     },
     {
       "buffer": 0,
-      "byteOffset": 417166,
-      "byteLength": 5130
+      "byteOffset": 263056,
+      "byteLength": 5052
     },
     {
       "buffer": 0,
-      "byteOffset": 422296,
-      "byteLength": 6586
+      "byteOffset": 268108,
+      "byteLength": 6650
     }
   ],
   "buffers": [
     {
       "uri": "shaker_rotating.glb.bin",
-      "byteLength": 428882
+      "byteLength": 274758
     }
   ],
   "materials": [
