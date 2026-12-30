@@ -1411,7 +1411,7 @@ html:not(.ai-ready) .gh-ask { display: none; }
 .wt-acts .btn { gap: var(--space-3); }
 /* which camera: the video's caption */
 .wt-from { margin-top: calc(-1 * var(--space-2)); text-align: center; font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
-#wtTop, #wtWhy, #wtWatchers, #wtFrom { flex: none; }
+#wtTop, #wtWhy, #wtFrom { flex: none; }
 /* the list's two groups: the Devices tab's group header on the list's
    own ground, its items set in under it */
 #wtItems { padding-top: var(--space-2); }
@@ -1420,19 +1420,12 @@ html:not(.ai-ready) .gh-ask { display: none; }
 .wt-g .fold-in { padding-left: var(--space-5); }
 .wt-g .dv-empty { padding: var(--space-2) var(--space-3) var(--space-3); }
 .wt-g .dv-item:not(:has(> .dot)) { grid-template-columns: 1fr; }
-/* the camera's watchers: a row each, over the picture */
-.wt-ws { display: grid; gap: var(--space-2); }
-.wt-ws:empty, .wt-why:empty, .wt-from:empty { display: none; }
-.wt-w { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; }
-.wt-w .nm { font-size: var(--text-md); font-weight: 600; white-space: nowrap; }
-.wt-w .wt-why { min-width: 0; }
-.wt-w .wt-acts { margin-left: auto; }
 /* upright: the picture right under its title, its caption right under it */
 @media (orientation: portrait) { .wt-stage { flex: 0 1 auto; aspect-ratio: var(--wt-ratio, 1.333); } }
 /* phone: the list over the detail */
 @media (max-width: 760px) {
   #pendantWatchPane .dv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   #pendantWatchPane .dv-list { max-height: 30vh; }
-  #wtTop, .wt-w { flex-wrap: wrap; }
+  #wtTop { flex-wrap: wrap; }
   .wt-acts { justify-content: flex-start; min-width: 0; }
 }
