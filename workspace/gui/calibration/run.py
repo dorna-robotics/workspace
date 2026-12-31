@@ -51,6 +51,9 @@ VIEW_PORT = 5996        # the bench's Display has nowhere to stream here; any fr
 STATUS_S = 0.25
 TOUCH_S = 0.005              # the probe touch watcher's look at the inputs
 LIFT_MM = 150.0
+# A tall station worked with a long probe can put the full lift out of reach:
+# then the highest of these that the arm reaches (the next move is planned).
+LIFT_FALLBACK_MM = (100.0, 60.0, 30.0, 20.0)
 JOG_MM = 10.0                # one jog step from the page (x / y / z / rail)
 # A tool rack's jig is in its tool seat: up off the jig, then out of the rack's open front.
 RACK_LIFT = [[0, 0, 20], [0.0, 130.0, 40]]
@@ -279,9 +282,15 @@ class Runner:
             # nearest the arm's own (ref None): a short local move, never a
             # sweep to the station's working branch (near the rail's end
             # that branch can be a whole other arm configuration)
-            J, C = self.core.IK(target_solid=sol, target_anchor=clb, target_offset=list(off) + [0, 0, 0],
-                                tool_solid=tb, tool_anchor=tool_anchor, tool_offset=[0, 0, 0, 0, 0, 0],
-                                base_distance=None, ref_joints=None, left_approach=r.left_approach)
+            tries = [off]
+            if not self.is_rack(h):         # out of reach: lift as high as it does reach
+                tries += [[here[0], here[1], here[2] + mm] for mm in LIFT_FALLBACK_MM]
+            for off in tries:
+                J, C = self.core.IK(target_solid=sol, target_anchor=clb, target_offset=list(off) + [0, 0, 0],
+                                    tool_solid=tb, tool_anchor=tool_anchor, tool_offset=[0, 0, 0, 0, 0, 0],
+                                    base_distance=None, ref_joints=None, left_approach=r.left_approach)
+                if C == 2:
+                    break
             if C != 2:
                 raise RuntimeError(f"no way clear of {h} {clb} (IK {C})")
             core = self.core
