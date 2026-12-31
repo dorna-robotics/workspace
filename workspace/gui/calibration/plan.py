@@ -109,6 +109,26 @@ def _held(ws, name, foot):
     return out
 
 
+SELF_CLEAR = 10.0       # mm: a block on the plate this close to its station's own outline needs the station off
+
+
+def _blocked_by_itself(points, own):
+    """Whether the calibration block, on a fixture-plate point, comes within
+    SELF_CLEAR of the station's own outline (``own``: [x, y, w, h, top]
+    boxes): its points are under it or right beside it, so the station comes
+    off for its calibration. Points on the station itself (a tool rack, a
+    device top) don't count."""
+    for p in points:
+        if not p.get("hole") or p.get("height") is None or abs(p["height"]) > 2:
+            continue                                # not a fixture-plate hole: on the station itself
+        xs, ys = [q[0] for q in p["jig"]["outline"]], [q[1] for q in p["jig"]["outline"]]
+        for x, y, w, h, *_ in own:
+            if (min(xs) < x + w + SELF_CLEAR and max(xs) > x - SELF_CLEAR
+                    and min(ys) < y + h + SELF_CLEAR and max(ys) > y - SELF_CLEAR):
+                return True
+    return False
+
+
 BLOCK = dict(L=50.0, W=25.0, H=12.0, pocket_x=12.5, pocket_r=10.0, hole_r=2.0)   # static/CAD/calibration_block.glb
 SIMPLE_SHIFT = -12.5    # simple mode: the block sits on one big pocket (+12.5 on the anchor's x) — as ik_worker draws it
 
@@ -292,6 +312,8 @@ def build(main_py, port=5997):
                                probe=PROBE["sideways"] if a in side else (simple if mode == "simple" else PROBE[mode])))
         on = [k for k in _tree(ws, comp.name)            # real things only: a collision_box is a keep-out
               if getattr(ws.components[k], "type", None) != "collision_box"]
+        if comp.name not in on and _blocked_by_itself(points, foot.get(comp.name) or []):
+            on = [comp.name] + on                       # a decapper, an SBS adapter: the block goes where it stands
         counts = {}
         for k in on:
             t = _nice(getattr(ws.components[k], "type", k))

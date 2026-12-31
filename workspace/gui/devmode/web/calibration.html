@@ -195,6 +195,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 #jogPanel #jogNote { margin-top: var(--space-3); font-size: var(--text-sm); }
 .kill { width: 100%; min-height: 52px; justify-content: center; font-size: var(--text-lg); font-weight: 700; }
 .kill-hint { font-size: var(--text-xs); color: var(--muted); margin-top: var(--space-2); text-align: center; }
+.stop-gap { margin-top: var(--space-3); }
+.jog-lbl { font-size: var(--text-xs); color: var(--muted); margin-top: var(--space-3); }
 .modeline { display: flex; align-items: center; gap: var(--space-3); justify-content: space-between; }
 .log { font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); max-height: 220px; overflow: auto;
        display: flex; flex-direction: column-reverse; gap: 2px; }
@@ -325,7 +327,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 
       <div class="side">
         <div class="panel">
-          <button class="btn btn-danger kill" id="btnKill">Kill</button>
+          <button class="btn kill" id="btnHalt" title="Stop the arm where it is">Halt</button>
+          <div class="kill-hint">Stops the arm where it is. Retry goes on from there.</div>
+          <button class="btn btn-danger kill stop-gap" id="btnKill">Kill</button>
           <div class="kill-hint">Hold 2 s: stops the program and halts the arm.</div>
         </div>
         <div class="panel">
@@ -335,6 +339,14 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
             <div><div class="lbl" data-in7-text>No probe</div><div class="st" id="in7Count">0 touches this point</div></div>
           </div>
           <svg class="trace" data-in7-trace viewBox="0 0 300 28" preserveAspectRatio="none"><line class="base" x1="0" y1="24" x2="300" y2="24"/><path d=""/></svg>
+          <div class="card-foot" id="runToolFoot" hidden>
+            <div class="muted card-foot-lbl">Tool changer</div>
+            <div class="btn-pair">
+              <button class="btn" id="btnRunRelease" title="Unlock the tool changer: whatever is on it comes free, hold it">Release tool</button>
+              <button class="btn" id="btnRunAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button>
+            </div>
+            <div class="row" id="runToolNote" hidden></div>
+          </div>
         </div>
         <div class="panel" id="jogPanel" hidden></div>
         <div class="panel">
@@ -869,7 +881,6 @@ function stationNote(s) {
   const n = [];
   if (s.recipe === "ToolRack") n.push("The calibration block takes the tool's place, so the rack must be empty.");
   if (s.shares?.length) n.push(`Also calibrates ${s.shares.map(x => x.replace(/_/g, " ")).join(", ")}: same component and settings.`);
-  if (s.more?.length) n.push(`Its corners and middle are probed; ${s.more.length} more points are there if this module needs them.`);
   return n.join(" ");
 }
 function pointTodo(s, pt, i) {
@@ -939,7 +950,7 @@ function renderCard() {
     kicker = `Point ${s.i + 1} of ${s.n}`;
     chips = [`<span class="chip big"><span class="k">Probe</span> <b>${PROBE[pt.probe]}</b></span>`,
              pt.hole ? `<span class="chip big"><span class="k">Hole</span> <b>Plate ${plateNo(pt.plate)} · ${pt.hole}</b></span>` : `<span class="chip big"><span class="k">On</span> <b>Plate ${plateNo(st.plate)}</b></span>`,
-             `<span class="chip big"><span class="k">Block</span> <b>${pt.mode === "precise" ? "on its middle hole" : "on one big pocket"}</b></span>`,
+             `<span class="chip big"><span class="k">Block</span> <b>${pt.mode === "precise" ? "Two pocket" : "One pocket"}</b></span>`,
              ...(pt.mode === "precise" ? [] : [`<span class="chip big"><span class="k">Standoff</span> <b>${pt.height >= 50 ? `${pt.height} mm` : "none"}</b></span>`])];
     todo = pointTodo(st, pt, s.i);
     fig = pointFig(s.h, s.i); note = stationNote(st);
@@ -950,22 +961,16 @@ function renderCard() {
   let stline = "";
   if (halted) stline = `<span class="mark bad">!</span><span class="msg">Stopped by Kill. Nothing after the last finished point was saved.</span>`;
   else if (busy) stline = `<span class="spin"></span><span class="msg" id="busyMsg">${esc(busyMsg)}</span>`;
-  else if (r?.state === "failed") stline = `<span class="mark bad">!</span><span class="msg">${esc(r.why)} Check the calibration block is seated, then retry, or skip this point.</span>`;
+  else if (r?.state === "failed") stline = `<span class="mark bad">!</span><span class="msg">${esc(r.why)} ${/^Halted/.test(r.why || "") ? "Retry goes on from where the arm is." : "Check the calibration block is seated, then retry, or skip this point."}</span>`;
   else if (r?.state === "done") stline = `<span class="mark ok">✓</span><span class="msg">${esc(r.msg || "Done.")}</span>`;
   else stline = `<span class="mark off"></span><span class="msg muted">Waiting for you.</span>`;
   const isPoint = s.kind === "point";
-  // the tool changer by hand where the operator swaps a probe (real runs only)
-  const toolStep = !runSim && (s.kind === "mount" || s.kind === "swap" || s.kind === "unmount");
   card.innerHTML = `<div class="sc-kicker">${esc(kicker)}</div><div class="sc-title">${esc(title)}</div>
     ${chips.length ? `<div class="sc-chips">${chips.join("")}</div>` : ""}
     <div class="sc-body ${fig ? "" : "one"}">
       <div><ol class="do-list">${list}</ol>${note ? `<div class="note">${esc(note)}</div>` : ""}</div>
-      ${fig ? `<div><div class="fig">${fig}</div>${isPoint ? `<div class="fig-cap"><span>Seen from above. The item is see-through so you can find the hole under it.</span></div>` : ""}</div>` : ""}
+      ${fig ? `<div><div class="fig">${fig}</div></div>` : ""}
     </div>
-    ${toolStep ? `<div class="tool-row"><div class="card-foot"><div class="muted card-foot-lbl">Tool changer</div>
-      <div class="btn-pair"><button class="btn" id="btnStepRelease" title="Unlock the tool changer: whatever is on it comes free, hold it">Release tool</button>
-      <button class="btn" id="btnStepAttach" title="Lock the tool changer onto the tool held against it">Attach tool</button></div></div>
-      <div class="row" id="stepToolNote" hidden></div></div>` : ""}
     <div class="statusline ${r?.state === "failed" ? "failed" : ""}">${stline}</div>
     <div class="actions">
       <button class="btn btn-primary btn-lg" id="btnPrimary">${busy ? `<span class="spin on-fill"></span>Working…` : esc(r?.state === "failed" ? "Retry" : primary)}</button>
@@ -981,21 +986,24 @@ function renderCard() {
   checks.forEach(c => c.onclick = () => { c.classList.toggle("ticked"); gate(); });
   if (checks.length) gate();
   const pb = $("#btnPrimary");
-  if (busy || halted || jogging) { $$(".actions .btn, .tool-row .btn", card).forEach(b => { b.disabled = true; b.title = halted ? "Stopped. Restart from this step first." : "Working…"; }); }
+  if (busy || halted || jogging) { $$(".actions .btn", card).forEach(b => { b.disabled = true; b.title = halted ? "Stopped. Restart from this step first." : "Working…"; }); }
   pb.onclick = onPrimary;
   $("#btnSkip") && ($("#btnSkip").onclick = () => finish({ state: "skipped" }, true));
   $("#btnSkipSt") && ($("#btnSkipSt").onclick = skipStation);
   const jp = $("#jogPanel");
   jp.hidden = !(runOpen && !halted);
-  jp.innerHTML = jp.hidden ? "" : `<div class="section-label">Move the arm · ${JOG_MM} mm steps</div>
-    <div class="jog-btns">${JOG_AXES.map(([a, t]) => `<div class="btn-pair"><button class="btn" data-jog="${a}" data-dir="-1" title="${t} −${JOG_MM} mm">${t} −</button><button class="btn" data-jog="${a}" data-dir="1" title="${t} +${JOG_MM} mm">${t} +</button></div>`).join("")}</div>
-    <div class="row muted" id="jogNote">X, Y and Z move the tool in a straight line. Rail moves the whole arm. The next step starts from wherever the arm is.</div>`;
+  jp.innerHTML = jp.hidden ? "" : `<div class="section-label">Move the arm</div>
+    <div class="jog-btns">${JOG_AXES.map(([a, t, u]) => `<div class="btn-pair"><button class="btn" data-jog="${a}" data-dir="-1" title="${t} −${u}">${t} −</button><button class="btn" data-jog="${a}" data-dir="1" title="${t} +${u}">${t} +</button></div>`).join("")}
+    ${hasRail() ? `<div class="btn-pair"><button class="btn" data-rail="-1" title="Hold: the rail moves until you let go">Rail −</button><button class="btn" data-rail="1" title="Hold: the rail moves until you let go">Rail +</button></div>` : ""}</div>
+    <div class="jog-lbl">Motors: <b>${motorsOn ? "on" : "off, the arm moves by hand"}</b></div>
+    <div class="jog-btns"><button class="btn" data-motor="${motorsOn ? 0 : 1}" title="${motorsOn ? "The motors off: the arm can be moved by hand. Halts it first" : "The motors on: the arm holds where it is"}">${motorsOn ? "Motors off" : "Motors on"}</button></div>
+    <div class="row muted" id="jogNote">X, Y and Z move the tool ${JOG_MM} mm in a straight line, Base turns the arm ${JOG_DEG}°. Hold Rail to move the whole arm. The next step starts from wherever the arm is.</div>`;
   $$("[data-jog]", jp).forEach(b => { b.onclick = () => jog(b.dataset.jog, Number(b.dataset.dir)); if (busy || jogging) { b.disabled = true; b.title = "Working…"; } });
-  if (toolStep) {
-    const ta = $("#btnStepAttach"), tr = $("#btnStepRelease"), tn = $("#stepToolNote");
-    ta.onclick = () => toolIO("attach", ta, tr, tn);
-    tr.onclick = () => toolIO("release", ta, tr, tn);
-  }
+  $$("[data-rail]", jp).forEach(b => { railButton(b, Number(b.dataset.rail)); if ((busy || jogging) && !railHeld) { b.disabled = true; b.title = "Working…"; } });
+  $$("[data-motor]", jp).forEach(b => { const on = b.dataset.motor === "1"; b.onclick = () => setMotors(on); if (on && (busy || jogging)) { b.disabled = true; b.title = "Working…"; } });
+  const tf = $("#runToolFoot");
+  tf.hidden = runSim || !runOpen;
+  $$("#btnRunRelease, #btnRunAttach").forEach(b => b.disabled = busy || halted);
   $("#btnBackStep") && ($("#btnBackStep").onclick = () => { if (busy) return; cur--; render(); });
   $("#modePill").className = `pill ${runSim ? "sim" : "warn"}`;
   $("#modePill").innerHTML = `<span class="dot ${runSim ? "sim" : ""}"></span><span>${runSim ? "Simulation · nothing saved" : "Real system"}</span>`;
@@ -1003,16 +1011,18 @@ function renderCard() {
 }
 function render() { renderSteps(); renderCard(); }
 
-/* ── jog: one 10 mm step by hand, to reach a screw (run.py jog) ── */
-const JOG_MM = 10;
-const JOG_AXES = [["x", "X"], ["y", "Y"], ["z", "Z"], ["j6", "Rail"]];
-let jogging = false;
+/* ── jog: one step by hand, to reach a screw (run.py jog); the rail held;
+   Halt; the motors ── */
+const JOG_MM = 10, JOG_DEG = 5;
+const JOG_AXES = [["x", "X", `${JOG_MM} mm`], ["y", "Y", `${JOG_MM} mm`], ["z", "Z", `${JOG_MM} mm`], ["j0", "Base", `${JOG_DEG}°`]];
+let jogging = false, railHeld = false, motorsOn = true;
+const hasRail = () => !!(P && P.rail_axis);
 async function jog(axis, dir) {
   if (busy || jogging) return;
   jogging = true;
   const btns = $$("[data-jog]"); btns.forEach(b => b.disabled = true);
-  const name = JOG_AXES.find(x => x[0] === axis)[1];
-  const what = `${name} ${dir > 0 ? "+" : "−"}${JOG_MM} mm`;
+  const [, name, unit] = JOG_AXES.find(x => x[0] === axis);
+  const what = `${name} ${dir > 0 ? "+" : "−"}${unit}`;
   log(`Jog ${what}`);
   const res = await runPost({ op: "jog", axis, dir });
   jogging = false;
@@ -1022,6 +1032,44 @@ async function jog(axis, dir) {
   if (!res.ok) { log("Jog: " + why); if (n) { n.textContent = why; n.classList.remove("muted"); } }
   else if (n) { n.textContent = `Moved ${what}.`; n.classList.add("muted"); }
 }
+
+// Rail: moves while the button is held (keepalive every 200 ms; the runner
+// halts it if they stop), halted when it is let go.
+function railButton(b, dir) {
+  let keep = null;
+  const stop = () => { if (!railHeld) return; railHeld = false; clearInterval(keep); runPost({ op: "halt", why: "rail button let go" }); };
+  const start = async e => {
+    if (busy || jogging || halted || railHeld) return;
+    e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) {}
+    railHeld = jogging = true; renderCard(); b.classList.add("on");
+    keep = setInterval(() => railHeld && runPost({ op: "rail_keep" }), 200);
+    log(`Rail ${dir > 0 ? "+" : "−"} (held)`);
+    const res = await runPost({ op: "rail", dir });
+    railHeld = false; clearInterval(keep); jogging = false; renderCard();
+    const n = $("#jogNote");
+    if (!res.ok) { const why = String(res.error || "Couldn't move").replace(/^[A-Za-z]+Error: /, ""); log("Rail: " + why); if (n) { n.textContent = why; n.classList.remove("muted"); } }
+  };
+  b.onpointerdown = start;
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(x => b.addEventListener(x, stop));
+  b.addEventListener("keydown", e => (e.key === " " || e.key === "Enter") && !e.repeat && start(e));
+  b.addEventListener("keyup", e => (e.key === " " || e.key === "Enter") && stop());
+}
+async function doHalt() {
+  if (!runOpen) return;
+  log("HALT");
+  const res = await runPost({ op: "halt" });
+  if (!res.ok) log("Halt: " + (res.error || "no answer") + ". Stop it at the system.");
+}
+$("#btnHalt").onclick = doHalt;
+async function setMotors(on) {
+  if (!runOpen) return;
+  const res = await runPost({ op: "motor", on: on ? 1 : 0 });
+  const n = $("#jogNote");
+  if (res.ok) { motorsOn = !!on; log(on ? "Motors on" : "Motors off"); renderCard(); }
+  else { const why = String(res.error || "No answer").replace(/^[A-Za-z]+Error: /, ""); log("Motors: " + why); if (n) { n.textContent = why; n.classList.remove("muted"); } }
+}
+$("#btnRunAttach").onclick = () => toolIO("attach", $("#btnRunAttach"), $("#btnRunRelease"), $("#runToolNote"));
+$("#btnRunRelease").onclick = () => toolIO("release", $("#btnRunAttach"), $("#btnRunRelease"), $("#runToolNote"));
 
 let busyMsg = "";
 function log(m) { const t = new Date().toTimeString().slice(0, 8); $("#log").insertAdjacentHTML("afterbegin", `<div>${t}  ${esc(m)}</div>`); }
@@ -1063,6 +1111,7 @@ async function runStep(q, msg) {
   busy = true; busyMsg = msg; log(msg); renderCard(); pollRun();
   const res = await runPost(q);
   busy = false;
+  if (res.halted) res.error = "Halted.";
   if (res.tool !== undefined) toolOn = res.tool;
   return res;
 }

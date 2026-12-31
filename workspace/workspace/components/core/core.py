@@ -1221,11 +1221,17 @@ class Core:
     # file) discards the cache instead of serving stale rows. Old
     # loaders skip the stamp line naturally (no "v" field).
 
+    # Bumped when the solver itself changes what it answers: the caches
+    # stamped with an older one are solved again. 2: an endless wrist's j5
+    # in (179, 180] is no longer a limit hit (_planner_hits).
+    SOLVER_REV = 2
+
     def _scene_fp(self):
         try:
-            return getattr(self.workspace, "scene_fingerprint", None)
+            fp = getattr(self.workspace, "scene_fingerprint", None)
         except Exception:
             return None
+        return None if fp is None else f"{fp}.r{self.SOLVER_REV}"
 
     def _cache_scene_ok(self, path):
         """True when ``path`` is stamped with THIS scene's fingerprint.
@@ -2894,7 +2900,7 @@ class Core:
                 for i in range(6):        # overwrite j0..j5
                     joint_sol[i] = float(arm_sol[i])
                 
-                col_res = self.planner.check_collision(arm_sol)
+                col_res = self._planner_hits(arm_sol)
                 if len(col_res) > 0:
                     # collision detected, skip
                     continue
@@ -3046,7 +3052,7 @@ class Core:
                     for i in range(6):        # overwrite j0..j5
                         joint_sol[i] = float(arm_sol[i])
                     joint_sol[aux] = r               # set rail
-                    col_res = self.planner.check_collision(arm_sol)
+                    col_res = self._planner_hits(arm_sol)
                     if len(col_res) > 0:
                         # collision detected, skip
                         continue
@@ -4845,11 +4851,24 @@ class Core:
         # would trip the planner's ±179 limit check as a phantom
         # "j5_limit" hit even though the geometry — roll is mod-360
         # symmetric — is identical. Identity on a limited wrist.
+        return self._planner_hits(j, internal)
+
+    def _planner_hits(self, j, internal=True):
+        """The planner's check at ``j``, the wrist as the planner can take
+        it. Canonical j5 is (-180, 180], the planner's j5 limit +-179, and
+        it answers a limit before anything else: on a wrist that turns
+        for ever a pose with j5 in (179, 180] read as a "j5_limit" hit, so
+        the IK dropped its natural solution and took an arm turned round
+        instead. There the wrist is checked at the limit (under 1 degree
+        of roll away)."""
         j = list(j)
         if len(j) > 5:
-            j[5] = self._wrap180(j[5])
-
-        return self.planner.check_collision(j,internal)
+            j[5] = float(j[5])
+            if self.j5_infinite:
+                j[5] = self._wrap180(j[5])
+                lo, hi = self.planner.limit_n[5], self.planner.limit_p[5]
+                j[5] = min(max(j[5], lo), hi)
+        return self.planner.check_collision(j, internal)
 
 
 

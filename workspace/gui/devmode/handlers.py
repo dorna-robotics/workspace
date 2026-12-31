@@ -825,6 +825,27 @@ import threading as _threading
 _run = {"proc": None, "project": None, "sim": None, "op": None, "status": None,
         "lines": _collections.deque(maxlen=400), "seq": 0}
 _run_step = asyncio.Lock()
+_run_wait = {}                  # request id -> [Event, answer]: the runner answers out of order
+_run_ids = iter(range(1, 1 << 62))
+_run_write = _threading.Lock()
+# Answered at once by the runner, beside a step that runs.
+_RUN_QUICK = ("halt", "motor", "rail_keep")
+_RUN_STEPS = ("open", "home", "mount", "unmount", "point", "lift", "jog", "rail")
+
+
+def _run_answers(proc):
+    """The runner's stdout: each answer to the request that waits for it."""
+    for line in proc.stdout:
+        try:
+            a = json.loads(line)
+        except ValueError:
+            continue
+        w = _run_wait.pop(a.get("id"), None)
+        if w is not None:
+            w[1] = a
+            w[0].set()
+    for w in list(_run_wait.values()):         # the runner ended: nobody gets an answer
+        w[0].set()
 
 
 def _run_alive():
@@ -857,20 +878,28 @@ def _run_end():
 def _run_ask(q):
     """One request to the runner, one answer (blocking: off the loop)."""
     proc = _run["proc"]
+    rid = next(_run_ids)
+    w = _run_wait[rid] = [_threading.Event(), None]
     try:
-        proc.stdin.write(json.dumps(q) + "\n")
-        proc.stdin.flush()
-        line = proc.stdout.readline()
+        with _run_write:
+            proc.stdin.write(json.dumps(dict(q, id=rid)) + "\n")
+            proc.stdin.flush()
     except (BrokenPipeError, OSError, ValueError):
-        line = ""
-    return json.loads(line) if line else {"ok": False, "error": "the calibration runner stopped"}
+        _run_wait.pop(rid, None)
+        return {"ok": False, "error": "the calibration runner stopped"}
+    while not w[0].wait(1.0):
+        if proc.poll() is not None:
+            break
+    _run_wait.pop(rid, None)
+    return w[1] or {"ok": False, "error": "the calibration runner stopped"}
 
 
 class CalibrationRunHandler(_Base):
     """GET  ?after=<seq> → {alive, op, sim, status, lines}: the log after <seq>.
     POST {op: open, clear} → a new runner, its bench up; {op: home | mount |
-    unmount | point | lift | jog, …} → one step; {op: kill} → the runner ended and
-    a real robot halted; {op: close} → the runner ended."""
+    unmount | point | lift | jog | rail, …} → one step; {op: halt | motor |
+    rail_keep} → answered at once, beside a running step; {op: kill} → the
+    runner ended and a real robot halted; {op: close} → the runner ended."""
 
     async def get(self, name):
         if not self.project(name):
@@ -913,9 +942,12 @@ class CalibrationRunHandler(_Base):
             _run.update(proc=proc, project=name, sim=None, status=None)
             _run["lines"].clear()
             _threading.Thread(target=_run_read, args=(proc,), daemon=True).start()
+            _threading.Thread(target=_run_answers, args=(proc,), daemon=True).start()
         elif _run["project"] != name or not _run_alive():
             return self.fail(409, "The calibration isn't open. Start it again.")
-        if op not in ("open", "home", "mount", "unmount", "point", "lift", "jog"):
+        if op in _RUN_QUICK:
+            return self.finish(await loop.run_in_executor(None, _run_ask, q))
+        if op not in _RUN_STEPS:
             return self.fail(400, f"unknown op {op!r}")
         if _run_step.locked():
             return self.fail(409, "A calibration step is still running.")

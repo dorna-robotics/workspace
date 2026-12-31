@@ -300,24 +300,70 @@ class ProbeCalibration:
         offset = [float(delta_local[0]), float(delta_local[1]), float(delta_local[2]),
                   float(orient[0]), float(orient[1]), float(orient[2])]
 
-        return self.core.IK(
-            target_solid  = body,
-            target_anchor = clb_anchor,
-            target_offset = offset,
-            tool_solid    = tool_solid,
-            tool_anchor   = self.TOOL_ANCHOR,
-            tool_offset   = [0, 0, 0, 0, 0, 0],   # no J5 rotation, ever
-            base_distance = self.base_distance,
-            rail_step     = self.rail_step,
-            rail_span     = self.rail_span,
-            ref_joints    = self.ref_joints,
-            left_approach = self.left_approach,
-        )
+        def solve(ref):
+            return self.core.IK(
+                target_solid  = body,
+                target_anchor = clb_anchor,
+                target_offset = offset,
+                tool_solid    = tool_solid,
+                tool_anchor   = self.TOOL_ANCHOR,
+                tool_offset   = [0, 0, 0, 0, 0, 0],   # no J5 rotation, ever
+                base_distance = self.base_distance,
+                rail_step     = self.rail_step,
+                rail_span     = self.rail_span,
+                ref_joints    = ref,
+                left_approach = self.left_approach,
+            )
+        J, C = solve(self.ref_joints)
+        # Near the edge of reach the solution nearest the recipe's ref can be
+        # another arm (turned round, elbow over): from where the arm IS, one
+        # move must never swing it like that. Solved again seeded with the
+        # live joints; _jmove still refuses one that swings too far.
+        live = self._live6()
+        if J is not None and C == 2 and live is not None and self._swing(J, live) > self.MAX_SWING_DEG:
+            seed = list(self.ref_joints) if self.ref_joints is not None else []
+            seed = live + [float(v) for v in seed[6:]] if len(seed) > 6 else live
+            J2, C2 = solve(seed)
+            if J2 is not None and C2 == 2 and self._swing(J2, live) < self._swing(J, live):
+                print(f"    IK: the ref's solution swings the arm {self._swing(J, live):.0f} deg; "
+                      f"the one nearest the arm's pose: {self._swing(J2, live):.0f} deg")
+                J, C = J2, C2
+        return J, C
+
+    def _live6(self):
+        try:
+            live = [float(v) for v in self.core.robot_api.joint()]
+        except Exception:                       # noqa: BLE001 — no live joints
+            return None
+        return live[:6] if len(live) >= 6 else None
+
+    @staticmethod
+    def _swing(J, live):
+        """The largest turn of the arm (j0..j4) from ``live`` to ``J``."""
+        return max(abs(float(a) - float(b)) for a, b in zip(list(J)[:5], live[:5]))
+
+    MAX_SWING_DEG = 150.0     # one move turning a joint of the arm (j0..j4) further: refused
 
     def _jmove(self, J, vel, accel, jerk):
         """One move of the calibration. On an operator call rt.jmove
         RETURNS a robot fault: stop there — measuring on from a place the
-        robot never reached would save a wrong calibration."""
+        robot never reached would save a wrong calibration.
+
+        The IK is seeded with the recipe's fixed ref_joints, not where the
+        arm is: the wrist (j5) is taken to the turn nearest its live angle
+        (the same pose: a probe angle 90 degrees on is +90, never -270),
+        and a move that would swing the arm itself further than
+        MAX_SWING_DEG at once is refused, not run."""
+        J = [float(v) for v in J]
+        live = self._live6()
+        if live is not None and len(J) >= 6:
+            J[5] = live[5] + ((J[5] - live[5] + 180.0) % 360.0 - 180.0)
+            swing = self._swing(J, live)
+            if swing > self.MAX_SWING_DEG:
+                raise RobotStopped(
+                    f"The next calibration move would swing the arm {swing:.0f} degrees at once "
+                    f"(joints now {[round(v, 1) for v in live[:6]]}, target {[round(v, 1) for v in J[:6]]}): "
+                    "not run. Move the arm nearer the point and try again.")
         stat = self.rt.jmove(joint=J, vel=vel, accel=accel, jerk=jerk)
         if isinstance(stat, (int, float)) and stat < 0:
             raise RobotStopped(f"The robot stopped (code {int(stat)}) during the calibration: nothing is saved. "

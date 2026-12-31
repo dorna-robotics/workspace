@@ -21,10 +21,22 @@ calibration notebook runs, for any project, from its calibration plan
                                                 ProbeCalibration on that point,
                                                 then lifted clear of the station
     {"op": "lift", "h": handle, "clb": anchor}  lifted clear again
-    {"op": "jog", "axis": x|y|z|j6, "dir": 1|-1} one JOG_MM step: the tool in a
-                                                straight line along the robot's
-                                                x / y / z (orientation kept), or
-                                                the rail (j6) — to reach screws
+    {"op": "jog", "axis": x|y|z|j0|j6, "dir": 1|-1} one step: JOG_MM of the tool
+                                                in a straight line along the robot's
+                                                x / y / z (orientation kept), JOG_DEG
+                                                of the base (j0), or JOG_MM of the
+                                                rail (j6) — to reach screws
+    {"op": "rail", "dir": 1|-1}                 the rail moving while the page holds
+                                                its button: to the rail's end unless
+                                                halted; "rail_keep" every RAIL_KEEP_S
+                                                or the runner halts it
+These answer at once, beside a step that runs (the step then fails, for the
+page's Retry):
+    {"op": "halt"}                              the robot stopped where it is
+    {"op": "motor", "on": 0|1}                  the motors off (halting first) or on
+    {"op": "rail_keep"}                         the rail's button still held
+
+Every request may carry an "id": its answer carries it back.
 
 Each request gets one JSON line on stdout: {"ok": true, ...} or
 {"ok": false, "error"}. Everything the platform prints goes to stderr —
@@ -55,6 +67,10 @@ LIFT_MM = 150.0
 # then the highest of these that the arm reaches (the next move is planned).
 LIFT_FALLBACK_MM = (100.0, 60.0, 30.0, 20.0)
 JOG_MM = 10.0                # one jog step from the page (x / y / z / rail)
+JOG_DEG = 5.0                # one jog step of the base (j0)
+RAIL_VEL = 50.0              # mm/s: the rail held from the page
+RAIL_KEEP_S = 0.6            # no word from the held button for this long: the rail halts
+HALT_EVERY_S = 0.02          # a halt is repeated this often until the step it stopped has ended
 # A tool rack's jig is in its tool seat: up off the jig, then out of the rack's open front.
 RACK_LIFT = [[0, 0, 20], [0.0, 130.0, 40]]
 # A tool rack is probed at this many probe angles (veracyte's calibration notebook).
@@ -66,6 +82,97 @@ class Runner:
         self.project_dir = project_dir
         self.bench = None
         self.scratch = None
+        self.busy = None            # the step running now (its op), or None
+        self.halting = False        # halted: every motion of the running step is stopped
+        self.rail_keep = 0.0        # the held rail button's last word
+        self.step_halted = False    # the running step was halted: it fails, whatever it says
+        self.step_no = 0            # the steps so far: a halt holds only the one it stopped
+
+    # ── stop, motors ─────────────────────────────────────────────────
+    def halt(self, why="halted from the page"):
+        """The robot stopped where it is. While the step that was moving
+        still runs (it may try another way: a lift's lower fallback), its
+        every new motion is halted too, until it has ended."""
+        api = self.core.robot_api
+        self.halting = True
+        if self.busy is not None:
+            self.step_halted = True
+        api.halt()
+        print(why)
+        if self.busy is None:
+            self.halting = False
+            return {}
+
+        step = self.step_no
+
+        def hold():
+            while self.busy is not None and self.step_no == step:
+                try:
+                    api.halt()
+                except Exception:       # noqa: BLE001 — keep halting
+                    pass
+                time.sleep(HALT_EVERY_S)
+            if self.step_no == step:
+                self.halting = False
+        threading.Thread(target=hold, daemon=True).start()
+        return {}
+
+    def motor(self, on):
+        api = self.core.robot_api
+        if on:
+            if self.busy is not None:
+                raise RuntimeError("a step is running: halt it first")
+            rc = api.motor(1)
+            if isinstance(rc, (int, float)) and not isinstance(rc, bool) and rc < 0:
+                raise RuntimeError(f"the motors didn't come on (code {int(rc)}): clear the robot's alarm")
+            time.sleep(0.5)             # the drives settle
+            print("motors on")
+        else:
+            if self.busy is not None:
+                self.halt("halted: motors off")
+            api.motor(0)
+            print("motors off: the arm can be moved by hand")
+        self.core.update_pose()
+        return {"motor": 1 if on else 0}
+
+    def rail(self, direction):
+        """The rail moving while the page holds its button: toward its end,
+        stopped by a halt (the button let go) or by the watchdog when the
+        page stops saying it's held."""
+        core = self.core
+        if direction not in (1, -1):
+            raise ValueError("rail: dir 1 or -1")
+        if not getattr(core, "has_rail", False):
+            raise RuntimeError("this robot has no rail")
+        core.update_pose()
+        live = [float(v) for v in core._live_joints()]
+        if len(live) < 7:
+            raise RuntimeError("this robot has no rail (j6)")
+        end = float(core.rail_max if direction > 0 else core.rail_min)
+        if (end - live[6]) * direction <= 0.5:
+            raise RuntimeError("the rail is at its end")
+        J = list(live)
+        J[6] = end
+        self.rail_keep = time.time()
+
+        def watch():
+            while self.busy == "rail" and not self.halting:
+                if time.time() - self.rail_keep > RAIL_KEEP_S:
+                    self.halt("the rail halted: the page stopped holding its button")
+                    return
+                time.sleep(0.05)
+        threading.Thread(target=watch, daemon=True).start()
+        try:
+            stat = self.rt.jmove(joint=J, vel=RAIL_VEL, accel=300, jerk=1000)
+        except Exception:
+            if not self.halting:
+                raise
+            stat = 0
+        if isinstance(stat, (int, float)) and stat < 0 and not self.halting:
+            raise RuntimeError(f"the rail stopped (code {int(stat)})")
+        core.update_pose()
+        print(f"rail at {float(core._live_joints()[6]):.1f} mm")
+        return {}
 
     # ── the bench ────────────────────────────────────────────────────
     def open(self, clear=()):
@@ -259,6 +366,15 @@ class Runner:
             raise RuntimeError(f"no tcp_<deg> of {tool.type} reaches {h} {clb}")
         return best[1]
 
+    def _move(self, kind, J, vel, accel, jerk):
+        """One motion of a step. An operator's call returns a stopped or
+        refused motion's code: raised here, so the step fails there."""
+        stat = getattr(self.rt, kind)(joint=J, vel=vel, accel=accel, jerk=jerk)
+        if isinstance(stat, (int, float)) and not isinstance(stat, bool) and stat < 0:
+            raise RuntimeError(f"the robot stopped (code {int(stat)})"
+                               + ("" if int(stat) == -600 else ": clear its alarm"))
+        return stat
+
     def is_rack(self, h):
         return type(self.rcp[h]).__name__ == "ToolRack"
 
@@ -299,9 +415,9 @@ class Runner:
                 J = [float(v) for v in J]
                 J[5] = live + ((J[5] - live + 180.0) % 360.0 - 180.0)
             if k == 0:      # the first leg leaves the part: a straight line up
-                self.rt.lmove(joint=J, vel=100, accel=500, jerk=2000)
+                self._move("lmove", J, 100, 500, 2000)
             else:
-                self.rt.jmove(joint=J, vel=100, accel=500, jerk=2000)
+                self._move("jmove", J, 100, 500, 2000)
             self.core.update_pose()
         print(f"clear of {h} {clb}")
         return {}
@@ -310,18 +426,25 @@ class Runner:
         """One JOG_MM step, by hand from the page (to get at a screw): along
         the robot's x / y / z in a straight line, the tool's orientation and
         the rail kept, or the rail (j6) alone, the arm kept."""
-        if axis not in ("x", "y", "z", "j6") or direction not in (1, -1):
-            raise ValueError("jog: axis x, y, z or j6 and dir 1 or -1")
+        if axis not in ("x", "y", "z", "j0", "j6") or direction not in (1, -1):
+            raise ValueError("jog: axis x, y, z, j0 or j6 and dir 1 or -1")
         core = self.core
         core.update_pose()
         live = [float(v) for v in core._live_joints()]
         step = JOG_MM * direction
+        if axis == "j0":
+            J = list(live)
+            J[0] += JOG_DEG * direction
+            self._move("jmove", J, 20, 200, 1000)
+            core.update_pose()
+            print(f"jog j0 {'+' if direction > 0 else '-'}{JOG_DEG:g} deg")
+            return {}
         if axis == "j6":
             if len(live) < 7:
                 raise RuntimeError("this robot has no rail (j6)")
             J = list(live)
             J[6] += step
-            self.rt.jmove(joint=J, vel=50, accel=300, jerk=1000)
+            self._move("jmove", J, 50, 300, 1000)
         else:
             kin = core.dorna.kinematic
             kin.set_tcp_xyzabc([0, 0, 0, 0, 0, 0])
@@ -333,7 +456,7 @@ class Runner:
             J = [float(v) for v in sols[0]] + live[6:]
             if max(abs(a - b) for a, b in zip(J[:6], live[:6])) > 30:
                 raise RuntimeError(f"{JOG_MM:g} mm in {axis} needs the arm to turn over; move it another way")
-            self.rt.lmove(joint=J, vel=50, accel=300, jerk=1000)
+            self._move("lmove", J, 50, 300, 1000)
         core.update_pose()
         print(f"jog {axis} {'+' if direction > 0 else '-'}{JOG_MM:g} mm")
         return {}
@@ -406,22 +529,78 @@ def main(main_py):
         "lift": lambda q: run.lift(q["h"], q["clb"]),
         "jog": lambda q: run.jog(q.get("axis"), int(q.get("dir") or 0)),
     }
+    ops["rail"] = lambda q: run.rail(int(q.get("dir") or 0))
+    quick = {                                           # answered at once, beside a running step
+        "halt": lambda q: run.halt(),
+        "motor": lambda q: run.motor(bool(q.get("on"))),
+        "rail_keep": lambda q: setattr(run, "rail_keep", time.time()) or {},
+    }
+
+    def answer(q, fn):
+        try:
+            if q.get("op") != "open" and run.bench is None:
+                raise RuntimeError("the bench isn't open")
+            out = {"ok": True, **(fn(q) or {})}
+            if run.step_halted and q.get("op") not in quick and q.get("op") != "rail":
+                out = {"ok": False, "error": "Halted.", "halted": True}
+        except Exception as e:                           # noqa: BLE001 — the page shows why
+            if not (run.halting and q.get("op") == "rail"):
+                traceback.print_exc()
+            out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            if run.halting and q.get("op") not in quick:
+                out["error"] = "Halted: " + out["error"]
+                out["halted"] = True
+        if run.bench is not None:
+            out["tool"] = run.tool_name()
+        if "id" in q:
+            out["id"] = q["id"]
+        with lock:
+            print(json.dumps(out), file=proto, flush=True)
+
+    import queue
+    steps = queue.Queue()
+
+    def work():
+        while True:
+            q = steps.get()
+            if q is None:
+                return
+            run.step_no += 1
+            run.busy, run.step_halted, run.halting = q.get("op"), False, False
+            try:
+                if run.bench is not None:
+                    # an operator's call: a halted or refused motion returns its
+                    # code here, not the workflow's pause-for-recovery
+                    with run.rt.operator_call():
+                        answer(q, ops[q["op"]])
+                else:
+                    answer(q, ops[q["op"]])
+            finally:
+                run.busy = None
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
     for line in sys.stdin:
         line = line.strip()
         if not line:
             continue
         try:
             q = json.loads(line)
-            if q.get("op") != "open" and run.bench is None:
-                raise RuntimeError("the bench isn't open")
-            out = {"ok": True, **(ops[q["op"]](q) or {})}
-        except Exception as e:                           # noqa: BLE001 — the page shows why
-            traceback.print_exc()
-            out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
-        if run.bench is not None:
-            out["tool"] = run.tool_name()
-        with lock:
-            print(json.dumps(out), file=proto, flush=True)
+        except ValueError as e:
+            answer({}, lambda q, e=e: (_ for _ in ()).throw(e))
+            continue
+        op = q.get("op")
+        if op in quick:
+            answer(q, quick[op])
+        elif op in ops:
+            if run.busy is not None or not steps.empty():
+                answer(q, lambda q: (_ for _ in ()).throw(RuntimeError("a step is still running")))
+            else:
+                run.busy = op                           # taken before the worker picks it up
+                steps.put(q)
+        else:
+            answer(q, lambda q: (_ for _ in ()).throw(KeyError(f"unknown op {op!r}")))
+    steps.put(None)
+    worker.join()
     if run.scratch:
         try:
             os.unlink(run.scratch)
