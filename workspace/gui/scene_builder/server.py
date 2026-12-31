@@ -1597,6 +1597,132 @@ class RobotLiveHandler(tornado.web.RequestHandler):
 # patch handler into app
 app.add_handlers(r".*$", [(r"/save_config", SaveConfigHandler)])
 app.add_handlers(r".*$", [(r"/api/recipe_ik", RecipeIKHandler)])
+
+
+# ── Save a recipe's settings into recipes.j2 ─────────────────────────
+# The Recipes panel's edits (base, step, span, left, anchor, ref) are a
+# session scratch until Save: then they go into the recipe's own
+# ``kwargs: {...}`` in recipes.j2, the rest of the file as it was (its
+# Jinja, its comments). The file is rendered again after the edit: the
+# recipe must read back with exactly these values, else it is put back.
+RECIPE_SAVE_KEYS = ("base_distance", "rail_step", "rail_span", "left_approach",
+                    "target_anchor", "ref_joints")
+
+
+def _yaml_val(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        f = float(v)
+        return str(int(f)) if f.is_integer() else repr(round(f, 4))
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_yaml_val(x) for x in v) + "]"
+    t = str(v)
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.\-]*", t):
+        raise ValueError(f"{t!r}: a plain name only")
+    return t
+
+
+def _kwargs_span(text, name):
+    """(start, end) of the ``{...}`` after ``kwargs:`` in recipe ``name``'s
+    block (to its next top-level key); Jinja ``{{ }}`` inside is skipped."""
+    m = re.search(rf"(?m)^{re.escape(name)}:\s*(#.*)?$", text)
+    if not m:
+        raise ValueError(f"{name} isn't in recipes.j2")
+    nxt = re.compile(r"(?m)^[A-Za-z_{]").search(text, m.end())
+    stop = nxt.start() if nxt else len(text)
+    k = re.compile(r"(?m)^\s+kwargs:\s*\{").search(text, m.end(), stop)
+    if not k:
+        raise ValueError(f"{name}'s kwargs aren't one {{...}} mapping in recipes.j2: change them there")
+    i, depth = k.end() - 1, 0
+    while i < len(text):
+        if text.startswith("{{", i) or text.startswith("{%", i) or text.startswith("{#", i):
+            close = {"{{": "}}", "{%": "%}", "{#": "#}"}[text[i:i + 2]]
+            i = text.index(close, i + 2) + 2
+            continue
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return k.end() - 1, i + 1
+        i += 1
+    raise ValueError(f"{name}'s kwargs don't close in recipes.j2")
+
+
+def _set_kw(body, key, val):
+    """``key: val`` in a flow mapping's text ``{...}``: replaced, or added at the end."""
+    v = _yaml_val(val)
+    m = re.search(rf"([{{,]\s*){re.escape(key)}:\s*", body)
+    if m:
+        j = m.end()
+        if body.startswith("[", j):
+            e = body.index("]", j) + 1
+        elif body.startswith("{{", j):          # a Jinja value: replaced whole
+            e = body.index("}}", j) + 2
+        else:
+            e = j
+            while e < len(body) and body[e] not in ",}":
+                e += 1
+            while e > j and body[e - 1].isspace():
+                e -= 1
+        return body[:j] + v + body[e:]
+    inner = body[1:-1].rstrip()
+    return "{" + inner + (", " if inner.strip() else "") + f"{key}: {v}" + "}"
+
+
+def save_recipe(project_dir, name, params):
+    launch = yaml.safe_load(open(os.path.join(project_dir, "launch.yaml"))) or {}
+    path = os.path.join(project_dir, launch.get("recipes", "recipes.j2"))
+    old = open(path).read()
+    vals = {k: params[k] for k in RECIPE_SAVE_KEYS if k in (params or {})}
+    if not vals:
+        raise ValueError("nothing to save")
+    a, b = _kwargs_span(old, name)
+    body = old[a:b]
+    for k, v in vals.items():
+        body = _set_kw(body, k, v)
+    new = old[:a] + body + old[b:]
+    from workspace.j2 import render_text
+    got = ((yaml.safe_load(render_text(new, os.path.dirname(path))) or {}).get(name) or {}).get("kwargs") or {}
+    for k, v in vals.items():
+        g = got.get(k)
+        same = (g == v) if not isinstance(v, (list, tuple)) else (
+            isinstance(g, list) and len(g) == len(v) and all(abs(float(x) - float(y)) < 1e-3 for x, y in zip(g, v)))
+        if not same and not (isinstance(v, (int, float)) and isinstance(g, (int, float)) and abs(float(g) - float(v)) < 1e-3):
+            raise ValueError(f"{name}.{k} would read back as {g!r}, not {v!r}: recipes.j2 left as it was")
+    tmp = path + ".saving"
+    with open(tmp, "w") as f:
+        f.write(new)
+    try:
+        st = os.stat(path)
+        os.chown(tmp, st.st_uid, st.st_gid)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return {k: got.get(k) for k in vals}
+
+
+class RecipeSaveHandler(tornado.web.RequestHandler):
+    """POST {recipe, params} -> those settings written into the recipe's
+    kwargs in recipes.j2 (base_distance, rail_step, rail_span,
+    left_approach, target_anchor, ref_joints)."""
+
+    def post(self):
+        if not _project_path:
+            self.write({"ok": False, "error": "no project path set"})
+            return
+        try:
+            data = json.loads(self.request.body.decode("utf-8") or "{}")
+            saved = save_recipe(_project_path, str(data.get("recipe") or ""), data.get("params") or {})
+        except (ValueError, OSError, yaml.YAMLError) as ex:
+            self.write({"ok": False, "error": str(ex)})
+            return
+        self.write({"ok": True, "saved": saved})
+
+
+app.add_handlers(r".*$", [(r"/api/recipe_save", RecipeSaveHandler)])
 app.add_handlers(r".*$", [(r"/api/robot_live", RobotLiveHandler)])
 app.add_handlers(r".*$", [(r"/api/set_project", SetProjectHandler)])
 app.add_handlers(r".*$", [(r"/api/project_bundle", ProjectBundleHandler)])

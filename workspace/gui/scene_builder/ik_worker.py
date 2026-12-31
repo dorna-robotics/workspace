@@ -195,8 +195,16 @@ def main(project_dir):
             prm.update(kwargs)
             comp_name = kwargs.pop("component", None)
             comp = ws.components[comp_name] if comp_name else None
-            r = cls(workspace=ws, core=core, component=comp, **kwargs)
-            rj = getattr(r, "ref_joints", None)
+            # A recipe whose reference solve fails (out of the rail's reach,
+            # no IK) still gets its row: its settings are what the builder
+            # is there to change. Its ref is None (the drag solves from the
+            # live joints) and its error goes with it.
+            err = None
+            try:
+                r = cls(workspace=ws, core=core, component=comp, **kwargs)
+                rj = getattr(r, "ref_joints", None)
+            except Exception as ex:             # noqa: BLE001 — shown, still editable
+                rj, err = None, f"{type(ex).__name__}: {ex}"
             row = {
                 "component": comp_name,
                 "target_solid_name": prm.get("target_solid_name", "body"),
@@ -215,6 +223,8 @@ def main(project_dir):
                 # move the drag to any of them (params.target_anchor)
                 row["anchors"] = {a: _pose6(solid, a) for a in solid.anchors}
                 recipes[name] = (row, solid)
+            if err:
+                row["error"] = err
             info[name] = row
         except Exception as ex:
             info[name] = {"error": f"{type(ex).__name__}: {ex}"}

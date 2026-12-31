@@ -252,9 +252,31 @@ def _own(d: str) -> Optional[bool]:
     return True
 
 
+# What the Workspace derives for itself in a project (its thumbnail, the
+# scene's backups): never a change of the project. A project saved before
+# .workspace/ was ignored still has them in its versions; the next save
+# takes them out.
+DERIVED = ".workspace/"
+
+
 def _changes(d: str) -> List[str]:
     _, st, _ = _git(d, "status", "--porcelain", "--untracked-files=all")
-    return [l[3:].strip().strip('"') for l in st.splitlines() if l.strip()]
+    paths = [l[3:].strip().strip('"') for l in st.splitlines() if l.strip()]
+    return [p for p in paths if not p.split(" -> ")[-1].startswith(DERIVED)]
+
+
+def _exclude_derived(d: str) -> None:
+    """``.workspace/`` out of git's view in this copy (.git/info/exclude):
+    an older project's .gitignore doesn't list it."""
+    ex = os.path.join(d, ".git", "info", "exclude")
+    try:
+        have = open(ex).read() if os.path.exists(ex) else ""
+        if DERIVED not in have.split():
+            os.makedirs(os.path.dirname(ex), exist_ok=True)
+            with open(ex, "a") as f:
+                f.write(("" if have.endswith("\n") or not have else "\n") + DERIVED + "\n")
+    except OSError:
+        pass
 
 
 def _branch(d: str) -> str:
@@ -475,6 +497,8 @@ def save(d: str, message: str, email: str = "", by_ai: bool = False, name: str =
         if ai:
             message += f"\n\nCo-authored-by: {_ai_coauthor()}"
         _release(d)                          # a person's save: the import's hold ends (never versioned)
+        _git(d, "rm", "-r", "-q", "--cached", "--ignore-unmatch", DERIVED.rstrip("/"))
+        _exclude_derived(d)
         _git(d, "add", "-A")
         _git(d, *_who(email), "commit", "-q", "-m", message)
         if ai:

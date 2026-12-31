@@ -9115,7 +9115,8 @@ ensureBuilderBar();
     if (box && box.dataset.recipe === name) return;   // already mounted
     if (box) box.remove();
     const ri = (window.__ikInfo || {})[name];
-    if (!ri || ri.error) return;
+    // A recipe whose solve failed is still edited here: that's how it gets fixed.
+    if (!ri || (ri.error && !ri.anchor_world)) return;
     box = document.createElement("div");
     box.className = "ik-prm-box";
     box.dataset.recipe = name;
@@ -9258,6 +9259,41 @@ ensureBuilderBar();
       }
       __ikSolve(off);
     }
+
+    // Save: the changed settings into this recipe's kwargs in recipes.j2
+    // (tcp stays a builder-only scratch). The list solves again after.
+    const row4 = document.createElement("div");
+    row4.style.cssText = "display:flex;gap:4px;align-items:center;padding-top:4px;";
+    const saveB = document.createElement("button");
+    saveB.className = "btn btn-sm btn-primary";
+    saveB.textContent = "Save to recipes.j2";
+    saveB.title = "Write the changed settings (base, step, span, left, anchor, ref) into this recipe in recipes.j2";
+    saveB.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const keys = ["base_distance", "rail_step", "rail_span", "left_approach", "target_anchor", "ref_joints"];
+      const ov = __ikParams[name] || {};
+      const params = {};
+      for (const k of keys) if (k in ov) params[k] = ov[k];
+      if (!Object.keys(params).length) { showToast("Nothing changed to save"); return; }
+      saveB.disabled = true; saveB.textContent = "Saving…";
+      let res;
+      try {
+        res = await fetch(SB_API + "/recipe_save", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ recipe: name, params }),
+        }).then(x => x.json());
+      } catch (err) { res = { ok: false, error: String(err && err.message || err) }; }
+      saveB.disabled = false; saveB.textContent = "Save to recipes.j2";
+      if (!res || !res.ok) { showToast(name + ": " + ((res && res.error) || "not saved"), "bad"); return; }
+      showToast("Saved " + name + " to recipes.j2");
+      delete __ikParams[name];
+      __ikDragStop();
+      // recipes.j2 changed: the solve and the worker's targets are stale
+      __refSolve = null; __refSolvePromise = null; window.__ikInfo = null;
+      if (__recipesRows) __renderRecipesList(__recipesRows);
+    });
+    row4.appendChild(saveB);
+    box.appendChild(row4);
 
     host.insertBefore(box, sub);
   }
@@ -9530,7 +9566,9 @@ ensureBuilderBar();
     if (__ikDrag.queued) { const q = __ikDrag.queued; __ikDrag.queued = null; __ikSolve(q); }
   }
 
+  let __recipesRows = null;
   function __renderRecipesList(recipes) {
+    __recipesRows = recipes;
     const sec = document.getElementById("sbRecipesSection");
     const list = document.getElementById("sbRecipesList");
     if (!sec || !list) return;
@@ -9596,8 +9634,10 @@ ensureBuilderBar();
       subs[r.name] = { sub, row, resetB, recipe: r };
       row.addEventListener("click", () => {
         const sr = (__refSolve || {})[r.name];
-        if (sr && sr.error) { showToast(r.name + ": " + sr.error, "bad"); return; }
-        if (!sr) { showToast("Still solving — one moment"); return; }
+        if (!sr) { showToast("Still solving, one moment"); return; }
+        // A failed solve doesn't lock the recipe: select it and change its
+        // settings (base, step, span, left, anchor) until it solves.
+        if (sr.error && !r.component) { showToast(r.name + ": " + sr.error, "bad"); return; }
         // Selection model: click selects, click again deselects, one
         // at a time. Station recipes get the drag marker + live IK;
         // componentless ones just show and pose their joints.
@@ -9666,7 +9706,7 @@ ensureBuilderBar();
               o.sub.textContent = "";
             }
           }
-          if (o.recipe.component && !sr.error) {
+          if (o.recipe.component) {
             o.row.style.cursor = "pointer";
             o.row.title += " — click to select; drag the marker to move the robot";
           }
