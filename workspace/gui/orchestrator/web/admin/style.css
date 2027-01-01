@@ -121,6 +121,46 @@
   to   { opacity: 1; transform: none; }
 }
 
+/* ── Step bar (steps.js) ─────────────────────────────────────────────────
+   Parameters before launch and the Replan dialog. A pill of arrow segments:
+   the current one solid accent, complete ones tinted with a check, the rest
+   muted with their number; Back / Next neutral at the far right, away from
+   the button that acts. data-size drops names as the room runs out. */
+.st-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex: 1 1 auto; min-width: 0; }
+.st-bar[hidden] { display: none; }
+.st-steps { display: flex; height: 44px; min-width: 0; border-radius: 999px; overflow: hidden; }
+.st-seg { --tip: 14px; flex: none; display: flex; align-items: center; gap: 6px;
+  padding: 0 calc(var(--tip) + 12px) 0 calc(var(--tip) + 14px); margin-left: calc(3px - var(--tip));
+  font: inherit; font-size: var(--text-md); font-weight: 600; letter-spacing: 0; text-transform: none; white-space: nowrap;
+  border: none; cursor: pointer; background: var(--surface2); color: var(--muted);
+  clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%, var(--tip) 50%);
+  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.st-seg:first-child { margin-left: 0; padding-left: 20px;
+  clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); }
+.st-seg:last-child { padding-right: 20px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--tip) 50%); }
+.st-seg:hover:not(:disabled) { color: var(--text); }
+.st-seg:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 4px; }
+.st-seg:disabled { cursor: default; }
+.st-seg b { font-weight: inherit; }
+.st-seg i { font-style: normal; font-variant-numeric: tabular-nums; }
+.st-seg svg, .st-nav svg { width: 16px; height: 16px; flex: none; }
+.st-seg.done, .st-seg.done:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); }
+.st-seg.cur, .st-seg.cur:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.st-nav { display: flex; gap: var(--space-2); flex: none; }
+.st-bar .st-nav .btn.btn { min-width: 96px; min-height: 44px; padding: 0 var(--space-4); gap: 6px; justify-content: center;
+  font-size: var(--text-md); font-weight: 600; letter-spacing: 0; text-transform: none; }
+.st-bar:is([data-size="compact"], [data-size="tight"]) .st-seg:not(.cur) b { display: none; }
+.st-bar[data-size="tight"] { gap: var(--space-2); }
+.st-bar[data-size="tight"] .st-steps { flex: 1; }
+.st-bar[data-size="tight"] .st-seg { --tip: 9px; padding: 0 13px 0 15px; }
+.st-bar[data-size="tight"] .st-seg.cur { flex: 1 1 0; min-width: 0; }
+.st-bar[data-size="tight"] .st-seg.cur i { display: none; }
+.st-bar[data-size="tight"] .st-seg.cur b { overflow: hidden; text-overflow: ellipsis; }
+.st-bar[data-size="tight"] .st-nav .btn.btn { min-width: 44px; width: 44px; padding: 0; }
+.st-bar[data-size="tight"] .st-nav span { display: none; }
+/* under the Parameters window's title */
+.modal > .st-bar { flex: none; padding: var(--space-3) 24px; border-bottom: 1px solid var(--border2); }
+
 /* ── Kwargs form ───────────────────────────────────────────────────────── */
 .kwargs-form { display: flex; flex-direction: column; gap: var(--space-5); }
 /* _layout rows: fields side by side, stacking on narrow screens */
@@ -533,6 +573,10 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
   border-bottom: 1px solid var(--border);
 }
 .pendant-page .pp-head .btn { text-transform: none; letter-spacing: 0; }
+/* Parameters: one bar with or without steps, in line with the form and the
+   foot. A setup's steps take the place of the title and the hint. */
+#pendantParamsPane .pp-head { min-height: 64px; box-sizing: border-box; padding: var(--space-2) var(--space-5); }
+.pp-head:has(> .st-bar:not([hidden])) > :is(.pp-title, .spacer, :has(> .pp-meta)) { display: none; }
 .pendant-page .pp-scroll {
   flex: 1 1 auto; min-height: 0; overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -898,37 +942,7 @@ html.pendant-boot .pendant-overlay { display: flex !important; }
 .rp-view { max-height: 62vh; overflow: auto; }
 /* .rp-list sets display:flex, which beats the UA's [hidden] rule */
 .replan-modal [hidden] { display: none !important; }
-/* Two steps, as the project setup screens draw them: Choose the items,
-   Confirm what leaves (a required tick + the reason). The stepper is a
-   pill of arrow segments — current solid accent, complete tinted with a
-   check, upcoming neutral; Back / Next at the far right of the same row,
-   away from the foot's Remove & replan. */
-.rp-bar { display: flex; align-items: center; gap: var(--space-3);
-  padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
-.rp-bar .spacer { flex: 1 1 auto; }
-.rp-steps { display: flex; height: 38px; border-radius: 999px; overflow: hidden; flex: none; }
-.rp-seg { --tip: 14px; display: flex; align-items: center; gap: var(--space-2);
-  padding: 0 calc(var(--tip) + 14px) 0 calc(var(--tip) + 16px);
-  margin-left: calc(-1 * var(--tip) + 3px);
-  font: inherit; font-size: var(--text-md); font-weight: 600; white-space: nowrap;
-  border: none; cursor: pointer; background: var(--surface2); color: var(--text);
-  clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%,
-                     calc(100% - var(--tip)) 100%, 0 100%, var(--tip) 50%);
-  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
-.rp-seg:first-child { margin-left: 0; padding-left: 20px;
-  clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%,
-                     calc(100% - var(--tip)) 100%, 0 100%); }
-.rp-seg:last-child { padding-right: 22px;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--tip) 50%); }
-.rp-seg:hover:not(:disabled) { color: var(--text); }
-.rp-seg:disabled { cursor: default; }
-.rp-seg svg { width: 16px; height: 16px; flex: none; }
-.rp-seg.done { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); }
-.rp-seg.cur { background: var(--accent); color: #fff; }
-.rp-nav { display: flex; gap: var(--space-2); }
-.rp-nav .btn { display: inline-flex; align-items: center; gap: 6px; height: 38px;
-  border-radius: 999px; font-weight: 600; }
-.rp-nav .btn svg { width: 16px; height: 16px; }
+.replan-modal .st-bar { padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
 .rp-step { display: flex; flex-direction: column; gap: var(--space-3); }
 .rp-search {
   width: 100%; min-height: 44px; padding: 0 var(--space-3);

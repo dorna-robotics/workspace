@@ -1,5 +1,6 @@
 // kwargs.js — Shared kwargs form renderer and reader.
 import { openFileBrowser } from "./files.js";
+import { drawSteps, stepsOf } from "./steps.js";
 
 const _resetSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>`;
 const _lockSvg  = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
@@ -64,7 +65,8 @@ async function _fetchScene(wsName) {
 //
 //   HTML shape  — data-field="key" on an input/select/checkbox
 //   JS shape    — export default {css, mount(root, api), value(), validate()}
-//   api         — {schema, values, frozen, scene, theme, onTheme, save}
+//                 and, for a setup in steps, steps, show(key), ready(key)?
+//   api         — {schema, values, frozen, scene, theme, onTheme, save, changed}
 //
 // Served by the ORCHESTRATOR (same-origin), because Parameters is used
 // before launch, when the runtime server is not up yet.
@@ -143,6 +145,34 @@ async function saveToUploads(wsName, name, text, { overwrite = false } = {}) {
   }
 }
 
+// A setup in steps (the Replan view's rule): the screen lists them
+// (``steps``: [{key, title}]), draws one (``show(key)``) and may say when
+// one is complete (``ready(key)``); the platform draws the bar. Every step
+// can be opened at any time. One gets its check once the operator has been
+// on it and it is ready. ``api.changed()`` re-reads both.
+function drawSetupSteps(container) {
+  const host = container._setupHost, bar = container._stepBar, mod = host && host.module;
+  const steps = stepsOf(mod);
+  if (!steps.length) { drawSteps(bar, [], "", null); return; }
+  const cur = steps.some(x => x.key === host.step) ? host.step : steps[0].key;
+  if (host.step !== cur) {
+    host.step = cur;
+    host.seen.add(cur);
+    try { mod.show(cur); } catch (err) { console.error("setup show() raised:", err); }
+  }
+  const ready = (key) => {
+    if (typeof mod.ready !== "function") return true;
+    try { return !!mod.ready(key); } catch (err) { console.error("setup ready() raised:", err); return false; }
+  };
+  drawSteps(bar, steps.map(x => ({ ...x, done: host.seen.has(x.key) && ready(x.key), open: true })), cur, (key) => {
+    host.step = key;
+    host.seen.add(key);
+    try { mod.show(key); } catch (err) { console.error("setup show() raised:", err); }
+    container.parentElement.scrollTop = 0;
+    drawSetupSteps(container);
+  });
+}
+
 async function mountProjectSetup(container, schema, values, frozen, wsName) {
   const spec = schema._setup || {};
   const base = `/orchestrator/api/workspace/${encodeURIComponent(wsName)}/setup/`;
@@ -159,7 +189,7 @@ async function mountProjectSetup(container, schema, values, frozen, wsName) {
     if (spec.default !== undefined) baseValues[k] = spec.default;
     if (values?.[k] !== undefined) baseValues[k] = values[k];
   }
-  const host = { shadow, module: null, base: baseValues };
+  const host = { shadow, module: null, base: baseValues, step: null, seen: new Set() };
   container._setupHost = host;
 
   try {
@@ -184,8 +214,11 @@ async function mountProjectSetup(container, schema, values, frozen, wsName) {
       // resolves to {ok: false, exists: true} so the screen can ask the
       // operator. Same route and folder as Files › Uploads › Upload.
       save: (name, text, opts) => saveToUploads(wsName, name, text, opts),
+      // A setup in steps: its steps, or what ready() answers, changed.
+      changed() { if (host.module && container._setupHost === host) drawSetupSteps(container); },
     };
     host.module = await mountScreen(holder, spec, base, api);
+    if (container._setupHost === host) drawSetupSteps(container);
     if (spec.kind !== "js") {
       // Seed declared fields from current values / schema defaults.
       for (const el of shadow.querySelectorAll("[data-field]")) {
@@ -232,6 +265,7 @@ export function renderKwargsForm(container, schema, values, frozen = false, wsNa
   if (container._kwargsSig === sig) return;
   container._kwargsSig = sig;
   container.innerHTML = "";
+  drawSteps(container._stepBar, [], "", null);
   // A project that ships its own run-setup screen (``setup:``) draws
   // the whole body; the platform keeps the modal chrome, the Start /
   // Launch buttons and schema validation. The generic form below is

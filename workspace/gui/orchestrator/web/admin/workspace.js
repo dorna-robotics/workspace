@@ -13,6 +13,7 @@
 // /ws/status. See docs/internal/ws-multiplexing-plan.md.
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isBooting, canStart, isStarted, isWaiting, fmtUptime, fmtTimestamp, esc, wsViewerUrl, connectStatusWS, confirmDialog, deviceFaultGate, wireCommand, feedback, downEdge, toast, notify, unnotify, notifyHost } from "./api.js";
 import { renderKwargsForm, readKwargsForm, validateKwargsForm, loadKwargsFromFile, loadKwargsFromBench, mountScreen, frozenValues, recordChip, loadScene } from "./kwargs.js";
+import { drawSteps, stepsOf } from "./steps.js";
 import { openFileBrowser } from "./files.js";
 import { roiLayer } from "/vendor/roi.js";
 import { resetSchedule, ingestScheduleEvent, attachSchedule, showSchedule, getScheduleCounts } from "./schedule.js";
@@ -228,6 +229,7 @@ function _invalidateLaunchConfig() {
  * One builder, so Set and Set & Launch cannot drift apart between them.
  *
  *   host.form / host.foot   the two elements to fill
+ *   host.steps              the bar for a setup screen's own steps
  *   host.close              what "done" means here — the modal closes,
  *                           the pendant pane stays where it is
  *   host.cancel             whether a Cancel button makes sense
@@ -238,6 +240,7 @@ function mountParams(host, schema, values, frozen, wsName) {
   const cancelBtn = host.cancel === false ? ""
     : `<button class="btn" id="${host.id}Cancel">Cancel</button>`;
 
+  form._stepBar = host.steps;
   renderKwargsForm(form, schema, values, frozen, wsName);
 
   // The same buttons whether or not the project declares parameters:
@@ -261,6 +264,7 @@ function mountParams(host, schema, values, frozen, wsName) {
     <button class="btn btn-primary" id="${host.id}SetLaunch">Set &amp; Launch</button>`;
   if (host.cancel !== false) $(`${host.id}Cancel`).addEventListener("click", done);
   $(`${host.id}Reset`).addEventListener("click", () => {
+    form._kwargsSig = null;                 // drawn again even when nothing was saved
     renderKwargsForm(form, schema, {}, false, wsName);
   });
 
@@ -337,7 +341,7 @@ async function openParamsModal(frozen) {
     $("btnParamsDone").addEventListener("click", () => paramsModal.classList.remove("show"));
   } else {
     mountParams({
-      form: paramsForm, foot: paramsFoot, id: "btnParams",
+      form: paramsForm, foot: paramsFoot, steps: $("paramsSteps"), id: "btnParams",
       close: () => paramsModal.classList.remove("show"),
     }, schema, values, frozen, wsName);
   }
@@ -3334,12 +3338,8 @@ function renderReplanList() {
 // stepper, Cancel / Remove & replan and the request. A step opens only
 // when every step before it is done; Remove needs something chosen.
 function _rpChoiceSteps() {
-  const v = _rpView;
-  let st = null;
-  try { st = v && (typeof v.steps === "function" ? v.steps() : v.steps); } catch (_) {}
-  return Array.isArray(st) && st.length
-    ? st.map(x => ({ key: String(x.key), title: String(x.title || x.key) }))
-    : [{ key: "choose", title: "Choose" }];
+  const st = stepsOf(_rpView);
+  return st.length ? st : [{ key: "choose", title: "Choose" }];
 }
 
 function _rpReady(key, nChosen) {
@@ -3354,9 +3354,6 @@ const _rpOwnsConfirm = () => !!(_rpView && _rpView.ownsConfirm);
 let _rpCanRemove = false;        // on the confirming step, and it is done
 
 function renderReplanSteps(nChosen) {
-  const icon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-    stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-  const TICK = icon('<polyline points="20 6 9 17 4 12"/>');
   const steps = _rpChoiceSteps().map(x => ({ ...x, ok: _rpReady(x.key, nChosen) }));
   if (!_rpOwnsConfirm()) {
     steps.push({ key: "confirm", title: "Confirm",
@@ -3372,15 +3369,7 @@ function renderReplanSteps(nChosen) {
     _rpStep = [...steps].reverse().find(x => x.open)?.key || steps[0].key;
   }
   const i = steps.findIndex(x => x.key === _rpStep);
-  $("rpSteps").innerHTML = steps.map(x =>
-    `<button class="rp-seg${x.key === _rpStep ? " cur" : ""}${x.ok ? " done" : ""}" data-rpstep="${x.key}"` +
-    `${x.open ? "" : " disabled"}${x.key === _rpStep ? ' aria-current="step"' : ""}>${x.ok ? TICK : ""}${escHtml(x.title)}</button>`
-  ).join("");
-  const back = i > 0
-    ? `<button class="btn" data-rpstep="${steps[i - 1].key}">${icon('<polyline points="15 18 9 12 15 6"/>')} Back</button>` : "";
-  const next = i < steps.length - 1
-    ? `<button class="btn btn-primary" data-rpstep="${steps[i + 1].key}"${steps[i + 1].open ? "" : " disabled"}>Next ${icon('<polyline points="9 18 15 12 9 6"/>')}</button>` : "";
-  $("rpNav").innerHTML = back + next;
+  drawSteps($("rpBar"), steps.map(x => ({ key: x.key, title: x.title, done: x.ok, open: x.open })), _rpStep, goReplanStep);
   // Remove & replan is live on the confirming step: the platform's, or
   // the view's last when it owns Confirm.
   _rpCanRemove = nChosen > 0 && i === steps.length - 1 && (!_rpOwnsConfirm() || steps[i].open);
@@ -3433,18 +3422,14 @@ $("rpList").addEventListener("change", e => {
   e.target.checked ? _rpSel.add(k) : _rpSel.delete(k);
   renderReplanList();
 });
-// Step changes: the stepper's segments and the Back / Next button.
-for (const id of ["rpSteps", "rpNav"]) {
-  $(id).addEventListener("click", e => {
-    const b = e.target.closest("[data-rpstep]");
-    if (!b || b.disabled) return;
-    // Keep the dialog's height: Confirm is short, Choose draws a bench.
-    const body = document.querySelector("#replanModalOverlay .modal-body");
-    if (_rpStep !== "confirm") body.style.minHeight = `${body.offsetHeight}px`;
-    _rpStep = b.dataset.rpstep;
-    renderReplanList();
-    if (_rpStep === "confirm") $("rpReason").focus();
-  });
+// A step was chosen in the bar.
+function goReplanStep(key) {
+  // Keep the dialog's height: Confirm is short, Choose draws a bench.
+  const body = document.querySelector("#replanModalOverlay .modal-body");
+  if (_rpStep !== "confirm") body.style.minHeight = `${body.offsetHeight}px`;
+  _rpStep = key;
+  renderReplanList();
+  if (_rpStep === "confirm") $("rpReason").focus();
 }
 $("rpCleared").addEventListener("change", renderReplanList);
 $("rpReason").addEventListener("input", () => renderReplanSteps(_rpSel.size));
@@ -4531,7 +4516,7 @@ async function renderPendantParams(force) {
   _pendantParamsFor = key;
   $("ppRecord").innerHTML = launched ? recordChip(j) : `<span class="pp-meta">Check the values for this run, then Set &amp; Launch</span>`;
   mountParams(
-    { form, foot, id: "pp", cancel: false },            // nowhere to close TO
+    { form, foot, steps: $("ppSteps"), id: "pp", cancel: false },            // nowhere to close TO
     j.kwargs_schema || {}, launched ? frozenValues(j) : (j.kwargs_values || {}),
     launched, wsName);
 }

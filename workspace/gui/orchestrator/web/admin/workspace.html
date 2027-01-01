@@ -774,7 +774,7 @@
              it is never a dead end waiting on a desktop. Once the run is
              up it is read-only — what the run was started with. -->
         <div class="pendant-page" id="pendantParamsPane" style="display:none">
-          <div class="pp-head"><span>Parameters</span><div class="spacer"></div><span id="ppRecord"></span></div>
+          <div class="pp-head"><span class="pp-title">Parameters</span><div class="st-bar" id="ppSteps" hidden></div><div class="spacer"></div><span id="ppRecord"></span></div>
           <div class="pp-scroll"><div class="kwargs-form" id="pendantParamsForm"></div></div>
           <!-- The setup's buttons, before launch: under the scrolling form, always in reach. -->
           <div class="pp-foot" id="ppFoot" hidden>
@@ -900,11 +900,7 @@
       </button>
     </div>
     <div class="modal-body">
-      <div class="rp-bar" id="rpBar">
-        <nav class="rp-steps" id="rpSteps" aria-label="Replan steps"></nav>
-        <div class="spacer"></div>
-        <div class="rp-nav" id="rpNav"></div>
-      </div>
+      <div class="st-bar" id="rpBar"></div>
       <section class="rp-step" id="rpStepChoose">
         <input class="rp-search" id="rpSearch" type="search" placeholder="Search items" autocomplete="off">
         <div class="rp-list" id="rpList"></div>
@@ -949,6 +945,7 @@
       <button class="btn" id="btnParamsBrowse" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
       <button class="btn btn-ghost btn-sm btn-icon" id="btnParamsClose" title="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
+    <div class="st-bar" id="paramsSteps" hidden></div>
     <div class="modal-body">
       <div class="kwargs-form" id="paramsForm"></div>
     </div>
