@@ -4529,8 +4529,7 @@ async function renderPendantParams(force) {
   const key = launched ? `run:${j.run_started}` : "setup";
   if (!force && _pendantParamsFor === key) return;
   _pendantParamsFor = key;
-  $("ppRecord").innerHTML = launched ? recordChip(j) : "";
-  $("ppHead").style.display = launched ? "" : "none";
+  $("ppRecord").innerHTML = launched ? recordChip(j) : `<span class="pp-meta">Check the values for this run, then Set &amp; Launch</span>`;
   mountParams(
     { form, foot, id: "pp", cancel: false },            // nowhere to close TO
     j.kwargs_schema || {}, launched ? frozenValues(j) : (j.kwargs_values || {}),

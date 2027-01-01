@@ -63,6 +63,9 @@ export const kitCss = `
 .hmi .stack { display:flex; flex-direction:column; gap:var(--space-5); }
 .hmi .inner { display:flex; flex-direction:column; gap:var(--space-4); }
 .hmi .cols { display:grid; grid-template-columns:minmax(0,1fr) 224px; gap:var(--space-5); align-items:start; }
+/* nothing for the side column: the first takes the whole width */
+.hmi .cols:has(> .stack:last-child:empty) { grid-template-columns:minmax(0,1fr); }
+.hmi .cols > .stack:empty { display:none; }
 @media (max-width:760px){ .hmi .cols { grid-template-columns:1fr; } }
 
 /* field labels — tracked caps, muted: the form's hint voice */
