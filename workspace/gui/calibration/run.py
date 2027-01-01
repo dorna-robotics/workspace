@@ -197,9 +197,17 @@ class Runner:
         else:
             self.rt.motor(1)
             threading.Thread(target=self._watch_touches, daemon=True).start()
-        gone = []
+        # Never a station itself: a part some recipe calibrates against keeps
+        # its place in the model (its clb anchors are what the probe goes to).
+        stations = {getattr(getattr(r, "component", None), "name", None) for r in self.rcp.values()}
+        gone, kept = [], []
         for name in clear:
+            if name in stations:
+                kept.append(name)
+                continue
             gone += self.remove_tree(name)
+        if kept:
+            print(f"kept in the model (a calibrated station, taken off by hand only): {', '.join(kept)}")
         print(f"calibration bench up: {'SIMULATION' if self.sim else 'THE REAL SYSTEM'}; "
               f"taken off the model: {', '.join(gone) or 'nothing'}")
         return {"sim": self.sim, "tool": self.tool_name(), "removed": gone}

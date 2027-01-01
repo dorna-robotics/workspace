@@ -332,7 +332,11 @@ def build(main_py, port=5997):
             probe=points[0]["probe"] if points else (simple if mode == "simple" else PROBE[mode]),
             calibration_name=cname, stored=len(stored.get(cname) or []),
             points=points, more=extra, footprint=fp,
-            remove=[f"{n} × {t}" if n > 1 else t for t, n in counts.items()], remove_components=on,
+            remove=[f"{n} × {t}" if n > 1 else t for t, n in counts.items()],
+            # out of the MODEL: what stands on the station, never the station
+            # itself. Its clb anchors are what the probe measures; taken out,
+            # they lose their parent and resolve somewhere else (250 mm off).
+            remove_components=[k for k in on if k != comp.name],
             plate=under(comp.assembly["body"].pose(anchor="center")[:2]) if "body" in comp.assembly else None,
             left_approach=getattr(r, "left_approach", None), base_distance=getattr(r, "base_distance", None),
             rail_step=getattr(r, "rail_step", None), rail_span=getattr(r, "rail_span", None))
