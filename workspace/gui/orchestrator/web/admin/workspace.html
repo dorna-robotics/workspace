@@ -721,7 +721,9 @@
     </div>
   </header>
 
-  <div class="pendant-region">
+  <!-- .setup (not launched, workspace.js _applyPendantTab): Parameters alone,
+       no section rail, no Steps, no run controls. -->
+  <div class="pendant-region setup">
     <!-- Section rail: the pendant's sections, left — the counterpart of
          the Steps rail on the right. Collapsed (default): icons only, the
          name in each button's title and aria-label; the toggle expands it
@@ -774,6 +776,12 @@
         <div class="pendant-page" id="pendantParamsPane" style="display:none">
           <div class="pp-head" id="ppHead" style="display:none"><span>Parameters</span><div class="spacer"></div><span id="ppRecord"></span></div>
           <div class="pp-scroll"><div class="kwargs-form" id="pendantParamsForm"></div></div>
+          <!-- The setup's buttons, before launch: under the scrolling form, always in reach. -->
+          <div class="pp-foot" id="ppFoot" hidden>
+            <button class="btn" id="ppUpload" title="Upload a parameter file from this computer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload</button>
+            <button class="btn" id="ppOpen" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
+            <div class="pp-foot-run" id="pendantParamsFoot"></div>
+          </div>
         </div>
         <div class="pendant-hmi" id="pendantHmi" style="display:none"></div>
         <!-- Main before launch, for a project without a screen of its own
@@ -845,13 +853,6 @@
          markup: until workspace.js knows the state (updatePendantUI sets
          each one), nothing on the first paint looks pressable. -->
     <div class="pendant-bar" id="pendantBar">
-      <!-- Not launched: no run control can do anything, so the bar carries
-           the setup's buttons instead (workspace.js updatePendantUI). -->
-      <div class="pendant-setup">
-        <button class="btn" id="ppUpload" title="Upload a parameter file from this computer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload</button>
-        <button class="btn" id="ppOpen" title="Open a parameter file already on the bench"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Open</button>
-        <div class="pendant-setup-foot" id="pendantParamsFoot"></div>
-      </div>
       <button class="pendant-btn pendant-start" id="pendantStart" data-cmd="start" disabled>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
         <span>Start</span>

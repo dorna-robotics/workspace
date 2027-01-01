@@ -4387,12 +4387,14 @@ function _positionPendant3d() {
 function _applyPendantTab() {
   const launched = isLaunched(_lastState);
   // On the operator screen the run's parameters come first: before a launch
-  // Parameters is the only section (the others wait for it), and once the
-  // run is up it steps aside until the next one. Developer mode's HMI tab
-  // (hosted) previews every section and is not gated.
+  // Parameters is the whole page (.setup hides the rail and the run
+  // controls), and once the run is up it steps aside until the next one.
+  // Developer mode's HMI tab (hosted) previews every section: not gated.
   const gated = !document.documentElement.classList.contains("hosted");
   if (gated && _setup !== false) _pendantTab = "params";
   else if (gated && _pendantTab === "params") _pendantTab = "project";
+  document.querySelector(".pendant-region").classList.toggle("setup", _setup !== false);
+  $("ppFoot").hidden = _setup !== true;
   const is3d = _pendantTab === "3d";
   const isDevices = _pendantTab === "devices";
   const isWatch = _pendantTab === "watch";
@@ -4401,12 +4403,7 @@ function _applyPendantTab() {
     const on = t.dataset.ptab === _pendantTab;
     t.classList.toggle("active", on);
     t.setAttribute("aria-selected", on ? "true" : "false");
-    const isP = t.dataset.ptab === "params";
-    t.hidden = gated && _setup === false && isP;
-    const wait = gated && _setup !== false && !isP;
-    t.disabled = wait;
-    t.setAttribute("aria-disabled", wait ? "true" : "false");
-    t.title = wait ? "Set the parameters and launch first" : (t.getAttribute("aria-label") || "");
+    t.hidden = gated && t.dataset.ptab === "params";
   });
   const hmi = $("pendantHmi");
   const pane = $("pendant3dPane");
@@ -4733,9 +4730,6 @@ function updatePendantUI() {
   // is disabled (no new run while parking is in flight).
   const parking = state.toUpperCase() === "PARKING";
   const active  = running || parking;
-  // Not launched, every control below is disabled (Kill too): the bar
-  // shows the setup's buttons instead.
-  $("pendantBar").classList.toggle("setup", _setup === true);
   // Start keeps its slot from launch to kill — an operator learns where
   // the button IS. Booting (LAUNCHED_NOT_READY) is
   // disabled too — api.js canStart, the same rule as the sidebar and
