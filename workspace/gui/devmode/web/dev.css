@@ -302,6 +302,7 @@ button.cb-del:focus-visible, .cb-disc:focus-visible { outline: none; box-shadow:
 .dv-bar[data-fit~="4"] #runSeg { display: none; }
 .dv-bar[data-fit~="4"] #runSel { display: inline-block !important; }
 .dv-bar[data-fit~="5"] .topbar-actions > :is(.js-reload, .js-fullscreen-toggle) { display: none; }
+.dv-bar[data-fit~="5"] .acct-who { max-width: 70px; }
 /* still too long: the open tab's tools scroll sideways */
 .dv-bar[data-fit~="6"] .dv-tools { overflow-x: auto; scrollbar-width: none; }
 /* while measuring: nothing shrinks */
