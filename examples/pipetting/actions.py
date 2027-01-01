@@ -1,29 +1,33 @@
-"""pipetting example — Start → [PickTip → Aspirate → Dispense → EjectTip] × N → Park.
+"""pipetting example — Start → [PickTip → Transfer → EjectTip] × N → Park.
 
 Each transfer t:
   PickTip    fresh tip from tip_rack[A{t+1}]
-  Aspirate   into the source tube (A1), draw, out
-  Dispense   into the destination tube (A{t+2}), push out, out
+  Transfer   into the source tube (A1), draw, out; into the destination
+             tube (A{t+2}), push out, out
   EjectTip   the used tip into the waste bin
 
 Source is fixed (A1). Destinations walk A2, A3, A4, A5.
 
-Each is its own action, so a pipettor that refuses (``return False``) or
-goes down (``DeviceDown``: the run pauses) has only that step done again:
-the tip that is on stays on, no second one is picked onto it
-(project-guide §8). The tip comes out of the tube in a ``finally``, so
-neither way leaves it there.
+A pipettor that refuses (``return False``) or goes down (``DeviceDown``:
+the run pauses) has only that step done again (project-guide §8):
+
+  - The tip is its own step: the one that is on stays on, no second one
+    is picked onto it.
+  - Draw and dispense are ONE step. Recover homes the plunger, so the
+    tip is empty afterwards: a dispense tried again alone would push out
+    nothing and call it done.
+  - The tip comes out of the tube in a ``finally``, whatever happened.
 """
 
 from __future__ import annotations
 
 from workspace.bt import Action, predicate
+from workspace.devices import DeviceDown
 
 
 started     = predicate("started")
 parked      = predicate("parked")
 tip_on      = predicate("tip_on")        # this transfer's tip is on the pipettor
-drawn       = predicate("drawn")         # the liquid is in the tip
 dispensed   = predicate("dispensed")     # the liquid is in its tube
 transferred = predicate("transferred")   # and the used tip in the waste
 
@@ -65,13 +69,13 @@ def setup(**kwargs):
 
 
 def _progress_pct(action) -> int:
-    """Monotonic progress over the four steps of every transfer."""
+    """Monotonic progress over the three steps of every transfer."""
     transfers = action._ctx_all_objects().get("transfer", [])
-    total = (len(transfers) or 1) * 4
+    total = (len(transfers) or 1) * 3
     ctx_state = getattr(action.ctx, "state", None) or {}
     facts = ctx_state.get("facts") or set()
     done = sum((f.name, t) in facts for t in transfers
-               for f in (tip_on, drawn, dispensed, transferred)) + 1
+               for f in (tip_on, dispensed, transferred)) + 1
     return int(done / total * 100)
 
 
@@ -158,39 +162,32 @@ class PickTip(_Step):
         return "tip_on"
 
 
-class Aspirate(_Step):
-    """Draw from the source tube, the rack's first slot."""
-    duration = 7
+class Transfer(_Step):
+    """Draw from the source tube, push out into the destination tube. One
+    step: a tip that lost its pipettor in between is empty after Recover."""
+    duration = 14
 
     def pre(self, transfer):
-        return tip_on(transfer) & ~drawn(transfer)
-
-    def eff(self, transfer):
-        return {"drawn": (+drawn(transfer),)}
-
-    def execute(self, transfer):
-        slot = self.slot(FALCON_RACK, 0)
-        self.say(transfer, f"{VOL_UL} uL from {slot}")
-        if not self.dip(slot, self.ctx.recipes["falcon_pipette"].aspirate):
-            self.say(transfer, "the pipettor refused to aspirate", level="warning")
-            return False
-        return "drawn"
-
-
-class Dispense(_Step):
-    """Push out into the destination tube; they walk the rest of the rack."""
-    duration = 7
-
-    def pre(self, transfer):
-        return drawn(transfer) & ~dispensed(transfer)
+        return tip_on(transfer) & ~dispensed(transfer)
 
     def eff(self, transfer):
         return {"dispensed": (+dispensed(transfer),)}
 
     def execute(self, transfer):
-        slot = self.slot(FALCON_RACK, transfer + 1)
-        self.say(transfer, f"{VOL_UL} uL into {slot}")
-        if not self.dip(slot, self.ctx.recipes["falcon_pipette"].dispense):
+        site = self.ctx.recipes["falcon_pipette"]
+        src = self.slot(FALCON_RACK, 0)                 # the rack's first slot
+        dst = self.slot(FALCON_RACK, transfer + 1)      # they walk the rest
+        self.say(transfer, f"{VOL_UL} uL, {src} -> {dst}")
+        if not self.dip(src, site.aspirate):
+            self.say(transfer, "the pipettor refused to aspirate", level="warning")
+            return False
+        try:
+            ok = self.dip(dst, site.dispense)
+        except DeviceDown:
+            self.say(transfer, f"check {dst}: it may hold part of its dose, and Recover empties the tip "
+                               "where the arm stands. Resume gives it a whole new dose", level="warning")
+            raise
+        if not ok:
             self.say(transfer, "the pipettor refused to dispense", level="warning")
             return False
         return "dispensed"
@@ -249,4 +246,4 @@ class OperatorPark(Park):
 
 # The route — the order an item meets the actions (workspace.bt.protocol).
 # Being listed here is what makes an action part of the run.
-ROUTE = [Start, PickTip, Aspirate, Dispense, EjectTip, Park]
+ROUTE = [Start, PickTip, Transfer, EjectTip, Park]

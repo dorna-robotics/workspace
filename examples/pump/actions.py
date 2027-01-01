@@ -31,6 +31,7 @@ run exercises the same barrel accounting the real drive does.
 from __future__ import annotations
 
 from workspace.bt import Action, predicate
+from workspace.devices import DeviceDown
 
 
 started      = predicate("started")
@@ -184,6 +185,10 @@ class NeedleDose(Action):
         rcp["vials"].immerse(dist=self.DIP_MM, anchor=slot)
         try:
             ok = rcp["vials"].dispense(ul)
+        except DeviceDown:
+            rt.step(f"vial {vial + 1}: check it, it may hold part of its dose. Resume gives it a whole new one",
+                    level="warning")
+            raise
         finally:                       # also when the pump goes down
             rcp["vials"].retract(dist=self.RETRACT_MM, anchor=slot)
         if ok is False:
