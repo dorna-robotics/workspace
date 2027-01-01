@@ -132,44 +132,31 @@
   // the steps of what the row above started: a panel inside its card, one level down
   const steps = (...rows) => `<div class="set-cl-steps">${rows.map(([t, d, end], i) => markRow(stepNum(i + 1), t, d, end)).join("")}</div>`;
   const errLine = (e) => (e ? `<div class="set-cl-err" role="alert">${esc(e)}</div>` : "");
-  // System: the name its user gave it (the ID until then), edited in place. It is only
-  // what these pages show: the account and GitHub go by the ID (gui/account/client.py rename).
-  let naming = false;
+  // System: the name its user gave it (the ID until then): click it and type. Enter or a
+  // click elsewhere saves, Escape puts it back. It is only what these pages show: the
+  // account and GitHub go by the ID (gui/account/client.py rename).
   function systemRow(reach) {
     const y = status.system;
-    if (naming) {
-      return `<div class="set-row set-who">${avatar("lg")}<form class="set-name"><input name="name" maxlength="40" autocomplete="off" spellcheck="false" aria-label="System name" placeholder="${esc(y.id)}" value="${esc(y.name || "")}">
-          <button type="button" class="btn set-name-x">Cancel</button><button type="submit" class="btn btn-primary">Save</button></form></div>`;
-    }
     const about = [y.name ? "ID " + esc(y.id) : "", status.is_admin ? "Dorna system" : ""].filter(Boolean).join(" · ");
-    return `<div class="set-row set-who">${avatar("lg")}<div class="set-row-main">
-              <div class="set-row-t">${esc(sysLabel())}</div>
-              ${about ? `<div class="set-row-d">${about}</div>` : ""}</div>
-              <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span>
-              <button type="button" class="btn set-name-go">Rename</button></div>`;
+    return `<div class="set-row">${avatar("lg")}<label class="set-row-main">
+              <input class="set-row-t set-name" maxlength="40" autocomplete="off" spellcheck="false" aria-label="System name" title="Click to rename" placeholder="${esc(y.id)}" value="${esc(y.name || "")}">
+              ${about ? `<span class="set-row-d">${about}</span>` : ""}</label>
+              <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`;
   }
-  function editName(on) {
-    naming = on; painted = null; paintSettings();
-    if (on) settingsEl.querySelector(".set-name input").select();
-    else settingsEl.querySelector(".set-name-go").focus();
-  }
+  const typingName = () => (document.activeElement?.matches(".set-name") ? document.activeElement : null);
   function wireName(main) {
-    main.querySelector(".set-name-go")?.addEventListener("click", () => editName(true));
-    const f = main.querySelector(".set-name");
-    if (!f) return;
-    f.querySelector(".set-name-x").onclick = () => editName(false);
-    f.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const all = f.querySelectorAll("input, button");
-      all.forEach((x) => { x.disabled = true; });
-      const r = await post("/system", { name: f.elements.name.value.trim() }).catch(() => ({ ok: false }));
-      if (!r.ok) {
-        all.forEach((x) => { x.disabled = false; });
-        toast(r.error || "Couldn't rename the system", "bad"); f.elements.name.focus();
-        return;
+    const box = main.querySelector(".set-name");
+    if (!box) return;
+    box.addEventListener("focus", () => box.select());
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") box.blur(); });
+    box.addEventListener("blur", async () => {
+      const name = box.value.trim();
+      if (name !== (status.system.name || "")) {
+        const r = await post("/system", { name }).catch(() => ({ ok: false }));
+        if (r.ok) status.system = r.system;
+        else toast(r.error || "Couldn't rename the system", "bad");
       }
-      status.system = r.system; naming = false; painted = null; render();
-      toast(r.system.name ? `The system is now ${r.system.name}` : "The system shows its ID", "ok");
+      render();
     });
   }
   // where this system is and how it is doing (gui/orchestrator/system.py machine)
@@ -252,8 +239,9 @@
   }
 
   function closeSettings() {
+    typingName()?.blur();                            // saves what was typed
     stopClaudePoll();
-    if (painted === "updates") unmountUpdates(); painted = null; naming = false; settingsEl?.remove(); settingsEl = null; }
+    if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
   function openSettings(which) {
     closeSettings();
     if (which) tab = which;
@@ -295,9 +283,8 @@
     // refresh; the same for AI while a sign-in code or an API key is being typed
     if (tab === "updates" && painted === "updates") return;
     if (tab === "ai" && painted === "ai" && main.contains(document.activeElement) && document.activeElement.matches(".set-cl-form input")) return;
-    if (tab === "system" && painted === "system" && naming) return;      // the name being typed
+    if (tab === "system" && painted === "system" && typingName()) return;
     if (painted === "updates") unmountUpdates();
-    if (tab !== "system") naming = false;
     painted = tab;
     main.scrollTop = 0;
     if (tab === "system") {
@@ -629,7 +616,8 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !settingsEl) return;
     e.stopImmediatePropagation();
-    if (naming) editName(false); else closeSettings();
+    const box = typingName();
+    if (box) { box.value = box.defaultValue; box.blur(); } else closeSettings();
   }, true);
 
   // ── updates waiting (the count on the Settings button) ──────────

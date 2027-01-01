@@ -81,6 +81,12 @@ html:not([data-theme="light"]) .set-group { background: var(--surface2); border-
 html:not([data-theme="light"]) .set-group > * + .set-row, html:not([data-theme="light"]) .set-group > .set-row + * { border-color: var(--border); }
 .set-row-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .set-row-t { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+/* System: the name is its own field: text until pointed at or typed in */
+.set-name { width: 100%; max-width: 360px; box-sizing: border-box; margin: -4px 0 -4px -9px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: none; color: var(--text); font-family: inherit; text-overflow: ellipsis; cursor: text; transition: border-color var(--motion-fast); }
+.set-name::placeholder { color: inherit; opacity: 1; }
+label:hover > .set-name { border-color: var(--border); }
+label > .set-name:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
 .set-row-d { font-size: 13px; line-height: 1.45; color: var(--muted); }
 .set-row-d b { color: var(--text); font-weight: 600; }
 .set-row-v { flex: none; max-width: 60%; text-align: right; font-size: 14px; overflow-wrap: anywhere; }
@@ -159,11 +165,9 @@ html:not([data-theme="light"]) .set-group .pill.off { background: var(--surface3
 .set-cl-end.one { justify-content: flex-end; }
 .set-cl a.btn { text-decoration: none; }
 .set-cl-form { flex: none; }
-.set-name { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
-:is(.set-cl-form, .set-name) input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; box-sizing: border-box; border-radius: var(--radius-sm);
+.set-cl-form input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; box-sizing: border-box; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: var(--mono); font-size: var(--text-md); }
-.set-name input { flex-basis: 160px; font-family: inherit; }
-:is(.set-cl-form, .set-name) input:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
+.set-cl-form input:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
 .set-cl-form input[aria-invalid] { border-color: var(--red); }
 .set-cl-err { font-size: 13px; line-height: 1.45; color: var(--red); }
 .set-cl-form .set-cl-err { width: var(--cl-end); margin-top: var(--space-2); }
@@ -193,9 +197,6 @@ html:not([data-theme="light"]) .set-cl-steps { background: var(--surface); }
   .set-cl > .set-cl-end, .set-cl > .set-cl-form { width: 100%; margin-left: 0; }
   .set-cl > .set-cl-acts { width: 100%; }
   .set-cl-acts > * { flex: 1; }
-  .set-who { flex-wrap: wrap; }
-  .set-who > .btn, .set-name input { flex-basis: 100%; }
-  .set-name .btn { flex: 1; }
   .set-cl-ways { grid-template-columns: 1fr; padding-left: 18px; }
   .set-cl-steps { margin-left: 18px; }
 }
