@@ -1,7 +1,7 @@
 /* The Settings button and window (account.js) — the design tokens of base.css,
    so it follows the light/dark theme on every page. */
 
-/* the Settings button: online or not, the system's ID, the updates waiting */
+/* the Settings button: online or not, the system's name, the updates waiting */
 .acct { order: 98; display: inline-flex; align-items: center; gap: var(--space-2); position: relative; min-width: 44px; height: 36px; margin: 0 var(--space-1); padding: 0 var(--space-3);
   border: 1px solid var(--border2); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); font-weight: 600;
   white-space: nowrap; cursor: pointer; transition: background var(--motion-fast) var(--ease); }
@@ -13,7 +13,7 @@
 .acct-who { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .acct-upd { padding: 3px 9px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: var(--text-xs); }
 .acct-fixed { position: fixed; top: var(--space-3); right: var(--space-4); z-index: 60000; }
-/* a narrow bar: the ID stays (it is the button), the count loses its word */
+/* a narrow bar: the name stays (it is the button), the count loses its word */
 @media (max-width: 1000px) { .acct-who { max-width: 110px; } .acct-upd span { display: none; } }
 /* a phone: its browser has reload, and full screen gains nothing there */
 @media (max-width: 640px) { .topbar-actions > :is(.js-reload, .js-fullscreen-toggle) { display: none; } }
@@ -159,9 +159,11 @@ html:not([data-theme="light"]) .set-group .pill.off { background: var(--surface3
 .set-cl-end.one { justify-content: flex-end; }
 .set-cl a.btn { text-decoration: none; }
 .set-cl-form { flex: none; }
-.set-cl-form input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; box-sizing: border-box; border-radius: var(--radius-sm);
+.set-name { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+:is(.set-cl-form, .set-name) input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; box-sizing: border-box; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: var(--mono); font-size: var(--text-md); }
-.set-cl-form input:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
+.set-name input { flex-basis: 160px; font-family: inherit; }
+:is(.set-cl-form, .set-name) input:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
 .set-cl-form input[aria-invalid] { border-color: var(--red); }
 .set-cl-err { font-size: 13px; line-height: 1.45; color: var(--red); }
 .set-cl-form .set-cl-err { width: var(--cl-end); margin-top: var(--space-2); }
@@ -191,6 +193,9 @@ html:not([data-theme="light"]) .set-cl-steps { background: var(--surface); }
   .set-cl > .set-cl-end, .set-cl > .set-cl-form { width: 100%; margin-left: 0; }
   .set-cl > .set-cl-acts { width: 100%; }
   .set-cl-acts > * { flex: 1; }
+  .set-who { flex-wrap: wrap; }
+  .set-who > .btn, .set-name input { flex-basis: 100%; }
+  .set-name .btn { flex: 1; }
   .set-cl-ways { grid-template-columns: 1fr; padding-left: 18px; }
   .set-cl-steps { margin-left: 18px; }
 }

@@ -62,7 +62,7 @@
   }
 
   // ── the Settings button ──────────────────────────────────────────
-  // In every top bar, left of the assistant: the system's ID, online or
+  // In every top bar, left of the assistant: the system's name, online or
   // not, the updates waiting. A page without a top bar gets it in a corner.
   function hosts() {
     const bars = Array.from(document.querySelectorAll(".topbar-actions"));
@@ -84,7 +84,7 @@
 
   function render() {
     if (!document.body) return;
-    const who = (status && status.system && status.system.id) || "This system";
+    const who = sysLabel() || "This system";
     const net = online() ? "online" : status && status.logged_in ? "offline" : "not connected to Dorna yet";
     const upd = updates ? `${updates} update${updates === 1 ? "" : "s"}` : "";
     const say = `Settings: ${who}, ${net}${upd ? ", " + upd + " available" : ""}`;
@@ -132,7 +132,47 @@
   // the steps of what the row above started: a panel inside its card, one level down
   const steps = (...rows) => `<div class="set-cl-steps">${rows.map(([t, d, end], i) => markRow(stepNum(i + 1), t, d, end)).join("")}</div>`;
   const errLine = (e) => (e ? `<div class="set-cl-err" role="alert">${esc(e)}</div>` : "");
-  // System: where this system is and how it is doing (gui/orchestrator/system.py machine)
+  // System: the name its user gave it (the ID until then), edited in place. It is only
+  // what these pages show: the account and GitHub go by the ID (gui/account/client.py rename).
+  let naming = false;
+  function systemRow(reach) {
+    const y = status.system;
+    if (naming) {
+      return `<div class="set-row set-who">${avatar("lg")}<form class="set-name"><input name="name" maxlength="40" autocomplete="off" spellcheck="false" aria-label="System name" placeholder="${esc(y.id)}" value="${esc(y.name || "")}">
+          <button type="button" class="btn set-name-x">Cancel</button><button type="submit" class="btn btn-primary">Save</button></form></div>`;
+    }
+    const about = [y.name ? "ID " + esc(y.id) : "", status.is_admin ? "Dorna system" : ""].filter(Boolean).join(" · ");
+    return `<div class="set-row set-who">${avatar("lg")}<div class="set-row-main">
+              <div class="set-row-t">${esc(sysLabel())}</div>
+              ${about ? `<div class="set-row-d">${about}</div>` : ""}</div>
+              <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span>
+              <button type="button" class="btn set-name-go">Rename</button></div>`;
+  }
+  function editName(on) {
+    naming = on; painted = null; paintSettings();
+    if (on) settingsEl.querySelector(".set-name input").select();
+    else settingsEl.querySelector(".set-name-go").focus();
+  }
+  function wireName(main) {
+    main.querySelector(".set-name-go")?.addEventListener("click", () => editName(true));
+    const f = main.querySelector(".set-name");
+    if (!f) return;
+    f.querySelector(".set-name-x").onclick = () => editName(false);
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const all = f.querySelectorAll("input, button");
+      all.forEach((x) => { x.disabled = true; });
+      const r = await post("/system", { name: f.elements.name.value.trim() }).catch(() => ({ ok: false }));
+      if (!r.ok) {
+        all.forEach((x) => { x.disabled = false; });
+        toast(r.error || "Couldn't rename the system", "bad"); f.elements.name.focus();
+        return;
+      }
+      status.system = r.system; naming = false; painted = null; render();
+      toast(r.system.name ? `The system is now ${r.system.name}` : "The system shows its ID", "ok");
+    });
+  }
+  // where this system is and how it is doing (gui/orchestrator/system.py machine)
   function machineRows() {
     const m = (status && status.machine) || {}, gb = (b) => Math.round(b / 2 ** 30);
     const s = m.uptime_s || 0, d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), min = Math.floor(s % 3600 / 60);
@@ -213,7 +253,7 @@
 
   function closeSettings() {
     stopClaudePoll();
-    if (painted === "updates") unmountUpdates(); painted = null; settingsEl?.remove(); settingsEl = null; }
+    if (painted === "updates") unmountUpdates(); painted = null; naming = false; settingsEl?.remove(); settingsEl = null; }
   function openSettings(which) {
     closeSettings();
     if (which) tab = which;
@@ -255,23 +295,21 @@
     // refresh; the same for AI while a sign-in code or an API key is being typed
     if (tab === "updates" && painted === "updates") return;
     if (tab === "ai" && painted === "ai" && main.contains(document.activeElement) && document.activeElement.matches(".set-cl-form input")) return;
+    if (tab === "system" && painted === "system" && naming) return;      // the name being typed
     if (painted === "updates") unmountUpdates();
+    if (tab !== "system") naming = false;
     painted = tab;
     main.scrollTop = 0;
     if (tab === "system") {
       const reach = online();
-      const y = (status && status.system) || {};
-      const about = [y.name ? "ID " + esc(y.id) : "", status && status.is_admin ? "Dorna system" : ""].filter(Boolean).join(" · ");
-      main.innerHTML = title("System") + sec("System", (on && (y.id || y.name)
-          ? `<div class="set-row">${avatar("lg")}<div class="set-row-main">
-              <div class="set-row-t">${esc(sysLabel())}</div>
-              ${about ? `<div class="set-row-d">${about}</div>` : ""}</div>
-              <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`
+      main.innerHTML = title("System") + sec("System", (on && status.system && status.system.id
+          ? systemRow(reach)
             + (reach ? "" : row("Dorna server unreachable", "GitHub, new components and Dorna AI wait until the connection returns. Projects and the assistant are not affected."))
           : `<div class="set-row">${avatar("lg")}<div class="set-row-main">
               <div class="set-row-t">Not connected to Dorna yet</div>
               <div class="set-row-d">This system gets its ID the first time it's online, by itself. Projects run without it.</div></div>
               <span class="pill warn">Offline</span></div>`) + machineRows());
+      wireName(main);
     } else if (tab === "account") {
       main.innerHTML = title("Account") + ghSections(online());
       main.querySelector(".set-gh-link")?.addEventListener("click", linkGitHub);
@@ -586,11 +624,12 @@
     try { w.focus(); } catch (_) {}
     return w;
   }
-  // Escape closes Settings, and nothing else (the chat panel stays open)
+  // Escape closes Settings, and nothing else (the chat panel stays open);
+  // while the name is being typed it only stops that
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !settingsEl) return;
     e.stopImmediatePropagation();
-    closeSettings();
+    if (naming) editName(false); else closeSettings();
   }, true);
 
   // ── updates waiting (the count on the Settings button) ──────────

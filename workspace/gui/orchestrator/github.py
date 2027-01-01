@@ -290,7 +290,7 @@ DORNA_AUTHOR = ("Dorna Robotics", "support@dorna.ai")
 
 
 def _who(email: str) -> List[str]:
-    """The version's author: this system (its name, else its ID — the system is the
+    """The version's author: this system (its ID — the system is the
     account) — or, on a Dorna system, Dorna Robotics. A person's email given by an
     older caller is used only when the system isn't known yet."""
     from gui.account import account
@@ -299,7 +299,7 @@ def _who(email: str) -> List[str]:
     else:
         sy = account.system()
         if sy.get("id"):
-            name, email = sy["label"], f"{sy['id']}@systems.dorna.ai"
+            name, email = sy["id"], f"{sy['id']}@systems.dorna.ai"
         else:
             email = email if email and "@" in email else "workspace@dorna.ai"
             name = email.split("@")[0]

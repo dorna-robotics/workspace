@@ -3,8 +3,8 @@
 The system makes a secret key once (``~/.workspace/system.json``, mode 600)
 and registers with it whenever it has no token and the account server
 (``DORNA_ACCOUNT_SERVER``) can be reached. The server answers with the
-system's public ID (``sys-xxxxxxxx`` until the Dorna team names it in the
-admin panel) and a token. Offline everything local keeps working with the
+system's public ID (``sys-xxxxxxxx``) and a token. The name the user gives
+the system (Settings, System) is kept beside the key and stays here. Offline everything local keeps working with the
 components it last got; online adds GitHub versions, new components and
 the Dorna AI backend.
 
@@ -169,22 +169,43 @@ class Account:
     def secret(self):
         """This system's secret key: made once, kept across restarts. It is the
         system — never shown, never sent anywhere but the register call."""
-        path = data_path("system.json")
-        try:
-            with open(path) as f:
-                k = json.load(f).get("secret")
-            if isinstance(k, str) and len(k) >= 32:
-                return k
-        except (OSError, ValueError, AttributeError):
-            pass
+        d = self._load_system()
+        k = d.get("secret")
+        if isinstance(k, str) and len(k) >= 32:
+            return k
         import secrets as _secrets
         k = _secrets.token_urlsafe(32)
+        self._save_system({**d, "secret": k, "at": time.time()})
+        return k
+
+    @staticmethod
+    def _load_system():
+        """system.json, what this system keeps about itself: {secret, at, name?}."""
+        try:
+            with open(data_path("system.json")) as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_system(self, d):
+        path = data_path("system.json")
         fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
-            json.dump({"secret": k, "at": time.time()}, f)
+            json.dump(d, f)
+            f.flush()
+            os.fsync(f.fileno())         # losing this file would make it a new system
         os.replace(path + ".tmp", path)
         self._chown(path)
-        return k
+
+    def rename(self, name):
+        """The name the user gives this system, shown on its own pages only (blank: it
+        shows its ID) → the system. The account and GitHub know the system by its ID."""
+        name = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(name or ""))).strip()[:40]
+        self.secret()                    # the file holds the key first
+        with self._lock:
+            self._save_system({**self._load_system(), "name": name})
+        return self.system()
 
     def register(self, force=False):
         """Check this system in with the account server → True once a token is stored.
@@ -230,13 +251,11 @@ class Account:
         if github is not None:
             github.kick()
 
-    def system(self):
-        """{id, name, label}: label is what the system shows (its name, else its ID).
-        Before it ever reached the server: all None."""
-        d = self._load() or {}
-        sy = (self._status or {}).get("system") or d.get("system") or {}
-        sid, name = sy.get("id"), sy.get("name")
-        return {"id": sid, "name": name, "label": name or sid}
+    def system(self, known=None):
+        """{id, name}: the ID is the account server's (None before it was ever reached),
+        the name is the user's (rename; None: pages show the ID)."""
+        sy = known or (self._load() or {}).get("system") or {}
+        return {"id": sy.get("id"), "name": self._load_system().get("name") or None}
 
     def github_link(self, cmd, link=None, login=None):
         """The account's GitHub accounts (Settings → Account): cmd "start" → {ok, user_code,
@@ -264,14 +283,19 @@ class Account:
 
     # ── status ───────────────────────────────────────────────────────
     def status(self, force=False):
-        """The account's status. Fresh within STATUS_TTL_S; once older, the last
+        """The account's status, with this system's ID and name (_server_status has the rest)."""
+        st = self._server_status(force)
+        return {**st, "system": self.system(st.get("system"))}
+
+    def _server_status(self, force):
+        """What the account server says. Fresh within STATUS_TTL_S; once older, the last
         one is answered at once and a single background call refreshes it (a page
         never waits on the account server); force (and the first call) ask now."""
         d = self._load()
         base = {"server": server_url()}
         if not d:
             self.register_soon()
-            return {**base, "logged_in": False, "system": self.system()}
+            return {**base, "logged_in": False}
         with self._lock:
             if not force and self._status:
                 if time.time() - self._status_at >= STATUS_TTL_S and not self._refreshing:
@@ -317,7 +341,7 @@ class Account:
             return dict(st)
         usage = j.get("usage") or {}
         sysinfo = j.get("system") or d.get("system") or {}
-        if sysinfo != d.get("system"):  # named (or renamed) in the admin panel: kept for offline
+        if sysinfo != d.get("system"):  # kept for offline
             with self._lock:
                 self._save({**d, "system": sysinfo})
         st = {**base, "logged_in": True, "reachable": True, "system": sysinfo,

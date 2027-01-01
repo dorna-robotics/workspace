@@ -137,6 +137,12 @@ class GitHubLinkHandler(_JsonHandler):
         self.write(await _off_loop(account.github_link, str(b.get("cmd") or ""), b.get("link"), b.get("login")))
 
 
+class SystemHandler(_JsonHandler):
+    """POST {name} → the system renamed, from Settings → System (blank: it shows its ID)."""
+    async def post(self):
+        self.write({"ok": True, "system": await _off_loop(account.rename, self.body().get("name"))})
+
+
 class ComponentsHandler(_JsonHandler):
     @login_required
     async def get(self):
@@ -150,6 +156,7 @@ def routes():
     account.register_soon()             # no sign-in: the system checks itself in (background, when online)
     return [
         (r"/account/api/status", StatusHandler),
+        (r"/account/api/system", SystemHandler),
         (r"/account/api/github", GitHubLinkHandler),
         (r"/account/api/components", ComponentsHandler),
     ]
