@@ -658,6 +658,13 @@ async function deliverFile(container, text, filename) {
   };
 }
 
+// The file types Upload and Open offer. A screen that takes the file itself
+// says which (`accept: ".csv"`); one that doesn't say gets every file.
+function fileTypes(container) {
+  const module = container._setupHost && container._setupHost.module;
+  return module && typeof module.load === "function" ? module.accept || "" : ".yaml,.yml,.json";
+}
+
 /**
  * Apply one YAML/JSON parameter file's text to the form. Shared by both
  * ways in: a file off the operator's laptop, and a file already on the
@@ -706,7 +713,7 @@ export function applyKwargsText(container, text, filename) {
  */
 export async function loadKwargsFromBench(container, wsName, toastFn) {
   const picked = await openFileBrowser({
-    wsName, root: "@uploads", mode: "pick", accept: ".yaml,.yml,.json",
+    wsName, root: "@uploads", mode: "pick", accept: fileTypes(container),
     title: "Open a parameter file",
     purpose: "Its values fill the parameters on this screen — it does "
            + "not start a run, and fields it does not mention are left alone.",
@@ -737,7 +744,7 @@ export function loadKwargsFromFile(container, toastFn) {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".yaml,.yml,.json";
+    input.accept = fileTypes(container);
     input.style.display = "none";
     document.body.appendChild(input);
 
