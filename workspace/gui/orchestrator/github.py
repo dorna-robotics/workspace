@@ -156,7 +156,7 @@ def _repo(name: str, d: str = "", repo: str = "") -> dict:
     except OSError:
         raise GitError("The Dorna account server can't be reached — check this system's network.")
     if code == 401:
-        account.invalidate()
+        account.invalidate(tok)
         account.register_soon()
         raise GitError("This system's connection to Dorna was reset — it reconnects by itself; try again in a minute.")
     if code != 200 or not isinstance(j, dict) or not j.get("token"):

@@ -479,18 +479,19 @@ class Syncer:
                 self._wake.wait(min(wait, 60))
                 self._wake.clear()
                 continue
-            if not self.account.logged_in():
+            token = self.account.token()
+            if not token:
                 return
             try:
                 self._passing = True
-                self.sync_once()
+                self.sync_once(token)
                 backoff = 60.0
                 with self._lock:        # a turn during the pass: another one soon
                     self._next = min(time.time() + SYNC_EVERY_S, self._kick_at or float("inf"))
                     self._kick_at = None
             except SignedOut:
-                self.account.invalidate()
-                return
+                self.account.invalidate(token)
+                continue                # a newer token carries on, none ends it above
             except Exception as e:      # noqa: BLE001 — offline / server trouble: later, less often
                 self.last = {"at": time.time(), "error": str(e)[:200]}
                 self._next = time.time() + backoff
@@ -498,12 +499,9 @@ class Syncer:
             finally:
                 self._passing = False
 
-    def sync_once(self):
+    def sync_once(self, token):
         """One pass: the deletes, then every chat of this system's changed since it
         was last sent → {chats, uploaded, bytes}. Raises Offline / SignedOut."""
-        token = self.account.token()
-        if not token:
-            raise SignedOut()
         stats = {"at": time.time(), "chats": 0, "uploaded": 0, "bytes": 0, "error": None}
         for sid in STATE.read()["deleting"]:
             code, _ = _call("DELETE", f"/s/device/api/chats/{sid}", token, timeout=30)

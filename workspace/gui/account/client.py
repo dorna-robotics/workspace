@@ -160,10 +160,11 @@ class Account:
         revoked it — status() finds that out and logs the unit out."""
         return self._load() is not None
 
-    def invalidate(self):
-        """The server refused the token (revoked): back to offline."""
+    def invalidate(self, token):
+        """The server refused this token: forgotten, unless a newer one took its place."""
         with self._lock:
-            self._forget()
+            if self.token() == token:
+                self._forget()
 
     # ── the system (no login) ────────────────────────────────────────
     def secret(self):
@@ -231,7 +232,10 @@ class Account:
                 self._registering = False
 
     def register_soon(self):
-        """register() in a background thread when due (never blocks a page)."""
+        """register() in a background thread when due (never blocks a page). A system that
+        has its token keeps it: a new one would revoke the one its pages are using."""
+        if ((self._load() or {}).get("system") or {}).get("id"):
+            return
         with self._lock:
             if self._registering or time.time() - self._registered_try < REGISTER_EVERY_S:
                 return
@@ -328,8 +332,10 @@ class Account:
                 self._status, self._status_at = st, time.time() - STATUS_TTL_S + 5   # retry soon
             return dict(st)
         if code == 401:                 # revoked: the same secret checks in again for a new one
-            self.invalidate()
-            self.register_soon()
+            self.invalidate(d["token"])
+            new = self._load() if self.register() else None
+            if new:
+                return self._refresh(new, base)
             return {**base, "logged_in": False, "revoked": True, "system": d.get("system") or {}}
         if code != 200 or not isinstance(j, dict):
             st = {**base, "logged_in": True, "reachable": False, "account": d.get("account"),
@@ -343,7 +349,8 @@ class Account:
         sysinfo = j.get("system") or d.get("system") or {}
         if sysinfo != d.get("system"):  # kept for offline
             with self._lock:
-                self._save({**d, "system": sysinfo})
+                if self.token() == d["token"]:
+                    self._save({**d, "system": sysinfo})
         st = {**base, "logged_in": True, "reachable": True, "system": sysinfo,
               "github": j.get("github") or None, "github_links": _links(j),
               "account": j.get("account") or d.get("account"), "is_admin": bool(j.get("is_admin")),
@@ -375,7 +382,7 @@ class Account:
         except OSError:
             code, j = None, None
         if code == 401:
-            self.invalidate()
+            self.invalidate(d["token"])
             return {"all": False, "types": [], "library": []}
         if code == 200 and isinstance(j, dict):
             comp = {"all": bool(j.get("all")), "types": list(j.get("types") or []),
