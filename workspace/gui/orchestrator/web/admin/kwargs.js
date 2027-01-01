@@ -64,6 +64,8 @@ async function _fetchScene(wsName) {
 // may answer validate().
 //
 //   HTML shape  — data-field="key" on an input/select/checkbox
+//                 (a JS screen marks its inputs the same way: that is how
+//                 the platform finds the one to point at, pointAt below)
 //   JS shape    — export default {css, mount(root, api), value(), validate()}
 //                 and, for a setup in steps, steps, show(key), ready(key)?
 //   api         — {schema, values, frozen, scene, theme, onTheme, save, changed}
@@ -164,13 +166,17 @@ function drawSetupSteps(container) {
     if (typeof mod.ready !== "function") return true;
     try { return !!mod.ready(key); } catch (err) { console.error("setup ready() raised:", err); return false; }
   };
-  drawSteps(bar, steps.map(x => ({ ...x, done: host.seen.has(x.key) && ready(x.key), open: true })), cur, (key) => {
-    host.step = key;
-    host.seen.add(key);
-    try { mod.show(key); } catch (err) { console.error("setup show() raised:", err); }
-    container.parentElement.scrollTop = 0;
-    drawSetupSteps(container);
-  });
+  drawSteps(bar, steps.map(x => ({ ...x, done: host.seen.has(x.key) && ready(x.key), open: true })), cur,
+            (key) => goSetupStep(container, key));
+}
+
+function goSetupStep(container, key) {
+  const host = container._setupHost;
+  host.step = key;
+  host.seen.add(key);
+  try { host.module.show(key); } catch (err) { console.error("setup show() raised:", err); }
+  container.parentElement.scrollTop = 0;
+  drawSetupSteps(container);
 }
 
 async function mountProjectSetup(container, schema, values, frozen, wsName) {
@@ -218,6 +224,7 @@ async function mountProjectSetup(container, schema, values, frozen, wsName) {
       changed() { if (host.module && container._setupHost === host) drawSetupSteps(container); },
     };
     host.module = await mountScreen(holder, spec, base, api);
+    host.ready = true;
     if (container._setupHost === host) drawSetupSteps(container);
     if (spec.kind !== "js") {
       // Seed declared fields from current values / schema defaults.
@@ -543,108 +550,74 @@ export function renderKwargsForm(container, schema, values, frozen = false, wsNa
   });
 }
 
+// What is wrong with one value, by its schema: null, or {message} for the
+// top bar (it names the parameter) and {hint} for the bubble on its box.
+function valueError(key, spec, v) {
+  const name = spec.label || key;
+  const empty = v === undefined || v === null || v === "" ||
+                (typeof v === "object" && !Object.keys(v).length);
+  if (empty) return spec.optional ? null : { key, message: `${name} is required`, hint: "Please fill out this field." };
+  const t = (spec.type || "").toLowerCase();
+  if ((t !== "int" && t !== "float") || typeof v !== "number") return null;
+  const bad = (what) => ({ key, message: `${name} must be ${what}`, hint: `Must be ${what}.` });
+  if (spec.min !== undefined && spec.min !== null && v < spec.min) return bad(`${spec.min} or more`);
+  if (spec.max !== undefined && spec.max !== null && v > spec.max) return bad(`${spec.max} or less`);
+  return null;
+}
+
+// The errors that hold Set & Launch, first one first: [{message, hint?,
+// key?, field?, step?}]. The schema is the contract, whoever draws the
+// inputs. A project screen adds its own: validate() returns a sentence, or
+// {message, field, step} to have the platform point at the box.
 export function validateKwargsForm(container, schema) {
-  const errors = [];
-  // A project screen draws its own inputs, so the per-field walk below
-  // has nothing to walk. Validate what it RETURNS against the schema
-  // instead — the schema is the contract, and a project screen is not
-  // trusted to enforce it — then let the screen add its own message.
   const host = container._setupHost;
-  if (host) {
-    const values = readKwargsForm(container);
-    for (const [key, spec] of Object.entries(schema || {})) {
-      if (key.startsWith("_") || !spec || typeof spec !== "object") continue;
-      const v = values[key];
-      const missing = v === undefined || v === null || v === "" ||
-                      (Array.isArray(v) && !v.length) ||
-                      (v && typeof v === "object" && !Array.isArray(v) &&
-                       !Object.keys(v).length);
-      if (missing && !spec.optional) {
-        errors.push({ key, message: `${spec.label || key} is required` });
-        continue;
-      }
-      if (missing) continue;
-      const t = (spec.type || "").toLowerCase();
-      if ((t === "int" || t === "float") && typeof v === "number") {
-        if (spec.min !== undefined && v < spec.min)
-          errors.push({ key, message: `${spec.label || key} must be ≥ ${spec.min}` });
-        if (spec.max !== undefined && v > spec.max)
-          errors.push({ key, message: `${spec.label || key} must be ≤ ${spec.max}` });
-      }
-    }
-    if (host.module && typeof host.module.validate === "function") {
-      try {
-        const msg = host.module.validate();
-        // The screen's own sentence LEADS: it names the cause in the
-        // operator's terms ("No samples loaded"), where a schema line
-        // names a derived field ("batch_size must be ≥ 1"). It carries
-        // no key to prefix it with.
-        if (msg) errors.unshift({ key: null, message: String(msg) });
-      } catch (err) { console.error("setup validate() threw:", err); }
-    }
-    return errors;
-  }
-  container.querySelectorAll("[data-kw-key]").forEach(el => {
-    const key = el.dataset.kwKey;
-    const type = el.dataset.kwType;
-    const spec = schema?.[key] || {};
-    const optional = spec.optional || false;
-    const field = el.closest(".kw-field") || el.closest(".kw-input-row");
-
-    // Clear previous error
-    el.classList.remove("input-error");
-    if (field) field.querySelector(".kw-error")?.remove();
-
+  if (schema && schema._setup && !(host && host.ready))
+    return [{ message: "The parameters screen hasn't loaded: nothing can be launched from it" }];
+  const values = readKwargsForm(container);
+  const errors = [];
+  for (const [key, spec] of Object.entries(schema || {})) {
+    if (key.startsWith("_") || !spec || typeof spec !== "object") continue;
     let err = null;
-
-    if (type === "file" || type === "bool" || type === "choice") {
-      // no validation needed
-    } else if (type === "int") {
-      if (el.value !== "" && (isNaN(parseInt(el.value, 10)) || el.value.includes("."))) {
-        err = "Must be a whole number";
-      } else if (el.value !== "" && spec.min !== undefined && parseInt(el.value, 10) < spec.min) {
-        err = `Min: ${spec.min}`;
-      } else if (el.value !== "" && spec.max !== undefined && parseInt(el.value, 10) > spec.max) {
-        err = `Max: ${spec.max}`;
-      } else if (el.value === "" && !optional) {
-        err = "Required";
-      }
-    } else if (type === "float") {
-      if (el.value !== "" && isNaN(parseFloat(el.value))) {
-        err = "Must be a number";
-      } else if (el.value !== "" && spec.min !== undefined && parseFloat(el.value) < spec.min) {
-        err = `Min: ${spec.min}`;
-      } else if (el.value !== "" && spec.max !== undefined && parseFloat(el.value) > spec.max) {
-        err = `Max: ${spec.max}`;
-      } else if (el.value === "" && !optional) {
-        err = "Required";
-      }
-    } else if (type === "textarea") {
-      // try JSON parse if non-empty
-      if (el.value.trim() !== "") {
-        try { JSON.parse(el.value); } catch {
-          // not JSON — that's fine, stored as string
-        }
-      }
-    } else if (type === "str") {
-      if (el.value === "" && !optional) {
-        err = "Required";
-      }
+    if (host) err = valueError(key, spec, values[key]);
+    else {
+      // The platform's own form: a file, a switch, a choice and a text
+      // area are taken as they are.
+      const type = container.querySelector(`[data-kw-key="${CSS.escape(key)}"]`)?.dataset.kwType;
+      if (type === "int" && values[key] !== null && !Number.isInteger(values[key]))
+        err = { key, message: `${spec.label || key} must be a whole number`, hint: "Must be a whole number." };
+      else if (type === "int" || type === "float" || type === "str")
+        err = valueError(key, { ...spec, type }, values[key]);
     }
-
-    if (err) {
-      errors.push({ key, message: err });
-      el.classList.add("input-error");
-      if (field) {
-        const errEl = document.createElement("div");
-        errEl.className = "kw-error";
-        errEl.innerHTML = `<span class="msg-mark sm" data-level="bad" aria-hidden="true">!</span>`;
-        errEl.append(err);
-        field.appendChild(errEl);
-      }
-    }
-  });
+    if (err) errors.push(err);
+  }
+  if (host && host.module && typeof host.module.validate === "function") {
+    try {
+      const own = host.module.validate();
+      // The screen's own sentence LEADS: it names the cause in the
+      // operator's terms ("No samples loaded"), where a schema line
+      // names a derived field ("batch_size must be 1 or more").
+      if (own) errors.unshift(typeof own === "string" ? { message: own } : own);
+    } catch (err) { console.error("setup validate() threw:", err); }
+  }
   return errors;
+}
+
+// Point at the box an error is about: its step opened, scrolled to,
+// focused, and the browser's own hint bubble on it. False when the screen
+// draws no box for it: the caller then says it in words.
+export function pointAt(container, err) {
+  const host = container._setupHost;
+  const name = err.field || err.key;
+  if (!name) return false;
+  if (host && err.step && err.step !== host.step) goSetupStep(container, err.step);
+  const el = (host ? host.shadow : container)
+    .querySelector(`[${host ? "data-field" : "data-kw-key"}="${CSS.escape(name)}"]`);
+  if (!el || !el.willValidate || !el.getClientRects().length) return false;
+  el.setCustomValidity(err.hint || err.message);
+  el.addEventListener("input", () => el.setCustomValidity(""), { once: true });
+  el.scrollIntoView({ block: "center" });
+  el.reportValidity();
+  return true;
 }
 
 /**
@@ -812,9 +785,9 @@ export function readKwargsForm(container) {
     } else if (type === "bool") {
       kwargs[key] = el.checked;
     } else if (type === "int") {
-      kwargs[key] = el.value === "" ? null : parseInt(el.value, 10);
+      kwargs[key] = el.value === "" ? null : Number(el.value);
     } else if (type === "float") {
-      kwargs[key] = el.value === "" ? null : parseFloat(el.value);
+      kwargs[key] = el.value === "" ? null : Number(el.value);
     } else if (type === "textarea") {
       if (el.value === "") { kwargs[key] = null; }
       else { try { kwargs[key] = JSON.parse(el.value); } catch { kwargs[key] = el.value; } }

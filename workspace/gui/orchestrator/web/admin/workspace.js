@@ -12,7 +12,7 @@
 // compat — the orchestrator subscriber + 3D viewer still use
 // /ws/status. See docs/internal/ws-multiplexing-plan.md.
 import { apiFetch, stateVariant, stateLabel, isRunning, isLaunched, isBooting, canStart, isStarted, isWaiting, fmtUptime, fmtTimestamp, esc, wsViewerUrl, connectStatusWS, confirmDialog, deviceFaultGate, wireCommand, feedback, downEdge, toast, notify, unnotify, notifyHost } from "./api.js";
-import { renderKwargsForm, readKwargsForm, validateKwargsForm, loadKwargsFromFile, loadKwargsFromBench, mountScreen, frozenValues, recordChip, loadScene } from "./kwargs.js";
+import { renderKwargsForm, readKwargsForm, validateKwargsForm, pointAt, loadKwargsFromFile, loadKwargsFromBench, mountScreen, frozenValues, recordChip, loadScene } from "./kwargs.js";
 import { drawSteps, stepsOf } from "./steps.js";
 import { openFileBrowser } from "./files.js";
 import { roiLayer } from "/vendor/roi.js";
@@ -274,8 +274,7 @@ function mountParams(host, schema, values, frozen, wsName) {
   const applyParams = async (btn, launch) => {
     const errs = validateKwargsForm(form, schema);
     if (errs.length) {
-      const e = errs[0];
-      toast(e.key ? `${e.message} (${e.key})` : e.message, "bad");
+      if (!pointAt(form, errs[0])) toast(errs[0].message, "bad");
       return;
     }
     const vals = readKwargsForm(form);

@@ -6,11 +6,20 @@
 //
 // Contract: export default {css, mount(root, api), value(), validate()}.
 // The platform owns the modal chrome and the Set/Start buttons; validate()
-// returns ONE message string ("" when fine), never an array.
+// returns "" when fine, else ONE {message, field}: the platform points at
+// the input whose data-field is ``field``. A plain sentence when no one
+// input is at fault. Never an array.
 
 import { kitCss, wellCss, esc, mL, fmtC, toPpb,
          rackOrder, slotIndex, bindToggles, runList }
   from "/orchestrator/hmi-kit/kit.js";
+
+// ── constants the screen computes with ─────────────────────────────────
+// Mirror actions.py helper-for-helper and say so on both sides.
+const MAX_ITEMS = 14;
+// The source rack, as actions.py indexes it: row-major, letter * 7 + n.
+const RACK_LETTERS = "ABCD", RACK_N = 7;
+const CELL = 28;   // px — keep real relative sizes between racks
 
 // ── identity colors — the printed chart's legend, verbatim ─────────────
 // These do NOT invert with the theme. Rename the kinds to the project's
@@ -24,13 +33,6 @@ const CSS = kitCss + wellCss({
 .hmi .rack.src { grid-template-columns: 16px repeat(${RACK_LETTERS.length}, ${CELL}px); }
 .hmi .rack.src .well { width:${CELL}px; height:${CELL}px; }
 `;
-
-// ── constants the screen computes with ─────────────────────────────────
-// Mirror actions.py helper-for-helper and say so on both sides.
-const MAX_ITEMS = 14;
-// The source rack, as actions.py indexes it: row-major, letter * 7 + n.
-const RACK_LETTERS = "ABCD", RACK_N = 7;
-const CELL = 28;   // px — keep real relative sizes between racks
 
 // ── state ──────────────────────────────────────────────────────────────
 const emptyParams = () => ({ name: "", items: [], selected: [] });
@@ -52,19 +54,21 @@ function coerce(raw) {
 // ── validation — always live, three tones ──────────────────────────────
 function check(p) {
   const errs = [], warns = [], soft = [];
-  if (!String(p.name || "").trim()) errs.push("Name: required.");
-  if (!p.items.length) errs.push("Items: at least one is required.");
-  if (p.items.length > MAX_ITEMS) errs.push(`Items: at most ${MAX_ITEMS}.`);
+  let field = "";                 // the input the FIRST error is about, if it is one
+  const bad = (msg, at = "") => { if (!errs.length) field = at; errs.push(msg); };
+  if (!String(p.name || "").trim()) bad("Name: required.", "name");
+  if (!p.items.length) bad("Items: at least one is required.");
+  if (p.items.length > MAX_ITEMS) bad(`Items: at most ${MAX_ITEMS}.`);
   p.items.forEach((it, i) => {
-    if (!(it.v > 0)) errs.push(`Item ${i + 1}: volume must be above zero.`);
+    if (!(it.v > 0)) bad(`Item ${i + 1}: volume must be above zero.`, `items.${i}.v`);
   });
   // Which loaded wells run — any subset, in slot order.
   const run = runList(p.selected, p.items.length);
   if (p.items.length && !run.length)
-    errs.push("No items selected — click the wells to run, or Select all.");
+    bad("No items selected — click the wells to run, or Select all.");
   if (run.length && run.length < p.items.length)
     soft.push(`Running ${run.length} of ${p.items.length} loaded: ${run.map(i => i + 1).join(", ")}. The rest are slashed.`);
-  return { errs, warns, soft, run };
+  return { errs, field, warns, soft, run };
 }
 
 function valHtml(V) {
@@ -99,8 +103,8 @@ function draw(root, st) {
 
   const rows = p.items.map((it, i) => `<tr>
     <td style="font-family:ui-monospace,monospace">${i + 1}</td>
-    <td><input data-i="${i}" data-f="name" value="${esc(it.name || "")}" placeholder="Item ${i + 1}"></td>
-    <td><div class="row"><input type="number" step="any" min="0" data-i="${i}" data-f="v" value="${it.v ?? ""}" placeholder="0"><span style="opacity:.6">mL</span></div></td>
+    <td><input data-i="${i}" data-f="name" data-field="items.${i}.name" value="${esc(it.name || "")}" placeholder="Item ${i + 1}"></td>
+    <td><div class="row"><input type="number" step="any" min="0" data-i="${i}" data-f="v" data-field="items.${i}.v" value="${it.v ?? ""}" placeholder="0"><span style="opacity:.6">mL</span></div></td>
     <td class="n" data-ml="${i}">${mL(it.v)}</td>
     <td><button class="del" data-del="${i}">×</button></td></tr>`).join("");
 
@@ -108,7 +112,7 @@ function draw(root, st) {
     <div class="stack">
       <div class="card"><h4>Run</h4>
         <div class="inner"><div><label class="lab">Name</label>
-          <input id="p-name" value="${esc(p.name)}" placeholder="e.g. Batch 12"></div></div></div>
+          <input id="p-name" data-field="name" value="${esc(p.name)}" placeholder="e.g. Batch 12"></div></div></div>
 
       <div class="card"><h4>Items</h4>
         <div class="inner"><div class="scroll"><table class="t">
@@ -200,9 +204,7 @@ export default {
   validate() {
     const st = _root && _root._state;
     if (!st) return "";
-    const errs = check(st.p).errs;
-    if (!errs.length) return "";
-    return errs.length === 1 ? errs[0]
-      : `${errs.length} problems, first: ${errs[0]}`;
+    const { errs, field } = check(st.p);
+    return errs.length ? { message: errs[0], field } : "";
   },
 };

@@ -249,11 +249,7 @@
 .kwargs-form.kw-frozen .kw-switch-wrap { cursor: default; }
 .kwargs-form.kw-frozen .kw-switch:disabled + .kw-switch-track { opacity: 1; cursor: default; }
 .kw-record b { color: var(--text); font-weight: 700; }
-.kwargs-form .input-error { border-color: var(--red) !important; box-shadow: 0 0 0 3px rgba(255,69,58,0.15) !important; }
-/* a field's error: the shared mark (base.css .msg-mark) + plain words */
-.kwargs-form .kw-error { display: flex; align-items: flex-start; gap: var(--space-2);
-  font-size: var(--text-sm); color: var(--text); font-weight: 500; line-height: 1.4; }
-.kw-error .msg-mark, .rp-state .msg-mark { margin-top: 1px; }
+.rp-state .msg-mark { margin-top: 1px; }
 
 /* ---- Modal mobile ---- */
 @media (max-width: 600px) {
