@@ -137,10 +137,9 @@
   // account and GitHub go by the ID (gui/account/client.py rename).
   function systemRow(reach) {
     const y = status.system;
-    const about = [y.name ? "ID " + esc(y.id) : "", status.is_admin ? "Dorna system" : ""].filter(Boolean).join(" · ");
     return `<div class="set-row">${avatar("lg")}<label class="set-row-main">
               <input class="set-row-t set-name" maxlength="40" autocomplete="off" spellcheck="false" aria-label="System name" title="Click to rename" placeholder="${esc(y.id)}" value="${esc(y.name || "")}">
-              ${about ? `<span class="set-row-d">${about}</span>` : ""}</label>
+              <span class="set-row-d">ID: ${esc(y.id)}${status.is_admin ? " · Dorna system" : ""}</span></label>
               <span class="pill ${reach ? "ok" : "warn"}">${reach ? "Online" : "Offline"}</span></div>`;
   }
   const typingName = () => (document.activeElement?.matches(".set-name") ? document.activeElement : null);
