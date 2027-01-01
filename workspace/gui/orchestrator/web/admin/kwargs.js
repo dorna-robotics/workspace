@@ -572,7 +572,7 @@ function valueError(key, spec, v) {
 export function validateKwargsForm(container, schema) {
   const host = container._setupHost;
   if (schema && schema._setup && !(host && host.ready))
-    return [{ message: "The parameters screen hasn't loaded: nothing can be launched from it" }];
+    return [{ level: "bad", message: "The parameters screen hasn't loaded: nothing can be launched from it" }];
   const values = readKwargsForm(container);
   const errors = [];
   for (const [key, spec] of Object.entries(schema || {})) {
@@ -608,8 +608,8 @@ export function validateKwargsForm(container, schema) {
 export function pointAt(container, err) {
   const host = container._setupHost;
   const name = err.field || err.key;
-  if (!name) return false;
   if (host && err.step && err.step !== host.step) goSetupStep(container, err.step);
+  if (!name) return false;
   const el = (host ? host.shadow : container)
     .querySelector(`[${host ? "data-field" : "data-kw-key"}="${CSS.escape(name)}"]`);
   if (!el || !el.willValidate || !el.getClientRects().length) return false;

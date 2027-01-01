@@ -274,7 +274,7 @@ function mountParams(host, schema, values, frozen, wsName) {
   const applyParams = async (btn, launch) => {
     const errs = validateKwargsForm(form, schema);
     if (errs.length) {
-      if (!pointAt(form, errs[0])) toast(errs[0].message, "bad");
+      if (!pointAt(form, errs[0])) toast(errs[0].message, errs[0].level || "warn");
       return;
     }
     const vals = readKwargsForm(form);

@@ -7,7 +7,8 @@
 // new project imports it instead of copying it:
 //
 //   import { kitCss, wellCss, esc, mL, fmtC, toPpb,
-//            rackOrder, slotIndex, bindToggles, runList } from "/orchestrator/hmi-kit/kit.js";
+//            rackOrder, slotIndex, bindToggles, runList,
+//            fieldHtml, choiceHtml, checkHtml } from "/orchestrator/hmi-kit/kit.js";
 //
 // The absolute path works because the orchestrator serves a project's
 // setup module same-origin (ProjectScreenFileHandler) and this folder
@@ -22,7 +23,7 @@
 //
 // Read HMI_GUIDE.md (next to this file) before building a screen.
 
-export const KIT_VERSION = 2;
+export const KIT_VERSION = 3;
 
 // ── the palette contract ────────────────────────────────────────────────
 // Never hard-code a color. The admin theme's custom properties inherit
@@ -174,6 +175,42 @@ export const kitCss = `
 .hmi .legend i { width:10px; height:10px; border-radius:50%; flex-shrink:0;
   border:1.5px solid var(--c-stroke, #2b3338); }
 
+/* the bench — what stands on it, side by side, one frame per rack or
+   station: a caps title, its count at the right (HMI_GUIDE.md §3.1) */
+.hmi .bench { display:flex; gap:var(--space-4); align-items:stretch; overflow-x:auto; justify-content:safe center; }
+.hmi .frame { flex:none; border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-3); }
+.hmi .frame > h5 { margin:0 0 var(--space-3); display:flex; justify-content:space-between; gap:var(--space-4);
+  font-size:var(--text-xs); letter-spacing:.08em; text-transform:uppercase; font-weight:700; color:var(--muted); }
+.hmi .legend.across { flex-direction:row; flex-wrap:wrap; gap:var(--space-2) var(--space-5); justify-content:center; }
+
+/* a setting — name, box, unit, one quiet note, on one line (fieldHtml) */
+.hmi .field { display:grid; grid-template-columns:180px 120px 1fr; gap:var(--space-4); align-items:center; }
+.hmi .field > label { font-weight:600; }
+.hmi .field > input { text-align:right; }
+.hmi .field > input[type=text] { text-align:left; }
+.hmi .field > span { color:var(--muted); }
+.hmi .field > span b { color:var(--text); font-weight:500; margin-right:var(--space-3); }
+@media (max-width:600px){ .hmi .field { grid-template-columns:1fr 120px; gap:var(--space-2) var(--space-4); }
+  .hmi .field > span { grid-column:1 / -1; } }
+
+/* a choice — its options in a row, the chosen one solid, and under them
+   what that one means (choiceHtml) */
+.hmi .choice { display:flex; flex-wrap:wrap; gap:var(--space-2); }
+.hmi .choice button { min-width:88px; min-height:40px; }
+.hmi .choice button[aria-pressed="true"] { background:var(--accent); color:#fff; }
+
+/* a check — the box and one sentence, the whole row a target (checkHtml) */
+.hmi .checks { display:flex; flex-direction:column; gap:var(--space-3); }
+.hmi .check { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-4); cursor:pointer;
+  border:1px solid var(--border); border-radius:var(--radius-md);
+  transition:border-color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease); }
+.hmi .check:hover { border-color:var(--accent); }
+.hmi .check input { width:20px; height:20px; margin:0; flex:none; cursor:pointer; accent-color:var(--accent); }
+.hmi .check:has(input:checked) { border-color:color-mix(in srgb, var(--accent) 45%, var(--border));
+  background:color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.hmi .check .muted { color:var(--muted); }
+.hmi[data-frozen="1"] .check { pointer-events:none; }
+
 /* capacity bars — 3px, accent fill, red past the limit */
 .hmi .bars { margin-top:var(--space-3); padding-top:var(--space-3); border-top:1px solid var(--border);
   display:flex; flex-direction:column; gap:var(--space-2); }
@@ -232,6 +269,27 @@ export function wellCss(kinds, { on = "#12191d", stroke = "#2b3338" } = {}) {
 // HTML-escape anything operator-typed before it goes into innerHTML.
 export const esc = (s) => String(s == null ? "" : s)
   .replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// A setting: its name, its box, its unit and one quiet note.
+//   fieldHtml({ key: "volume_ml", label: "Volume", value: 1, unit: "mL",
+//               note: "into every tube · default 1 mL", min: 0.1, max: 5 })
+export const fieldHtml = ({ key, label, value, unit = "", note = "", type = "number", min, max }) =>
+  `<div class="field"><label for="f-${esc(key)}">${esc(label)}</label>
+    <input id="f-${esc(key)}" data-field="${esc(key)}" type="${type}" value="${esc(value)}"${
+      type === "number" ? ' step="any"' : ""}${min == null ? "" : ` min="${min}"`}${max == null ? "" : ` max="${max}"`}>
+    <span>${unit ? `<b>${esc(unit)}</b>` : ""}${esc(note)}</span></div>`;
+
+// A choice of two to five: [{value, label, hint}]; the hint of the chosen
+// one says what it does. The buttons carry data-choice and data-value.
+export const choiceHtml = (key, options, value) =>
+  `<div class="choice">${options.map(o => `<button type="button" data-choice="${esc(key)}" data-value="${
+    esc(o.value)}" aria-pressed="${o.value === value}">${esc(o.label)}</button>`).join("")}</div>
+  <div class="hint">${esc((options.find(o => o.value === value) || {}).hint || "")}</div>`;
+
+// A bench check: one sentence, and after it, quietly, what to look at.
+export const checkHtml = (key, text, note, on) =>
+  `<label class="check"><input type="checkbox" data-field="${esc(key)}"${on ? " checked" : ""}>
+    <span>${esc(text)}${note ? ` <span class="muted">— ${esc(note)}</span>` : ""}</span></label>`;
 
 // Volumes print as mL with trailing zeros trimmed: 1.234 / 0.0056 mL.
 export const mL = (v) => (v == null || !isFinite(v)) ? "-"
