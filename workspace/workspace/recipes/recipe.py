@@ -2849,18 +2849,19 @@ class Recipe:
         # sleep + actions
         rt.checkpoint()
         rt.delay(sleep)
-        down = None
+        undone = None
         for func, args, kwargs in actions:
             rt.checkpoint()
             try:
-                func(*args, **kwargs)
-            except DeviceDown as ex:
-                down = ex               # the arm comes out first, then it is raised
+                if func(*args, **kwargs) is False:
+                    raise RecipeError(f"{func.__qualname__}: the device refused, it was not done")
+            except (DeviceDown, RecipeError) as ex:
+                undone = ex             # the arm comes out first, then it is raised
                 break
 
         # attach — unless the device call that lets the item go (no output
         # does: ``eject_tip``) never happened
-        if down is not None and not output_touch:
+        if undone is not None and not output_touch:
             attach = None
         if isinstance(attach, (list, tuple)) and len(attach) == 2 and attach[0] is not None:
             attach[0].attach_to(**attach[1])
@@ -2905,8 +2906,8 @@ class Recipe:
         if not exit_io_deferred:
             self._apply_output_config(rt, output_exit, phase="exit")
 
-        if down is not None:
-            raise down
+        if undone is not None:
+            raise undone
         return True
 
     # ── Pick / Place settings ───────────────────────────────────────────────
@@ -2950,6 +2951,8 @@ class Recipe:
             approach: If True, build approach waypoints from padding/gap.
                 Set False for a direct one-shot motion (no planning, no hover).
             actions: List of ``(fn, args, kwargs)`` called during the touch phase.
+                One that returns False (refused) or raises DeviceDown /
+                RecipeError: the arm comes out, then the touch raises.
             exit: True — exit path retracting to ``padding`` clearance;
                 False — no exit path; a NUMBER (mm) — exit path at that
                 clearance instead of ``padding`` (the approach keeps

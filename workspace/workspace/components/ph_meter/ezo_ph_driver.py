@@ -361,14 +361,14 @@ class AtlasPH:
         """Wipe all stored calibration points (``Cal,clear``)."""
         self._command("Cal,clear")
 
-    def slope(self) -> Optional[Slope]:
-        """``Slope,?`` — probe health vs an ideal probe. None if silent."""
-        lines, _ = self._query("Slope,?")
+    def slope(self) -> Slope:
+        """``Slope,?`` — probe health vs an ideal probe."""
+        lines = self._command("Slope,?")
         for ln in lines:
             if ln.upper().startswith("?SLOPE,"):
                 parts = ln.split(",")
                 return Slope(float(parts[1]), float(parts[2]), float(parts[3]), ln)
-        return None
+        raise RuntimeError(f"no slope in the answer {lines!r}")
 
     def export_calibration(self) -> list[str]:
         """Dump the calibration as importable strings — save these and

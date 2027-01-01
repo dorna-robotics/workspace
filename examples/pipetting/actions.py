@@ -8,8 +8,9 @@ Each transfer t:
 
 Source is fixed (A1). Destinations walk A2, A3, A4, A5.
 
-A pipettor that refuses (``return False``) or goes down (``DeviceDown``:
-the run pauses) has only that step done again (project-guide §8):
+A pipettor that refuses (``RecipeError``) or goes down (``DeviceDown``)
+pauses the run; after Resume only that step is done again (device-guide
+§5):
 
   - The tip is its own step: the one that is on stays on, no second one
     is picked onto it.
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 from workspace.bt import Action, predicate
 from workspace.devices import DeviceDown
+from workspace.recipes.recipe import RecipeError
 
 
 started     = predicate("started")
@@ -179,17 +181,16 @@ class Transfer(_Step):
         dst = self.slot(FALCON_RACK, transfer + 1)      # they walk the rest
         self.say(transfer, f"{VOL_UL} uL, {src} -> {dst}")
         if not self.dip(src, site.aspirate):
-            self.say(transfer, "the pipettor refused to aspirate", level="warning")
-            return False
+            raise RecipeError("the pipettor refused to aspirate")
         try:
             ok = self.dip(dst, site.dispense)
         except DeviceDown:
-            self.say(transfer, f"check {dst}: it may hold part of its dose, and Recover empties the tip "
-                               "where the arm stands. Resume gives it a whole new dose", level="warning")
+            self.say(transfer, f"check {dst}: it may hold part of its dose. Recover empties the tip where "
+                               "the arm stands, hold a cup under it. Resume gives a whole new dose", level="warning")
             raise
         if not ok:
-            self.say(transfer, "the pipettor refused to dispense", level="warning")
-            return False
+            raise RecipeError("the pipettor refused to dispense and its tip is still full. Hold a cup under "
+                              "the tip and press Home Pump on its card: Resume draws a whole new dose")
         return "dispensed"
 
 

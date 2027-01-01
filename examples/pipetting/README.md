@@ -17,7 +17,7 @@ fully loaded (20 tubes).
 | **immerse / aspirate / retract triple** | The aspirate side of a transfer: descend tip below the liquid surface (`immerse(dist=N)`), suck up `vol` µL, lift back out (`retract`). Mirror it on the dispense side. |
 | **Fresh tip per transfer** | `PickTip(t)` takes tip slot `t` to avoid cross-contamination. The framework's tool-changer doesn't enter here — tips are handled by the DosingSite recipe. |
 | **Adapter-resolver pattern** | All three DosingSite recipes target an `adapter_plate_*` component. The resolver walks the kinematic tree down to whatever rack (`rack_falcon_15ml`, `rack_axygen_180ul`, `rack_tip_waste_bin`) is sitting on it. Same trick the capping example uses with `cap_holder`. |
-| **Steps that can be done again** | `PickTip` → `Transfer` → `EjectTip`, per transfer. A pipettor that goes down has only the step it was in done again after Recover and Resume: never a second tip onto the first. Draw and dispense are one step, because Recover homes the plunger and empties the tip. `tip_free` (capacity) keeps one transfer on the pipettor at a time. |
+| **Steps that can be done again** | `PickTip` → `Transfer` → `EjectTip`, per transfer. A pipettor that refuses or goes down pauses the run, and only the step it was in is done again after Resume: never a second tip onto the first. Draw and dispense are one step, because Recover homes the plunger and empties the tip. `tip_free` (capacity) keeps one transfer on the pipettor at a time. |
 | **Out of the tube, always** | `_Step.dip`: the retract is in a `finally`, so a refused or lost pump never leaves the tip in the liquid. |
 
 ## Per-transfer flow (one cycle, 6 calls)

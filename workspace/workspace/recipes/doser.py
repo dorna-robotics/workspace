@@ -61,9 +61,11 @@ class DosingSite(DipSite):
 
         Runs ``place_setting`` with the pipette's ``eject_tip`` device call
         queued as an action. Prepends a left/right shake (``±shake_travel``)
-        to the exit path. Tip-gone is NOT sensor-verified for now (see
-        ``pick_tip``); the pump's eject is also a Home, so the plunger
-        ends homed either way.
+        to the exit path. A pipettor that refuses, or is down: the arm
+        comes out, the tip stays on in the model, and this raises. What
+        the pipettor did is NOT sensor-verified for now (see
+        ``pick_tip``); its eject is also a Home, so the plunger ends
+        homed.
         """
         self._wire_verb("eject_tip", anchor)
         component, solid_name = self._dip_target()
@@ -73,10 +75,13 @@ class DosingSite(DipSite):
         if pipette is None:
             raise RecipeError("no pipette attached to the robot")
 
-        # The pump's eject runs as a touch-down action — sim-agnostic
-        # (the component's station returns canned True in sim without
-        # touching hardware).
-        actions = [[pipette.eject_tip, [], {}]]
+        def eject():
+            if not pipette.eject_tip():
+                raise RecipeError(f"{pipette.name} refused to eject, the tip is still on: take it off by hand "
+                                  f"or press Eject Tip on its card")
+
+        # runs as a touch-down action (simulation: the station answers)
+        actions = [[eject, [], {}]]
 
         # motion prm
         motion_prm = self.place_setting(anchor=anchor, solid_name=solid_name, component=component, actions=actions, trigger_io=False, gravity_offset=0, **kwargs)
@@ -107,10 +112,10 @@ class DosingSite(DipSite):
         why the two never share a name).
 
         Sim-agnostic: the component branches internally (canned True in
-        sim). Returns False when the pump refused: the BT action should
-        ``return False`` and let the planner re-select (project-guide
-        §8). A pump that is down raises ``DeviceDown``: bring the tool
-        out of the vessel, then ``raise`` (device-guide §5)."""
+        sim). Returns False when the pump refused: the BT action brings
+        the tool out of the vessel and raises, trying again would not
+        help. A pump that is down raises ``DeviceDown`` (device-guide
+        §5, both)."""
         pipette = self.core.current_tool()
         if pipette is None:
             raise RecipeError("no pipette attached to the robot")

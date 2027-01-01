@@ -46,9 +46,8 @@ class Pump(Recipe):
     # ── Pass-throughs to the component's atomic ops ───────────────────
     # ``port`` is a number or a name from the scene's ``valve_ports``
     # map; omitted, it resolves the single declared outlet. Moves
-    # return True/False (refused) — a BT action should ``return False`` on
-    # False and let the planner re-select (project-guide §8); a pump that
-    # is down raises ``DeviceDown``. ``sim_return`` (device-guide §17) injects a
+    # return True/False (refused) — a BT action raises on False; a pump
+    # that is down raises ``DeviceDown`` (device-guide §5). ``sim_return`` (device-guide §17) injects a
     # specific sim outcome; real mode ignores it.
 
     def is_connected(self):

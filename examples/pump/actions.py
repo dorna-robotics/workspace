@@ -18,9 +18,9 @@ Both calls land on the same pump component — the sole owner of the
 device id — so the bus shows ONE row, one sim pill, one recovery path.
 
 Declarative retry (project-guide §8): each dose asserts its fact only
-when the pump reports success. A pump that refuses returns False; one
-that goes down raises ``DeviceDown`` and the run pauses. Either way the
-fact is not asserted and the planner selects that dose again. What is in
+when the pump reports success. A pump that refuses (``RecipeError``) or
+goes down (``DeviceDown``) pauses the run: the fact is not asserted, and
+after Resume the planner selects that dose again. What is in
 a vial or extended comes out in a ``finally``, so neither way leaves it
 there.
 
@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from workspace.bt import Action, predicate
 from workspace.devices import DeviceDown
+from workspace.recipes.recipe import RecipeError
 
 
 started      = predicate("started")
@@ -140,8 +141,7 @@ class Prime(Action):
         # needle is parked in the tool rack. Cycle count comes from
         # the tube volumes declared in the scene.
         if rcp["pump"].prime(to_port="flush") is False:
-            rt.step("the pump refused to prime (its card says why)", level="warning")
-            return False
+            raise RecipeError("the pump refused to prime (its card says why)")
         return "primed"
 
 
@@ -172,8 +172,7 @@ class NeedleDose(Action):
         # valve_ports), then push out through the needle's own port —
         # the link binds port 3, so the call site never repeats it.
         if rcp["pump"].aspirate(ul, port="reservoir") is False:
-            rt.step(f"vial {vial + 1}: the pump refused to aspirate (its card says why)", level="warning")
-            return False
+            raise RecipeError("the pump refused to aspirate (its card says why)")
         # Straight dive with clearance, like the pH probe into the same
         # vials: an approach corridor around a 157 mm needle inside a
         # 6-vial rack has nowhere to go. (approach=True was tried and
@@ -192,9 +191,8 @@ class NeedleDose(Action):
         finally:                       # also when the pump goes down
             rcp["vials"].retract(dist=self.RETRACT_MM, anchor=slot)
         if ok is False:
-            # Refused: no fact, so the planner selects this dose again.
-            rt.step(f"vial {vial + 1}: the pump refused to dispense (its card says why)", level="warning")
-            return False
+            raise RecipeError("the pump refused to dispense (its card says why) and its barrel is still full. "
+                              "Press Initialize on its card: Resume draws a whole new dose")
         return "needle_dosed"
 
 
@@ -227,8 +225,7 @@ class Flush(Action):
         finally:                       # also when the pump goes down
             rcp["arm"].up()
         if ok is False:
-            rt.step("the pump refused to flush (its card says why)", level="warning")
-            return False
+            raise RecipeError("the pump refused to flush (its card says why)")
         rt.step(f"barrel now holds {rcp['pump'].volume():g} uL")
         return "flushed"
 

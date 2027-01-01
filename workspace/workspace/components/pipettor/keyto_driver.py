@@ -63,9 +63,10 @@ class Keyto:
         try:
             self.ser = serial.Serial(port, self.baud, timeout=2)
             self.port = port
-            return self._handshake()
-        except serial.SerialException:
-            self.ser = None
+            self._send("1>?")
+            return True
+        except OSError:             # not there, or no answer
+            self.close()
             return False
 
     def _auto_connect(self) -> bool:
@@ -84,25 +85,22 @@ class Keyto:
         except serial.SerialException:
             return False
 
-    def _handshake(self) -> bool:
-        resp = self._send("1>?")
-        return "1<" in resp
-
     # ==================================================
     # Low-level I/O
     # ==================================================
 
     def _send(self, cmd: str) -> str:
+        """One command and the pump's reply. The pump answers every
+        command, so silence is a dead link and raises, like a port that
+        fails: never a reply the caller could take for a refusal."""
         if not self.is_connected():
-            return ""
-
-        try:
-            self.ser.write(f"{cmd}\r".encode("ascii"))
-            time.sleep(0.15)
-            return self.ser.readline().decode("ascii", errors="ignore").strip()
-        except serial.SerialException:
-            self.close()
-            return ""
+            raise ConnectionError("not connected")
+        self.ser.write(f"{cmd}\r".encode("ascii"))
+        time.sleep(0.15)
+        resp = self.ser.readline().decode("ascii", errors="ignore").strip()
+        if "1<" not in resp and "12:" not in resp:
+            raise ConnectionError(f"no answer to {cmd!r} (got {resp!r})")
+        return resp
 
     def _wait_until_idle(self, timeout: float = 15.0) -> bool:
         start = time.time()
@@ -115,17 +113,14 @@ class Keyto:
     # ==================================================
     # Public device API
     # ==================================================
+    # True: done. False: the pump answered and did not do it. A dead
+    # link raises.
 
     def has_tip(self) -> Optional[bool]:
-        """Tip-presence register read.
-
-        Returns True/False only from a VALID response; None when the
-        pump gave no / unparseable response. A silent False on a dead
-        serial line would be indistinguishable from a real "no tip" —
-        None lets callers say "pipettor unavailable" instead of lying.
-        """
+        """Tip-presence register read. None: the pump answers, but its
+        firmware does not say."""
         resp = self._send("1>Rr3")
-        if not resp or "12:" not in resp:
+        if "12:" not in resp:
             return None
         return "12:1" in resp
 

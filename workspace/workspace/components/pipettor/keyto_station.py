@@ -144,8 +144,9 @@ class KeytoStation:
     # ``sim_return`` (device-guide §17) — explicit sim injection. Its
     # default matches the real return type (the driver ops return a
     # bool), inline in each signature. In sim the method returns
-    # ``sim_return`` verbatim; real mode ignores it. A failed op is
-    # down, and DeviceDown.
+    # ``sim_return`` verbatim; real mode ignores it. False is a
+    # pump that answered and did not do it; a dead link is down, and
+    # DeviceDown.
 
     def is_connected(self) -> bool:
         if self.simulation:
@@ -178,6 +179,6 @@ class KeytoStation:
         """Home + eject the mounted tip."""
         return self._safe_op("eject_tip", sim_return, speed)
 
-    def has_tip(self, sim_return: bool = True) -> bool:
-        """Tip-presence sensor read."""
+    def has_tip(self, sim_return: bool = True) -> Optional[bool]:
+        """Tip-presence sensor read (None: the firmware does not say)."""
         return self._safe_op("has_tip", sim_return)

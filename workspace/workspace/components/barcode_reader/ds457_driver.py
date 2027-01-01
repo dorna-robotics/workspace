@@ -153,7 +153,7 @@ class Scan:
       - "ok"            a barcode was decoded; ``data`` holds it, ``symbology``
                         names its type (e.g. "code39")
       - "timeout"       nothing (allowed) scanned within the time limit
-      - "disconnected"  the serial port vanished / link error
+      - "disconnected"  the serial port vanished, or the scanner does not answer
       - "nak"           the scanner rejected the request
     """
 
@@ -357,7 +357,9 @@ class DS457:
             self._settle_decode()        # ACK retransmits so no transmit-error beep
         else:
             self._resync()
-        return result or Scan("timeout", "")
+        if result is None:              # no barcode, or no scanner? ask it
+            result = Scan("timeout" if self._alive() else "disconnected", "")
+        return result
 
     def _settle_decode(self) -> None:
         """ACK/NAK fallback: drain and re-ACK the imager's retransmits.
