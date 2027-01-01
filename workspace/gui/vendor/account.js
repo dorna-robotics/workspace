@@ -595,23 +595,24 @@
 
   // ── updates waiting (the count on the Settings button) ──────────
   // How many parts of the robot's upgrade are behind (gui/orchestrator/
-  // system.py needs_update; cached server-side, a fresh check at most
-  // hourly). Unknown on the first ask (the check runs in the background):
-  // asked again in 20 s. The Updates tab calls __navSystemRefresh after its
-  // own check.
+  // system.py needs_update; cached server-side, checked again in the
+  // background when older than 10 min). While that check runs the answer is
+  // the last one: asked again in 20 s. The Updates tab calls
+  // __navSystemRefresh after its own check.
   let updates = 0;
   function checkUpdates(again) {
     fetch("/orchestrator/api/system/summary", { headers: hdrs(), cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (!j) return;
-        if (j.to_update == null) { if (again) setTimeout(() => checkUpdates(false), 20000); return; }
+        if (j.checking && again) setTimeout(() => checkUpdates(false), 20000);
+        if (j.to_update == null) return;
         const n = j.to_update.length;
         if (n !== updates) { updates = n; render(); }
       })
       .catch(() => {});
   }
-  window.__navSystemRefresh = () => checkUpdates(false);
+  window.__navSystemRefresh = () => checkUpdates(true);
 
   window.dornaAccount = { claude: () => cl, loadClaude,
     get status() { return status; },
@@ -624,7 +625,7 @@
   const start = async () => {
     setInterval(() => refresh(), 60000);
     checkUpdates(true);
-    setInterval(() => checkUpdates(false), 10 * 60 * 1000);
+    setInterval(() => checkUpdates(true), 10 * 60 * 1000);
     await refresh();
     // /orchestrator/?settings=updates (the old System page's address), or an
     // upgrade this browser started (system.js keeps it through the reboot):

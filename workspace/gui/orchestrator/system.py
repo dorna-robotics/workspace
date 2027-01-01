@@ -35,10 +35,10 @@ from gui.orchestrator import project_git
 RECORD = "/var/lib/dorna/upgrade.json"
 HELPER = "/usr/local/bin/upgrade"
 UNIT = "dorna-upgrade"
-# How stale the nav's "parts to update" may get before it is checked again
-# (one git fetch per part, in the background). The System page's own
-# check refreshes it at once.
-CHECK_EVERY_S = 3600
+# How stale the Settings button's "parts to update" may get before it is
+# checked again (one git fetch per part, in the background). The Updates
+# tab's own check refreshes it at once.
+CHECK_EVERY_S = 600
 
 _cache = {"to_update": None, "checked_at": None}
 _lock = threading.Lock()
@@ -126,8 +126,13 @@ def state(fetch: bool = True) -> dict:
         parts = list(pool.map(one, parts))
     to_update = [p["name"] for p in parts if needs_update(p)]
     if fetch:
+        # A part that couldn't be reached says nothing about its updates: the
+        # last known list stays.
+        reached = all((p.get("now") or {}).get("reachable") is not False for p in parts)
         with _lock:
-            _cache.update(to_update=to_update, checked_at=time.time())
+            _cache["checked_at"] = time.time()
+            if reached:
+                _cache["to_update"] = to_update
     return {
         "to_update": to_update,
         "helper": os.path.isfile(HELPER) and os.access(HELPER, os.X_OK),
@@ -141,17 +146,18 @@ def state(fetch: bool = True) -> dict:
 
 
 def summary() -> dict:
-    """The nav's glance: the parts to update as of the last check, and
+    """The Settings button's glance: the parts to update as of the last check, and
     whether an upgrade is running. A check older than ``CHECK_EVERY_S``
     starts a fresh one in the background and answers with what is known
-    (``to_update`` is None until the first check is in)."""
+    (``to_update`` is None until the first check is in), ``checking`` true:
+    ask again shortly."""
     global _checking
     with _lock:
         stale = _cache["checked_at"] is None or time.time() - _cache["checked_at"] > CHECK_EVERY_S
         start_check = stale and not _checking
         if start_check:
             _checking = True
-        out = dict(_cache)
+        out = {**_cache, "checking": _checking}
 
     def check():
         global _checking

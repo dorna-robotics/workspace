@@ -74,7 +74,7 @@ function partNow(p) {
   let pill;
   if (n.reachable === false) pill = `<span class="pill off">Can't check</span>`;
   else if (n.switches) pill = `<span class="pill warn">Branch changes</span>`;
-  else if (n.behind) pill = `<span class="pill warn">${plural(n.behind, "update")}</span>`;
+  else if (n.behind) pill = `<span class="pill warn">Update available</span>`;
   else pill = UP_TO_DATE;
   if ((n.changes || []).length || (n.untracked || []).length) pill += ` <span class="pill warn">Local changes</span>`;
   return { runs, pill };
@@ -310,6 +310,7 @@ async function refresh(fetchRemote) {
   try {
     S = await apiFetch(`/system?fetch=${fetchRemote ? 1 : 0}`);
     // A fresh check is the Settings button's count too (vendor/account.js).
+    if (fetchRemote) window.__navSystemRefresh();
   } catch (e) {
     show(section("This system", head("bad", "Couldn't check for updates", esc(String(e.message || e)), `<button class="btn btn-primary" id="btnSysCheck">Check again</button>`)));
     onFoot({ btnSysCheck: () => refresh(true) });
