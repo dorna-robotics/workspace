@@ -14,14 +14,13 @@ Two patterns from the platform's playbook are demonstrated here:
 
 * **Declarative retry on the read** (project-guide §8). ``Scan`` is a
   read-only action separated from the present/place motions, so a failed
-  read is retried WITHOUT redoing the arm moves. ``Scan`` asserts
-  ``scanned(tube)`` only on a valid scan; on a failed read it returns
-  ``False`` → the leaf FAILS → no effect → the planner re-selects
-  ``Scan`` after the reader recovers (the launcher wraps the body in
-  ``replan_on_failure``). If the reader is ``critical`` + real, its bus
-  ``down`` also pauses the runtime; on resume the re-selected ``Scan``
-  runs against the reconnected scanner. The tube stays presented
-  (``presented`` holds), so only the read is retried.
+  read is tried again WITHOUT redoing the arm moves. ``Scan`` asserts
+  ``scanned(tube)`` only on a valid scan; no barcode in view is a result
+  (``scan.ok`` false): it returns ``False`` → no effect → the planner
+  selects ``Scan`` again. A reader that is down raises ``DeviceDown``
+  instead: the run pauses, and after Recover and Resume the planner
+  selects ``Scan`` again. The tube stays presented (``presented``
+  holds), so only the read is repeated.
 
 * **Single-occupancy resource** (project-guide §8). ``hand_empty`` (the
   gripper holds one tube) is consumed on Pick and restored on Place, so
@@ -197,11 +196,10 @@ class Present(Action):
 class Scan(Action):
     """Read the barcode — a PURE device read, no robot motion.
 
-    Asserts ``scanned(tube)`` only on a valid read. On a failed read
-    (``code()`` returns None — reader offline) it returns ``False`` so the
-    leaf FAILS, no effect is applied, and the planner re-selects this
-    action after the device recovers. The retry is declarative — see this
-    module's docstring."""
+    Asserts ``scanned(tube)`` only on a valid read. No barcode in view:
+    ``False``, no effect is applied, and the planner selects this action
+    again. A reader that is down raises out of here — see this module's
+    docstring."""
     params   = ["tube"]
     duration = 3
     # resource is the SCHEDULING lock, not "which device this touches".
@@ -228,12 +226,11 @@ class Scan(Action):
         # (default: any). e.g. rcp["barcode_reader"].detect(allowed=["code128"]).
         scan = rcp["barcode_reader"].detect(
             sim_return=Scan(status="ok", data=f"TUBE-{tube + 1:04d}", symbology="code128"))
-        if scan is None or not scan.ok:
-            # Read failed (reader offline / timeout / nak). Do NOT assert
-            # scanned(tube): FAIL the leaf so the engine replans and
-            # re-selects Scan once the device is back. The tube stays
-            # presented so no motion is repeated — only the read is retried.
-            rt.step(f"tube {tube + 1}: barcode unavailable — will retry after recover")
+        if not scan.ok:
+            # The reader works and saw no barcode (timeout / nak). Do NOT
+            # assert scanned(tube): the planner selects Scan again. The tube
+            # stays presented, so only the read is repeated.
+            rt.step(f"tube {tube + 1}: no barcode read — reading again", level="warning")
             return False
         rt.step(f"tube {tube + 1}: barcode = {scan.data} ({scan.symbology})")
         return "scanned"

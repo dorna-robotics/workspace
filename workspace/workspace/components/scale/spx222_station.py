@@ -6,8 +6,7 @@ Same shape as ``BK879BStation`` (multimeter) and ``VisionStation``:
 * One class, sim flag baked in at construction.
 * Implements the **Device protocol** (``id``, ``state``, ``msg``,
   ``on_state_change``, ``recover``, ``release``) so
-  ``workspace.devices.attach_device`` can publish bus state and wire
-  AutoRecover for the real path.
+  ``workspace.devices.attach_device`` can publish bus state.
 * Exposes a **unified weighing API** (``is_connected``, ``weigh``,
   ``weigh_stable``, ``weight``) so the component / recipes don't
   branch on the sim flag.
@@ -26,6 +25,7 @@ import logging
 from typing import Callable, Optional
 
 from workspace.components.scale.spx222_driver import SPX222, Reading
+from workspace.devices import DeviceDown
 
 
 log = logging.getLogger(__name__)
@@ -103,9 +103,7 @@ class SPX222Station:
         a balance in standby answers but
         weighs only underload until On/Zero is pressed — reported ok it
         was a green scale whose first weigh failed (bna, 2026-10-01).
-        ok only when a usable reading came back; otherwise down, and
-        AutoRecover retries (the heartbeat nudges it — see ``ping``), so
-        the panel turns green by itself once the balance is on. Never
+        ok only when a usable reading came back; otherwise down. Never
         zeroes: a vial may be on the pan after a restart. Fires a
         ``recovering → result`` transition so the bus/UI always see an
         event."""
@@ -131,7 +129,7 @@ class SPX222Station:
                 self._set_state("down", "no reading")
                 return False
             if not r.usable:
-                self._set_state("down", "balance in standby: press On/Zero"
+                self._set_state("down", "balance in standby: press On/Zero, then Recover"
                                 if r.status == "underload" else r.status)
                 return False
             self._set_state("ok", "")
@@ -150,29 +148,21 @@ class SPX222Station:
                 log.exception("SPX222Station[%s]: close raised", self.label)
         self._set_state("down", "released")
 
-    def ping(self) -> bool:
-        """Heartbeat opt-in (devices.DeviceAttachment). No I/O — a probe
-        must never share the socket with a run's weigh — so it answers
-        from the link alone: no socket → down. What it buys is the
-        heartbeat itself, which nudges AutoRecover while the station is
-        down (a balance found in standby, an underload); without it
-        nothing retried and the scale stayed red."""
-        if self._driver is None or not self._driver.is_connected():
-            self._set_state("down", "connection lost")
-            return False
-        return True
-
     def zero(self) -> str:
         """Zero the balance (MT-SICS Z) — an operator action, never done
         on connect. Real only; returns what to show the operator."""
         if self.simulation:
             return "zeroed (sim)"
-        if self._driver is None or not self._driver.is_connected():
-            return "not connected"
-        reply = self._driver.zero()
+        if self.state != "ok":
+            raise DeviceDown(self)
+        try:
+            reply = self._driver.zero()
+        except Exception as ex:
+            self._set_state("down", f"zero failed: {type(ex).__name__}: {ex}")
+            raise DeviceDown(self) from ex
         if not reply:
             self._set_state("down", "no reading")
-            return "no reply"
+            raise DeviceDown(self)
         if reply.startswith("ES") or reply.startswith("ZI I") or reply.startswith("Z I"):
             return "balance in standby: press On/Zero"
         return "zeroed"
@@ -183,8 +173,8 @@ class SPX222Station:
         self.simulation = bool(sim)
 
     # ── Unified weighing API ───────────────────────────────────────────
-    # Real path delegates to the driver, transitioning state to "down"
-    # on read failure so the bus + AutoRecover learn about it.
+    # Real path delegates to the driver. A failed read: down, and
+    # DeviceDown.
     #
     # ``sim_return`` (device-guide §17) — explicit sim injection. Its
     # default IS the canned sim value, written right in the signature and
@@ -197,53 +187,51 @@ class SPX222Station:
             return True
         return self._driver is not None and self._driver.is_connected()
 
-    def weigh(self, sim_return: Reading = Reading(status="stable", weight=12.345, unit="g", raw="sim")) -> Optional[Reading]:
-        """Instantaneous weight (MT-SICS SI). ``None`` when disconnected
-        and not in sim. In sim, returns ``sim_return`` (a ``Reading``)."""
+    def weigh(self, sim_return: Reading = Reading(status="stable", weight=12.345, unit="g", raw="sim")) -> Reading:
+        """Instantaneous weight (MT-SICS SI). In sim, returns ``sim_return`` (a ``Reading``)."""
         if self.simulation:
             return sim_return
-        if self._driver is None or not self._driver.is_connected():
-            return None
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             r = self._driver.weigh()
-            self._judge(r)
-            return r
         except Exception as ex:
             self._set_state("down", f"read failed: {type(ex).__name__}: {ex}")
-            return None
+            raise DeviceDown(self) from ex
+        return self._judge(r)
 
     def weigh_stable(self, timeout: float = 10.0,
-                     sim_return: Reading = Reading(status="stable", weight=12.345, unit="g", raw="sim")) -> Optional[Reading]:
+                     sim_return: Reading = Reading(status="stable", weight=12.345, unit="g", raw="sim")) -> Reading:
         """Block until the balance reports a stable weight (MT-SICS S).
         In sim, returns ``sim_return`` (a ``Reading``)."""
         if self.simulation:
             return sim_return
-        if self._driver is None or not self._driver.is_connected():
-            return None
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             r = self._driver.weigh_stable(timeout=timeout)
-            self._judge(r)
-            return r
         except Exception as ex:
             self._set_state("down", f"read failed: {type(ex).__name__}: {ex}")
-            return None
+            raise DeviceDown(self) from ex
+        return self._judge(r)
 
-    def _judge(self, r: Reading) -> None:
-        """A reading the caller gets regardless — and what it says about
-        the device: silence is a dead link; underload / overload is a
-        fault the panel must show (the pan is off, a vial too heavy, the
-        balance asleep). Recovery (``recover`` → ``wake``) turns it ok."""
-        if not r.connected:
-            self._set_state("down", "no reading")
-        elif not r.usable:
-            self._set_state("down", r.status)
+    def _judge(self, r: Reading) -> Reading:
+        """The reading, when the balance is weighing. Silence is a dead
+        link; underload / overload is a fault the panel must show (the
+        pan is off, a vial too heavy, the balance asleep). Both are
+        ``down`` and no result; Recover (``recover`` → ``wake``) turns it
+        ok."""
+        if not r.usable:
+            self._set_state("down", r.status if r.connected else "no reading")
+            raise DeviceDown(self)
+        return r
 
     def weight(self, stable: bool = True, timeout: float = 10.0,
-               sim_return: float = 12.345) -> Optional[float]:
-        """Convenience: just the weight in grams (or None). ``stable``
+               sim_return: float = 12.345) -> float:
+        """Convenience: just the weight in grams. ``stable``
         waits for a settled reading. In sim, returns ``sim_return`` (a
         ``float`` in grams) verbatim."""
         if self.simulation:
             return sim_return
         r = (self.weigh_stable(timeout=timeout) if stable else self.weigh())
-        return None if r is None else r.weight
+        return r.weight

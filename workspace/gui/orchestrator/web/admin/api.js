@@ -339,8 +339,7 @@ export function holdToActivate(btn, onActivate, { ms = HOLD_MS, verb } = {}) {
 // "down", not a state of its own: a down edge is judged against the
 // last SETTLED state — the rule the bus applies before it pauses the
 // run (devices/orchestrator.py, DeviceEntry.settled). Else every
-// AutoRecover retry (recovering → down, seconds apart) rang the alarm
-// again. ``settled`` is a Map id → last settled state the caller owns
+// failed Recover (recovering → down) rang the alarm again. ``settled`` is a Map id → last settled state the caller owns
 // (seed it from a snapshot with the same call). Returns true when ``d``
 // begins a NEW outage of a critical device.
 export function downEdge(settled, d) {

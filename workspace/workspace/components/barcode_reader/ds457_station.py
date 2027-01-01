@@ -8,8 +8,7 @@ Same shape as ``SPX222Station`` (scale) and ``BK879BStation``
 * One class, sim flag baked in at construction.
 * Implements the **Device protocol** (``id``, ``state``, ``msg``,
   ``on_state_change``, ``recover``, ``release``) so
-  ``workspace.devices.attach_device`` can publish bus state and wire
-  AutoRecover for the real path.
+  ``workspace.devices.attach_device`` can publish bus state.
 * Exposes a **unified scanning API** (``is_connected``, ``scan``) so the
   component / recipes don't branch on the sim flag.
 * Real mode wraps :class:`DS457` (the raw USB-CDC serial driver). Sim
@@ -29,6 +28,7 @@ import os
 from typing import Callable, Iterable, Optional
 
 from workspace.components.barcode_reader.ds457_driver import DS457, Scan, ALL_SYMBOLOGIES
+from workspace.devices import DeviceDown
 
 
 log = logging.getLogger(__name__)
@@ -154,8 +154,8 @@ class DS457Station:
         self.simulation = bool(sim)
 
     # ── Unified scanning API ───────────────────────────────────────────
-    # Real path delegates to the driver, transitioning state to "down" on
-    # a disconnected read so the bus + AutoRecover learn about it.
+    # Real path delegates to the driver, a lost link is down, and
+    # DeviceDown.
     #
     # ``sim_return`` (device-guide §17) — explicit sim injection. Its
     # default IS the canned sim value, written right in the signature and
@@ -168,7 +168,7 @@ class DS457Station:
         return self._driver is not None and self._driver.is_connected()
 
     def detect(self, allowed: Iterable[str] = ALL_SYMBOLOGIES, timeout: float = 10.0,
-               sim_return: Scan = Scan(status="ok", data="SIM-0000000000", symbology="code128")) -> Optional[Scan]:
+               sim_return: Scan = Scan(status="ok", data="SIM-0000000000", symbology="code128")) -> Scan:
         """Host-triggered, on-demand detect: tell the scanner to scan NOW,
         wait up to ``timeout`` seconds for one decode of an ``allowed``
         symbology, then auto-disable. The scanner stays quiet until this is
@@ -176,18 +176,18 @@ class DS457Station:
 
         ``allowed`` defaults to every symbology (no restriction); pass a
         subset (e.g. ``["code39", "qrcode"]``) to ignore other types.
-        Returns a ``Scan`` (status ok/timeout/nak, with ``symbology``), or
-        ``None`` when disconnected and not in sim. In sim, returns
+        Returns a ``Scan`` (status ok/timeout/nak, with ``symbology``). In sim, returns
         ``sim_return`` (a ``Scan``)."""
         if self.simulation:
             return sim_return
-        if self._driver is None or not self._driver.is_connected():
-            return None
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             r = self._driver.detect(allowed=allowed, timeout=timeout)
-            if not r.connected:
-                self._set_state("down", "scanner disconnected")
-            return r
         except Exception as ex:
             self._set_state("down", f"read failed: {type(ex).__name__}: {ex}")
-            return None
+            raise DeviceDown(self) from ex
+        if not r.connected:
+            self._set_state("down", "scanner disconnected")
+            raise DeviceDown(self)
+        return r

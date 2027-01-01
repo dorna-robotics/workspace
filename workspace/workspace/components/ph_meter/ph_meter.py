@@ -61,7 +61,7 @@ import time
 from workspace.components.gripper.gripper import Gripper
 from workspace.components.ph_meter.ezo_ph_driver import Reading, Slope
 from workspace.components.ph_meter.ezo_ph_station import EzoPHStation
-from workspace.devices import AutoRecover, attach_device
+from workspace.devices import attach_device
 
 
 log = logging.getLogger(__name__)
@@ -163,9 +163,8 @@ class PhMeter(Gripper):
         )
 
         # Always attempt the initial real connection, regardless of sim — bus
-        # state reflects hardware truth (device-guide §16). In sim AutoRecover
-        # is suspended via ``attachment.set_sim``, so a failed connect sits
-        # red without retry storms. Failure does NOT raise.
+        # state reflects hardware truth (device-guide §16). A failed
+        # connect does NOT raise: the device is down until Recover.
         if self._port:
             self.probe.recover()
 
@@ -173,13 +172,6 @@ class PhMeter(Gripper):
         # multimeter's / pipettor's port.
         self._attachment = None
         if self._port:
-            def _make_recover() -> AutoRecover:
-                return AutoRecover(
-                    recover_fn=self.probe.recover,
-                    set_status=self.probe._set_state,
-                    log_label=self.probe.id,
-                )
-
             try:
                 self._attachment = attach_device(
                     self.probe,
@@ -187,7 +179,6 @@ class PhMeter(Gripper):
                     sim=self._simulation_mode,
                     critical=self._critical,
                     meta={"port": self._port},
-                    recover_factory=_make_recover,
                 )
             except Exception:
                 # Adapter wiring must NOT take down the component — the probe
@@ -211,9 +202,8 @@ class PhMeter(Gripper):
     # ── Atomic pH API (component-level — recipes call these) ───────────
     # This device does two things: it READS and it CALIBRATES — plus
     # ``slope``, the calibration's health. That is the whole API. Sim-agnostic by construction — the station branches
-    # internally; returns ``Reading`` / bool on success, ``None``/False when
-    # disconnected and not in sim. Never raises on transient failures — the
-    # station transitions state to ``down`` so AutoRecover takes over.
+    # internally; returns ``Reading`` / bool; a probe that is down raises
+    # ``DeviceDown`` (device-guide §5).
     #
     # ``sim_return`` (device-guide §17) — explicit sim injection, passed
     # straight to the station. Its default IS the canned sim value, inline in
@@ -227,7 +217,7 @@ class PhMeter(Gripper):
              max_readings: int = None, min_seconds: float = None,
              max_drift_per_min: float = None,
              sim_return=Reading(status="ok", ph=7.000, raw="sim"), on_reading=None):
-        """THE reading call (``Reading`` or None).
+        """THE reading call (``Reading``).
 
         ``settle`` unset -> the component's ``settle`` setting (on unless
         scene yaml turns it off): block until ``n`` consecutive readings
@@ -262,8 +252,8 @@ class PhMeter(Gripper):
         Settles to calibration grade first (``cal_settle_*``), then sets the
         point on that still reading — and still sets it if the budget runs
         out. What it calibrated on is ``last_calibration``: {value, reading,
-        settled, seconds}. Returns True/False (False: no reading, or the
-        chip refused), never raises. ``on_reading``: as ``read``'s, for
+        settled, seconds}. Returns True/False (False: no valid reading, or the
+        chip refused). ``on_reading``: as ``read``'s, for
         the settle before the point is set."""
         t0 = time.monotonic()
         r = self.read(settle=True, n=self._cal_settle_n, tolerance=self._cal_settle_tolerance,
@@ -272,17 +262,17 @@ class PhMeter(Gripper):
                       max_drift_per_min=self._cal_settle_max_drift,
                       sim_return=Reading(status="ok", ph=float(value), raw="sim"),
                       on_reading=on_reading)
-        ok = r is not None and r.ok and self.probe.calibrate(value, sim_return=sim_return)
-        self.last_calibration = {"value": value, "reading": r.ph if r is not None and r.ok else None,
-                                 "settled": bool(r is not None and r.ok and r.settled is not False),
+        ok = r.ok and self.probe.calibrate(value, sim_return=sim_return)
+        self.last_calibration = {"value": value, "reading": r.ph if r.ok else None,
+                                 "settled": bool(r.ok and r.settled is not False),
                                  "seconds": round(time.monotonic() - t0, 1)}
-        if r is not None and r.ok and r.settled is False:
+        if r.ok and r.settled is False:
             log.warning("%s: calibrated pH %.2f on a reading that had not settled after %d readings (%.1f)",
                         self.name, value, self._cal_settle_max_readings, r.ph)
         return ok
 
     def slope(self, sim_return=Slope(acid_percent=99.5, base_percent=99.2, offset_mv=0.0, raw="sim")):
-        """Probe health vs an ideal electrode (``Slope`` or None) — the
+        """Probe health vs an ideal electrode (``Slope``) — the
         station's ``slope``, on the component like ``read`` and
         ``calibrate``, so a recipe holding the mounted tool reaches it
         (recipes/ph_meter.py ``PhMeterSite.slope``)."""
@@ -304,8 +294,6 @@ class PhMeter(Gripper):
         cal = self.last_calibration or {}
         how = "" if cal.get("settled", True) else " — the reading had NOT settled, check the probe and the buffer"
         s = self.slope()
-        if s is None:
-            return f"{which} calibrated (slopes unavailable){how}"
         return (f"{which} calibrated — acid {s.acid_percent:.1f}% / "
                 f"base {s.base_percent:.1f}%, offset {s.offset_mv:+.1f} mV{how}")
 
@@ -323,7 +311,7 @@ class PhMeter(Gripper):
         return self._cal_result("high", self.calibrate(10.00))
 
     def reconnect(self):
-        """Re-run the connection sequence (same path AutoRecover uses)."""
+        """Re-run the connection sequence (what Recover runs)."""
         return self.probe.recover()
 
     def release_probe(self):
@@ -333,8 +321,7 @@ class PhMeter(Gripper):
 
     def simulation(self, on: bool = True):
         """Live sim/real flip — device-guide §16 parity rule. Flips the
-        authored intent, republishes ``info.sim`` for the SIM pill, and
-        suspends/re-arms AutoRecover. The serial connection (if open) stays
+        authored intent, republishes ``info.sim`` for the SIM pill. The serial connection (if open) stays
         open; bus state keeps reflecting hardware truth."""
         new_sim = bool(on)
         if new_sim == self._simulation_mode:

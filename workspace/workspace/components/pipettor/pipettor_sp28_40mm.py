@@ -34,7 +34,7 @@ from mergedeep import merge
 from workspace.components.factory import register
 from workspace.components.gripper.gripper import Gripper
 from workspace.components.pipettor.keyto_station import KeytoStation
-from workspace.devices import AutoRecover, attach_device
+from workspace.devices import attach_device
 
 
 log = logging.getLogger(__name__)
@@ -92,8 +92,7 @@ class PipettorSP2840mm(Gripper):
 
         # Always attempt the initial real connection, regardless of
         # sim — bus state reflects hardware truth (device-guide §16).
-        # In sim, AutoRecover is suspended via ``attachment.set_sim``,
-        # so a failed connect sits red without retry storms.
+        # A failed connect: the device is down until Recover.
         if self._port:
             self.pump.recover()
 
@@ -101,13 +100,6 @@ class PipettorSP2840mm(Gripper):
         # and the multimeter's port.
         self._attachment = None
         if self._port:
-            def _make_recover() -> AutoRecover:
-                return AutoRecover(
-                    recover_fn=self.pump.recover,
-                    set_status=self.pump._set_state,
-                    log_label=self.pump.id,
-                )
-
             try:
                 self._attachment = attach_device(
                     self.pump,
@@ -115,7 +107,6 @@ class PipettorSP2840mm(Gripper):
                     sim=self._simulation_mode,
                     critical=self._critical,
                     meta={"port": self._port},
-                    recover_factory=_make_recover,
                 )
             except Exception:
                 # Adapter wiring must NOT take down the component.
@@ -136,8 +127,8 @@ class PipettorSP2840mm(Gripper):
 
     # ── Atomic pump API (component-level — recipes call these) ────────
     # Sim-agnostic by construction: the station branches internally.
-    # Return True/False from the pump, or ``None`` when disconnected
-    # and not in sim (device-guide §17 contract). ``sim_return``
+    # Return True/False from the pump; one that is down raises
+    # ``DeviceDown`` (device-guide §5). ``sim_return``
     # defaults are the inline literals the real ops would return on
     # success; pass your own to inject a different sim outcome.
 
@@ -168,7 +159,7 @@ class PipettorSP2840mm(Gripper):
     # ── Operator actions (component-guide §8) ─────────────────────────
 
     def reconnect(self):
-        """Re-run the connection sequence (same path AutoRecover uses).
+        """Re-run the connection sequence (what Recover runs).
         NOTE: the driver homes the plunger on connect."""
         return self.pump.recover()
 
@@ -179,8 +170,7 @@ class PipettorSP2840mm(Gripper):
 
     def simulation(self, on: bool = True):
         """Live sim/real flip — device-guide §16 parity rule. Flips the
-        authored intent, republishes ``info.sim`` for the SIM pill, and
-        suspends/re-arms AutoRecover. The serial connection (if open)
+        authored intent, republishes ``info.sim`` for the SIM pill. The serial connection (if open)
         stays open; bus state keeps reflecting hardware truth."""
         new_sim = bool(on)
         if new_sim == self._simulation_mode:

@@ -65,8 +65,8 @@ class BarcodeReader(Recipe):
 
     def detect(self, allowed=ALL_SYMBOLOGIES, timeout: float = 10.0, sim_return=None):
         """Trigger one on-demand detect via the component's device link —
-        returns a ``Scan`` (status + data + symbology), or ``None`` when
-        disconnected and not in sim. The scanner stays quiet until this is
+        returns a ``Scan`` (status + data + symbology); a scanner that is
+        down raises ``DeviceDown``. The scanner stays quiet until this is
         called. ``allowed`` restricts which symbologies count (default:
         all). ``sim_return`` (device-guide §17): pass a ``Scan`` to inject
         the sim reading; omit it to use the component's canned default."""
@@ -75,7 +75,7 @@ class BarcodeReader(Recipe):
 
     def code(self, allowed=ALL_SYMBOLOGIES, timeout: float = 10.0, sim_return=None):
         """Convenience: trigger a detect and return just the decoded
-        barcode string (or None). ``allowed`` restricts symbologies.
+        barcode string (None: no code read). ``allowed`` restricts symbologies.
         ``sim_return`` (device-guide §17): pass a ``str`` to inject the sim
         barcode; omit it to use the component's canned default."""
         kw = {} if sim_return is None else {"sim_return": sim_return}

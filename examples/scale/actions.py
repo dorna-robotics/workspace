@@ -14,28 +14,25 @@ single objects dim → slicing auto-engages.
 WHY Weigh is split out as its own read-only action — declarative retry
 ================================================================
 The weigh is separated from the place/pick motions ON PURPOSE, so a
-failed reading can be retried without redoing the arm moves. This is the
+failed reading is tried again without redoing the arm moves. This is the
 reference pattern for "a device read that must succeed before the flow
 continues" — see project-guide §"Device reads + declarative retry".
 
 The mechanism is the planner, not a retry loop:
 
-  * ``Weigh`` asserts ``weighed(tube)`` ONLY when it actually gets a
-    number. On a failed read it ``return False`` → the leaf FAILS → no
-    effect is applied → ``weighed(tube)`` stays false.
-  * A failed leaf raises a replan (the launcher wraps the body in
-    ``replan_on_failure``). The engine rebuilds from the OBSERVED world,
+  * A balance that does not answer raises ``DeviceDown`` out of
+    ``weight()``. Nothing here catches it: no effect is applied
+    (``weighed(tube)`` stays false) and the run pauses, naming the scale.
+  * Recover, then Resume: the engine rebuilds from the OBSERVED world,
     where ``on_scale(tube) & ~weighed(tube)`` is still true — so the
-    planner re-selects ``Weigh`` for that tube. The retry IS the plan.
-  * Meanwhile, if the scale is ``critical`` + real, its bus ``down`` state
-    pauses the runtime (the orchestrator calls ``runtime.pause()``); when
-    the device recovers and the operator resumes, the re-selected
-    ``Weigh`` runs against the now-reconnected balance.
+    planner selects ``Weigh`` for that tube again. The retry IS the plan.
 
 So recovery falls out of honest pre/eff + replan — no per-device retry
 code, no hardcoded loop. The same shape works for ANY device read
-(multimeter, vision, …): keep the read its own action, assert the
-success fact only on success, return False otherwise.
+(multimeter, vision, …): keep the read its own action and assert the
+success fact only on a good value. A device that can answer with a BAD
+value (a barcode not in view, a pH that did not settle) returns it; the
+action looks and returns False (examples/barcode, examples/ph_meter).
 
 The scale runs in sim by default → ``weight()`` returns the canned
 reading. Point scale_spx222_1 at a real balance (ip + simulation:false in
@@ -218,11 +215,10 @@ class PlaceOnScale(Action):
 class Weigh(Action):
     """Read the settled weight — a PURE device read, no robot motion.
 
-    Asserts ``weighed(tube)`` only on a valid reading. On a failed read
-    (``weight()`` returns None — scale offline) it returns ``False`` so
-    the leaf FAILS, no effect is applied, and the planner re-selects this
-    action after the device recovers. The retry is declarative — see this
-    module's docstring."""
+    Asserts ``weighed(tube)`` only on a reading. A scale that is down
+    raises out of here (``DeviceDown``): the run pauses, and after Recover
+    and Resume the planner selects this action again — see this module's
+    docstring."""
     params   = ["tube"]
     duration = 3
     # resource is the SCHEDULING lock, not "which device this touches".
@@ -254,13 +250,6 @@ class Weigh(Action):
         # sim run exercises per-tube logic. On the real balance the
         # argument is ignored and the actual weight is read.
         grams = rcp["scale"].weight(sim_return=10.0 + tube)
-        if grams is None:
-            # Read failed (scale offline). Do NOT assert weighed(tube):
-            # FAIL the leaf so the engine replans and re-selects Weigh once
-            # the device is back. The tube stays on the pan (on_scale holds)
-            # so no motion is repeated — only the read is retried.
-            rt.step(f"tube {tube + 1}: weight unavailable — will retry after recover")
-            return False
         rt.step(f"tube {tube + 1}: weight = {grams} g")
         # The audit row for this tube, written where the value is
         # produced (project-guide §3 "rt.record"). Keyed by the item's

@@ -7,8 +7,7 @@ Same shape as ``BK879BStation`` (multimeter) and ``KeytoStation``
 * One class, sim flag baked in at construction.
 * Implements the **Device protocol** (``id``, ``state``, ``msg``,
   ``on_state_change``, ``recover``, ``release``) so
-  ``workspace.devices.attach_device`` can publish bus state and wire
-  AutoRecover for the real path.
+  ``workspace.devices.attach_device`` can publish bus state.
 * Speaks **steps and numbered valve ports** — the drive's own units.
   Everything the pump cannot report (syringe volume, the port map,
   what liquid is where) lives one layer up, in the component; the
@@ -44,6 +43,8 @@ from workspace.components.pump.psd4_driver import (
     VARIANTS,
     stroke_seconds,
 )
+
+from workspace.devices import DeviceDown
 
 
 log = logging.getLogger(__name__)
@@ -318,13 +319,15 @@ class PumpStation:
             if not self.backend.alive():
                 self._set_state("down", "no response to '&' — check address / baud / wiring")
                 return False
-            ok = self.initialize()
+            ok = self.initialize() if self.simulation else self._home()
             self._set_state(
                 "ok",
                 "" if ok else
                 f"connected — initialize failed: {self.last_error[1]} — press Initialize",
             )
             return True
+        except DeviceDown:
+            return False
         except Exception as ex:
             self._set_state("down", f"connect failed: {type(ex).__name__}: {ex}")
             return False
@@ -350,20 +353,22 @@ class PumpStation:
         """Decide whether a failure means "link lost" or "the pump
         refused that command". A refusal (out of range, not
         initialized, valve type mismatch) happens on a perfectly
-        healthy link and must not paint the device red. Re-probe with
+        healthy link and must not paint the device red: it is the
+        caller's ``failure``, with ``last_error``. A lost link raises
+        DeviceDown. Re-probe with
         ``&``: a pump that still answers refused the command and stays
         ``ok``."""
         if self.backend.alive():
             log.warning("PumpStation[%s]: %s refused: %s", self.label, what, ex)
         else:
             self._set_state("down", f"{what} failed: {type(ex).__name__}: {ex}")
+            raise DeviceDown(self) from ex
 
     def _guard(self, what: str, fn, failure):
         """Run a real-mode op, classifying any exception. Returns
-        ``failure`` when the op could not run."""
-        if not self.backend.is_connected():
-            self.last_error = (-1, f"{what}: not connected")
-            return failure
+        ``failure`` when the pump refused it."""
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             return fn()
         except Exception as ex:
@@ -436,9 +441,12 @@ class PumpStation:
             self._sim_port = None       # homed to logical output, not a numbered port
             return sim_return
 
-        if not self.backend.is_connected():
-            self.last_error = (-1, "initialize: not connected")
-            return False
+        if self.state != "ok":
+            raise DeviceDown(self)
+        return self._home(half_force)
+
+    def _home(self, half_force: bool = True) -> bool:
+        """The real initialize, for a pump that answers (``recover``)."""
         try:
             self._adopted_valve_type = self.backend.configure_and_home(
                 self.declared_valve_type, half_force)
@@ -516,7 +524,7 @@ class PumpStation:
             "move_to_steps", lambda: (self.backend.move_to_steps(steps), True)[1], False))
 
     def position_steps(self) -> Optional[int]:
-        """Commanded plunger position; ``None`` when unreachable."""
+        """Commanded plunger position; ``None`` when the pump refused to say."""
         if self.simulation:
             return self._sim_steps
         return self._guard("position_steps", self.backend.position_steps, None)

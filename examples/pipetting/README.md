@@ -15,9 +15,10 @@ fully loaded (20 tubes).
 |---|---|
 | **`DosingSite` recipe** | One recipe alias per pipetting target: `tip_rack`, `waste_bin`, `falcon_pipette`. The recipe class has `pick_tip` / `eject_tip` / `aspirate` / `dispense` / `immerse` / `retract` — all the building blocks. |
 | **immerse / aspirate / retract triple** | The aspirate side of a transfer: descend tip below the liquid surface (`immerse(dist=N)`), suck up `vol` µL, lift back out (`retract`). Mirror it on the dispense side. |
-| **Fresh tip per transfer** | Every `Transfer(t)` action picks a different tip slot (`TIP_ANCHORS[t]`) to avoid cross-contamination. The framework's tool-changer doesn't enter here — tips are handled by the DosingSite recipe. |
+| **Fresh tip per transfer** | `PickTip(t)` takes tip slot `t` to avoid cross-contamination. The framework's tool-changer doesn't enter here — tips are handled by the DosingSite recipe. |
 | **Adapter-resolver pattern** | All three DosingSite recipes target an `adapter_plate_*` component. The resolver walks the kinematic tree down to whatever rack (`rack_falcon_15ml`, `rack_axygen_180ul`, `rack_tip_waste_bin`) is sitting on it. Same trick the capping example uses with `cap_holder`. |
-| **Per-transfer planning** | One `Transfer(t)` action per t in 0..transfer_count-1, scheduled in order by the `~transferred(t)` precondition. |
+| **One step per action** | `PickTip` → `Aspirate` → `Dispense` → `EjectTip`, per transfer. A pipettor that goes down has only the step it was in done again after Recover and Resume: never a second tip onto the first. `tip_free` (capacity) keeps one transfer on the pipettor at a time. |
+| **Out of the tube, always** | `_Step.dip`: the retract is in a `finally`, so a refused or lost pump never leaves the tip in the liquid. |
 
 ## Per-transfer flow (one cycle, 6 calls)
 
@@ -46,7 +47,7 @@ Sim mode by default — no real pipettor needed.
 
 ## Convention: `Start` / `Park` / `OperatorPark` stay canonical
 
-All pipetting work lives in `Transfer`. Start and Park stay the
+All pipetting work lives in the four steps between them. Start and Park stay the
 same shape as every other example. Only the per-item predicate
 (`transferred(t)`) varies.
 
@@ -58,10 +59,9 @@ rule 6.
 1. **Different tube model**: swap `tube_falcon_15ml` for
    `tube_amber_40ml` etc. in `layout.j2`, update the rack type to
    match (`rack_amber_40ml_4x7` / `rack_amber_40ml_2x4`).
-2. **More transfers**: extend `DEST_ANCHORS` and `TIP_ANCHORS` in
-   `actions.py`, raise `transfer_count.max` in `launch.yaml`.
-3. **Different source / pairing**: change the `SOURCE_ANCHOR` and
-   `DEST_ANCHORS` mapping. For a 1-to-1 column swap (A1→B1,
+2. **More transfers**: raise `transfer_count.max` in `launch.yaml`.
+3. **Different source / pairing**: change the slots in `Aspirate` and
+   `Dispense`. For a 1-to-1 column swap (A1→B1,
    A2→B2, …) build them off the transfer index.
 4. **Real pipettor**: flip `pipettor.simulation: true` to `false`
    and set `port: "/dev/ttyUSB0"` (or wherever it lands). The
@@ -77,7 +77,7 @@ rule 6.
 | `recipes.j2` | 4 recipes: `gripper`, `falcon_pipette`, `tip_rack`, `waste_bin` |
 | `scene/core_500.j2` | Local copy of the bench chassis (core + rail + 6 plates + boundary collision boxes) |
 | `scene/layout.j2` | Devices (adapters/racks/holders/tool rack) + populated items |
-| `actions.py` | `Start` → `Transfer(t) × transfer_count` → `Park` |
+| `actions.py` | `Start` → [`PickTip` → `Aspirate` → `Dispense` → `EjectTip`] × `transfer_count` → `Park` |
 | `checks.py` | Empty stub |
 
 ## See also

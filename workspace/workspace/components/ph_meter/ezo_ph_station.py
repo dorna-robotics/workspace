@@ -7,8 +7,7 @@ and ``KeytoStation`` (pipettor):
 * One class, sim flag baked in at construction.
 * Implements the **Device protocol** (``id``, ``state``, ``msg``,
   ``on_state_change``, ``recover``, ``release``) so
-  ``workspace.devices.attach_device`` can publish bus state and wire
-  AutoRecover for the real path.
+  ``workspace.devices.attach_device`` can publish bus state.
 * Exposes a **unified pH API** (``is_connected``, ``read``,
   ``read_stable``, ``calibrate``, ``slope``) so the
   component / recipes never branch on the sim flag.
@@ -27,10 +26,10 @@ from __future__ import annotations
 import logging
 import os
 import threading
-import time
 from typing import Callable, Optional
 
 from workspace.components.ph_meter.ezo_ph_driver import AtlasPH, Reading, Slope
+from workspace.devices import DeviceDown
 
 
 log = logging.getLogger(__name__)
@@ -85,14 +84,10 @@ class EzoPHStation:
 
         # ONE conversation at a time on the port. The EZO protocol is
         # request/response with no framing: two overlapping commands
-        # (a BT action reading while the operator presses Read pH, or
-        # the idle heartbeat probing mid-read) interleave their replies
-        # and corrupt BOTH. Every method that touches the driver takes
-        # this lock; ``ping`` takes it non-blockingly and yields.
+        # (a BT action reading while the operator presses Read pH)
+        # interleave their replies and corrupt BOTH. Every method that
+        # touches the driver takes this lock.
         self._io_lock = threading.RLock()
-        # Monotonic stamp of the last real I/O — the heartbeat uses it
-        # to stay silent while the run is already exercising the link.
-        self._last_io = 0.0
 
     # ── Device protocol ────────────────────────────────────────────────
 
@@ -119,9 +114,6 @@ class EzoPHStation:
             except Exception:
                 log.exception("EzoPHStation[%s]: listener raised", self.label)
 
-    def _touch(self) -> None:
-        self._last_io = time.monotonic()
-
     def recover(self) -> bool:
         """(Re)establish the serial link. ALWAYS attempts the real
         connect — sim does not change this (device-guide §16). Fires a
@@ -129,7 +121,6 @@ class EzoPHStation:
         event even when the outcome matches the previous state."""
         self._set_state("recovering", "reconnecting")
         with self._io_lock:
-            self._touch()
             try:
                 # Rebuild from scratch. After a USB unplug the old
                 # serial.Serial still reports ``is_open == True``
@@ -160,42 +151,6 @@ class EzoPHStation:
             except Exception as ex:
                 self._set_state("down", f"connect failed: {type(ex).__name__}: {ex}")
                 return False
-
-    def ping(self) -> bool:
-        """Idle liveness probe for the shared heartbeat (see
-        ``DeviceAttachment``). Costs the link NOTHING while a run is
-        using it:
-
-          * returns True immediately if the port is busy — a real
-            conversation IS the liveness proof, and a probe must never
-            interleave with it;
-          * returns True immediately if any real I/O happened within
-            the heartbeat window, for the same reason;
-          * otherwise sends one ``i`` (~300 ms on-chip) and reports
-            whether the circuit answered, transitioning to ``down``
-            itself on silence so recovery starts.
-        """
-        if self.simulation or not self.port:
-            return True
-        # Busy = alive, and never interleave.
-        if not self._io_lock.acquire(blocking=False):
-            return True
-        try:
-            if time.monotonic() - self._last_io < 4.0:
-                return True             # the run is already exercising it
-            drv = self._driver
-            if drv is None or not drv.is_connected():
-                return False
-            self._touch()
-            if drv.info():
-                return True
-            self._set_state("down", "no response to 'i'")
-            return False
-        except Exception as ex:
-            self._set_state("down", f"ping failed: {type(ex).__name__}: {ex}")
-            return False
-        finally:
-            self._io_lock.release()
 
     def release(self) -> None:
         """Close the serial port + drop the driver. Does not branch on
@@ -235,10 +190,11 @@ class EzoPHStation:
             log.warning("EzoPHStation[%s]: %s refused: %s", self.label, what, ex)
         else:
             self._set_state("down", f"{what} failed: {type(ex).__name__}: {ex}")
+            raise DeviceDown(self) from ex
 
     # ── Unified pH API ─────────────────────────────────────────────────
-    # Real path delegates to the driver, transitioning state to "down"
-    # on link failure so the bus + AutoRecover learn about it.
+    # Real path delegates to the driver, a lost link is down,
+    # and DeviceDown.
     #
     # ``sim_return`` (device-guide §17) — explicit sim injection. Its
     # default IS the canned sim value, written inline in the signature and
@@ -250,30 +206,30 @@ class EzoPHStation:
             return True
         return self._driver is not None and self._driver.is_connected()
 
-    def read(self, sim_return: Reading = Reading(status="ok", ph=7.000, raw="sim")) -> Optional[Reading]:
-        """Single reading (EZO ``R``, ~900 ms on-chip). ``None`` when
-        disconnected and not in sim. In sim, returns ``sim_return``."""
+    def _answered(self, r: Reading) -> Reading:
+        if not r.connected:
+            self._set_state("down", "no reading")
+            raise DeviceDown(self)
+        return r
+
+    def read(self, sim_return: Reading = Reading(status="ok", ph=7.000, raw="sim")) -> Reading:
+        """Single reading (EZO ``R``, ~900 ms on-chip). In sim, returns ``sim_return``."""
         if self.simulation:
             return sim_return
         with self._io_lock:
-            if self._driver is None or not self._driver.is_connected():
-                return None
-            self._touch()
+            if self.state != "ok":
+                raise DeviceDown(self)
             try:
                 r = self._driver.read()
-                if not r.connected:
-                    self._set_state("down", "no reading")
-                return r
             except Exception as ex:
                 self._set_state("down", f"read failed: {type(ex).__name__}: {ex}")
-                return None
-            finally:
-                self._touch()
+                raise DeviceDown(self) from ex
+            return self._answered(r)
 
     def read_stable(self, n: int = 3, tolerance: float = 0.02, max_readings: int = 20,
                     min_seconds: float = 0.0, max_drift_per_min: Optional[float] = None,
                     sim_return: Reading = Reading(status="ok", ph=7.000, raw="sim"),
-                    on_reading: Optional[Callable[[float, float], None]] = None) -> Optional[Reading]:
+                    on_reading: Optional[Callable[[float, float], None]] = None) -> Reading:
         """Poll until the probe settles — ``n`` consecutive readings
         within ``tolerance`` pH units (and, if set, no sooner than
         ``min_seconds`` and drifting no more than ``max_drift_per_min``
@@ -285,42 +241,34 @@ class EzoPHStation:
         if self.simulation:
             return sim_return
         with self._io_lock:
-            if self._driver is None or not self._driver.is_connected():
-                return None
-            self._touch()
+            if self.state != "ok":
+                raise DeviceDown(self)
             try:
                 r = self._driver.read_stable(n=n, tolerance=tolerance,
                                              max_readings=max_readings,
                                              min_seconds=min_seconds,
                                              max_drift_per_min=max_drift_per_min,
                                              on_reading=on_reading)
-                if not r.connected:
-                    self._set_state("down", "no reading")
-                return r
             except Exception as ex:
                 self._set_state("down", f"read failed: {type(ex).__name__}: {ex}")
-                return None
-            finally:
-                self._touch()
+                raise DeviceDown(self) from ex
+            return self._answered(r)
 
-    def slope(self, sim_return: Slope = Slope(acid_percent=99.5, base_percent=99.2, offset_mv=0.0, raw="sim")) -> Optional[Slope]:
-        """Probe health vs an ideal electrode (``Slope`` or None) — the
+    def slope(self, sim_return: Slope = Slope(acid_percent=99.5, base_percent=99.2, offset_mv=0.0, raw="sim")) -> Slope:
+        """Probe health vs an ideal electrode (``Slope``) — the
         calibrate buttons append this to their confirmation printout so
         the operator sees the slopes move as points are (re)set. In sim,
         returns ``sim_return``."""
         if self.simulation:
             return sim_return
         with self._io_lock:
-            if self._driver is None or not self._driver.is_connected():
-                return None
-            self._touch()
+            if self.state != "ok":
+                raise DeviceDown(self)
             try:
                 return self._driver.slope()
             except Exception as ex:
                 self._set_state("down", f"slope failed: {type(ex).__name__}: {ex}")
-                return None
-            finally:
-                self._touch()
+                raise DeviceDown(self) from ex
 
     # ── Calibration ────────────────────────────────────────────────────
     # Writes, not reads — but they still return a value, so they follow
@@ -334,22 +282,17 @@ class EzoPHStation:
         settle (``read_stable``) before calling.
 
         Returns True on success, False when the chip refused (e.g.
-        low/high before mid) or the link is down — never raises, so a BT
-        action can ``return False`` and let the planner re-select
-        (declarative retry, project-guide §8)."""
+        low/high before mid)."""
         if self.simulation:
             return sim_return
         with self._io_lock:
-            if self._driver is None or not self._driver.is_connected():
-                return False
-            self._touch()
+            if self.state != "ok":
+                raise DeviceDown(self)
             try:
                 self._driver.calibrate(value)
                 return True
             except Exception as ex:
                 self._op_failed("calibrate", ex)
                 return False
-            finally:
-                self._touch()
 
     # ── Temperature compensation ───────────────────────────────────────

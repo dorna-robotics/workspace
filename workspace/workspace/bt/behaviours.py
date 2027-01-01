@@ -31,6 +31,7 @@ import py_trees
 # ReplanRequested propagates from apply_effects when an Action with
 # non-deterministic eff picks a non-default branch — see dsl._DSLActionLeaf.
 from workspace.bt.engine import ReplanRequested
+from workspace.devices import DeviceDown
 from workspace import recovery
 
 
@@ -149,14 +150,21 @@ class RecipeAction(WorkspaceBehaviour):
     def _pause_on_raise(self, ex: BaseException) -> None:
         """Trigger 5 of project-guide "What triggers Pause": the error,
         with the action's name, on the timeline at level error — and
-        the pause. ``pause()`` is a no-op on a killed runtime."""
+        the pause. ``pause()`` is a no-op on a killed runtime. A device
+        that is down says so and what to press; one that was recovered
+        while the action was still coming out needs no second pause."""
         rt = getattr(self.ctx, "runtime", None)
         step = getattr(rt, "step", None)
         pause = getattr(rt, "pause", None)
+        what, fix = f"{type(ex).__name__}: {ex}", "fix the cause, then Resume"
+        if isinstance(ex, DeviceDown):
+            if ex.device.state == "ok":
+                step(f"{self.name}: {ex.device.id} is back — replans from here")
+                return
+            what, fix = str(ex), "press Recover, then Resume"
         if callable(step):
             step(
-                f"{self.name}: {type(ex).__name__}: {ex} — fix the cause, then "
-                f"Resume (replans from here), or Park / Kill",
+                f"{self.name}: {what} — {fix} (replans from here), or Park / Kill",
                 level="error",
             )
         if callable(pause):

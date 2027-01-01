@@ -15,14 +15,13 @@ WHY ReadPH is split out as its own read-only action — declarative retry
 =======================================================================
 Same reference pattern as examples/scale's Weigh (project-guide §8
 "Device reads + declarative retry"): ``ReadPH`` asserts
-``measured(vial)`` ONLY when it gets a valid number. On a failed read
-it ``return False`` → the leaf FAILS → no effect applies → the engine
+``measured(vial)`` ONLY when it gets a valid number. No valid number
+(``ph()`` is None): ``return False`` → no effect applies → the engine
 replans from the observed world, where ``immersed(vial) &
-~measured(vial)`` still holds → the planner re-selects ReadPH. The
+~measured(vial)`` still holds → the planner selects ReadPH again. The
 probe stays in the liquid (no motion repeated) — only the read
-retries.
-Meanwhile a real, ``critical`` EZO going down pauses the runtime until
-it recovers; the retry then runs against the reconnected circuit.
+repeats. An EZO circuit that is down raises ``DeviceDown`` instead: the
+run pauses, and after Recover and Resume ReadPH is selected again.
 
 The probe runs in sim by default → ``ph()`` returns the canned value
 (injected per-vial via ``sim_return`` so a sim run exercises per-vial
@@ -168,11 +167,10 @@ class Immerse(Action):
 class ReadPH(Action):
     """Wait for a settled pH — a PURE device read, no robot motion.
 
-    Asserts ``measured(cup)`` only on a valid reading. On a failed read
-    (``ph()`` returns None — circuit offline) it returns ``False`` so
-    the leaf FAILS, no effect is applied, and the planner re-selects
-    this action after the device recovers. The retry is declarative —
-    see this module's docstring."""
+    Asserts ``measured(vial)`` only on a valid reading. No valid reading
+    (``ph()`` is None): ``False``, no effect is applied, and the planner
+    selects this action again. A circuit that is down raises out of here
+    — see this module's docstring."""
     params   = ["vial"]
     duration = 10
     # The probe sits in the liquid; the arm is genuinely idle during the
@@ -195,11 +193,10 @@ class ReadPH(Action):
         # sim run exercises per-vial logic; the real circuit ignores it.
         value = rcp["vials"].ph(sim_return=6.5 + vial * 0.3)
         if value is None:
-            # Read failed (circuit offline). Do NOT assert measured(vial):
-            # FAIL the leaf so the engine replans and re-selects ReadPH
-            # once the device is back. The probe stays immersed (immersed
-            # holds) so no motion is repeated — only the read retries.
-            rt.step(f"vial {vial + 1}: pH unavailable — will retry after recover")
+            # The circuit answers, without a valid number. Do NOT assert
+            # measured(vial): the planner selects ReadPH again. The probe
+            # stays immersed, so only the read is repeated.
+            rt.step(f"vial {vial + 1}: no valid pH — reading again", level="warning")
             return False
         rt.step(f"vial {vial + 1}: pH = {value:.3f}")
         return "measured"

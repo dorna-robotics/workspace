@@ -8,6 +8,7 @@ import threading
 import time as _time
 from mergedeep import merge
 from dorna2 import pose as dorna_pose
+from workspace.devices import DeviceDown
 from workspace import simclock
 from workspace.recipes.gated import gated
 from dorna2 import Pose
@@ -2848,11 +2849,19 @@ class Recipe:
         # sleep + actions
         rt.checkpoint()
         rt.delay(sleep)
+        down = None
         for func, args, kwargs in actions:
             rt.checkpoint()
-            func(*args, **kwargs)
+            try:
+                func(*args, **kwargs)
+            except DeviceDown as ex:
+                down = ex               # the arm comes out first, then it is raised
+                break
 
-        # attach
+        # attach — unless the device call that lets the item go (no output
+        # does: ``eject_tip``) never happened
+        if down is not None and not output_touch:
+            attach = None
         if isinstance(attach, (list, tuple)) and len(attach) == 2 and attach[0] is not None:
             attach[0].attach_to(**attach[1])
 
@@ -2896,6 +2905,8 @@ class Recipe:
         if not exit_io_deferred:
             self._apply_output_config(rt, output_exit, phase="exit")
 
+        if down is not None:
+            raise down
         return True
 
     # ── Pick / Place settings ───────────────────────────────────────────────

@@ -285,7 +285,7 @@ ok("the scanner's turn from a panel: returns, asks nothing", r == "A1" and not r
 
 # calibration, from a panel: rt.jmove RETURNS the fault
 SIM.jmove = lambda *a, **k: -600
-cal = types.SimpleNamespace(rt=rt)
+cal = types.SimpleNamespace(rt=rt, _live6=lambda: None)
 try:
     with rt.operator_call(): ProbeCalibration._jmove(cal, J1, 10, 50, 500)
     r = False

@@ -53,7 +53,7 @@ from dorna2 import Solid
 from workspace.components.factory import register
 from workspace.components.barcode_reader.ds457_station import DS457Station
 from workspace.components.barcode_reader.ds457_driver import Scan, ALL_SYMBOLOGIES
-from workspace.devices import AutoRecover, attach_device
+from workspace.devices import attach_device
 
 
 log = logging.getLogger(__name__)
@@ -145,13 +145,6 @@ class BarcodeReaderZebraVertical144mm:
         # works (kinematic body + sim scans).
         self._attachment = None
         if self._port:
-            def _make_recover() -> AutoRecover:
-                return AutoRecover(
-                    recover_fn=self.reader.recover,
-                    set_status=self.reader._set_state,
-                    log_label=self.reader.id,
-                )
-
             try:
                 self._attachment = attach_device(
                     self.reader,
@@ -159,7 +152,6 @@ class BarcodeReaderZebraVertical144mm:
                     sim=self._simulation_mode,
                     critical=self._critical,
                     meta={"port": self._port, "baud": self._baud},
-                    recover_factory=_make_recover,
                 )
             except Exception:
                 log.exception("BarcodeReader[%s]: attach_device failed", self.name)
@@ -180,10 +172,8 @@ class BarcodeReaderZebraVertical144mm:
         return "real"
 
     # ── Atomic scanning API (component-level — recipes call these) ─────
-    # Sim-agnostic by construction. Returns ``Scan`` on success, ``None``
-    # when disconnected and not in sim. Never raises on transient
-    # failures — the station transitions state to ``down`` so AutoRecover
-    # takes over.
+    # Sim-agnostic by construction. Returns a ``Scan``; a scanner that is
+    # down raises ``DeviceDown`` (device-guide §5).
 
     def is_connected(self) -> bool:
         return self.reader.is_connected()
@@ -195,7 +185,7 @@ class BarcodeReaderZebraVertical144mm:
 
     def detect(self, allowed=ALL_SYMBOLOGIES, timeout: float = 10.0,
                sim_return=Scan(status="ok", data="SIM-0000000000", symbology="code128")):
-        """Trigger one on-demand detect and return it (``Scan`` or None).
+        """Trigger one on-demand detect and return it (``Scan``).
         The scanner stays quiet until this is called. ``allowed`` defaults
         to every symbology; pass a subset (e.g. ``["code39", "qrcode"]``)
         to ignore other types. In sim, returns ``sim_return``."""
@@ -204,13 +194,13 @@ class BarcodeReaderZebraVertical144mm:
     def code(self, allowed=ALL_SYMBOLOGIES, timeout: float = 10.0,
              sim_return: str = "SIM-0000000000"):
         """Convenience: trigger a detect and return just the decoded
-        barcode string (or None on timeout/nak/disconnect). In sim,
+        barcode string (or None on timeout/nak). In sim,
         returns ``sim_return`` verbatim — matches this method's return
         type, so no ``Scan`` needed when you only want the text."""
         if self._simulation_mode:
             return sim_return
         r = self.detect(allowed=allowed, timeout=timeout)
-        return r.data if (r is not None and r.ok) else None
+        return r.data if r.ok else None
 
     # ── Operator actions (component-guide §8) ─────────────────────────
 
@@ -218,8 +208,7 @@ class BarcodeReaderZebraVertical144mm:
     def simulation(self, on: bool = True):
         """Live sim/real flip — mirrors ``Core.simulation`` /
         ``ScaleSpx222.simulation`` (device-guide §16 parity rule). Flips
-        the authored intent, republishes ``info.sim``, and suspends/
-        re-arms AutoRecover. The serial connection stays open."""
+        the authored intent, republishes ``info.sim``. The serial connection stays open."""
         new_sim = bool(on)
         if new_sim == self._simulation_mode:
             return

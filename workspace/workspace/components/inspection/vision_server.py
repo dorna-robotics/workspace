@@ -15,11 +15,9 @@ the address is written once. Two cards, two truths:
     the run pauses (project-guide §8, layer 1). **Recover** re-establishes
     every camera session on this server — connect, re-add the camera,
     re-register its detections (each model loads again) — and the
-    action that failed decides what Resume does (layer 2: a read
-    returns None, its action False, the planner selects it again).
+    read that failed raised ``DeviceDown``: Resume runs it again.
 
-No AutoRecover: a crashed detection is not a lost link, and nothing
-here retries behind the operator's back.
+Nothing here retries behind the operator's back (device-guide §5).
 
 Scene — declared ABOVE the cameras that name it (components build in
 scene order):

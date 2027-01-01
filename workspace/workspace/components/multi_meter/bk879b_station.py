@@ -7,8 +7,7 @@ Mirrors the ``VisionStation`` pattern (see
 * One class, sim flag baked in at construction.
 * Implements the **Device protocol** (``id``, ``state``, ``msg``,
   ``on_state_change``, ``recover``, ``release``) so
-  ``workspace.devices.attach_device`` can publish bus state and wire
-  AutoRecover for the real path.
+  ``workspace.devices.attach_device`` can publish bus state.
 * Exposes a **unified measurement API** (``is_connected``,
   ``read_capacitance`` / ``inductance`` / ``resistance`` /
   ``impedance``, ``read``) so the component and recipes don't have
@@ -33,6 +32,8 @@ from workspace.components.multi_meter.bk879b_driver import (
     BK879B as BK879BDriver,
     Measurement,
 )
+
+from workspace.devices import DeviceDown
 
 
 log = logging.getLogger(__name__)
@@ -133,10 +134,8 @@ class BK879BStation:
         connect — sim flag does not change this (device-guide §16:
         bus state reflects hardware reachability regardless of sim).
         Rebuilds the driver, re-runs ``connect`` + handshake, and
-        updates state to the real outcome. Called by AutoRecover on
-        connection loss; AutoRecover is suspended in sim via
-        ``attachment.set_sim`` so this only fires on real-mode drops
-        or explicit operator action.
+        updates state to the real outcome. Called at launch and
+        by Recover.
 
         Always fires a ``recovering → result`` transition so the
         bus/UI see an event even when the final state matches the
@@ -207,9 +206,8 @@ class BK879BStation:
         self.simulation = bool(sim)
 
     # ── Unified measurement API ────────────────────────────────────────
-    # Real path delegates to the driver, catching exceptions and
-    # transitioning the state to "down" on read failures so the bus +
-    # AutoRecover learn about it.
+    # Real path delegates to the driver. A failed read: down, and
+    # DeviceDown.
     #
     # ``sim_return`` (device-guide §17) — explicit sim injection. Its
     # default IS the canned per-function ``Measurement``, written inline in
@@ -223,71 +221,70 @@ class BK879BStation:
             return True
         return self._driver is not None and self._driver.is_connected()
 
-    def _fail(self, what: str, ex: Exception) -> None:
-        """A failed exchange: the meter goes down — and the log says the
+    def _fail(self, what: str, ex: Exception) -> DeviceDown:
+        """A failed exchange: the meter goes down, and the error to raise is
+        returned. The log says the
         exact error and which thread made the call, so a reply out of step
         or a second caller on the port is on record, not only on the bus."""
         log.warning("BK879BStation[%s]: %s failed in thread %r: %s: %s",
                     self.label, what, threading.current_thread().name, type(ex).__name__, ex)
         self._set_state("down", f"{what} failed: {type(ex).__name__}: {ex}")
+        return DeviceDown(self)
 
     def _safe_read(self, fn_name: str, frequency: int, settle_s: float,
-                   sim_return: Measurement, **kw) -> Optional[Measurement]:
+                   sim_return: Measurement, **kw) -> Measurement:
         if self.simulation:
             return sim_return
-        if self._driver is None or not self._driver.is_connected():
-            return None
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             return getattr(self._driver, fn_name)(frequency=frequency, settle_s=settle_s, **kw)
         except Exception as ex:
-            self._fail(fn_name, ex)
-            return None
+            raise self._fail(fn_name, ex) from ex
 
     def go_local(self) -> bool:
         """Hand the meter's front panel back to the operator (driver
         ``go_local``). True when done — in sim there is nothing to hand
-        back; False when the meter is not reachable."""
+        back."""
         if self.simulation:
             return True
-        if self._driver is None or not self._driver.is_connected():
-            return False
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             self._driver.go_local()
             return True
         except Exception as ex:
-            self._fail("go_local", ex)
-            return False
+            raise self._fail("go_local", ex) from ex
 
     def read_capacitance(self, mode: str = "Cp", frequency: int = 1000,
                          settle_s: float = 0.3,
-                         sim_return: Measurement = Measurement(primary=1.5e-9, primary_unit="F", secondary=0.001, secondary_unit="", function="C", frequency="1000", raw="sim,1.5e-9,0.001", secondary_function="D")) -> Optional[Measurement]:  # 1.5 nF
+                         sim_return: Measurement = Measurement(primary=1.5e-9, primary_unit="F", secondary=0.001, secondary_unit="", function="C", frequency="1000", raw="sim,1.5e-9,0.001", secondary_function="D")) -> Measurement:  # 1.5 nF
         return self._safe_read("read_capacitance", frequency, settle_s, sim_return, mode=mode)
 
     def read_inductance(self, mode: str = "Ls", frequency: int = 1000,
                         settle_s: float = 0.3,
-                        sim_return: Measurement = Measurement(primary=1.0e-3, primary_unit="H", secondary=0.001, secondary_unit="", function="L", frequency="1000", raw="sim,1e-3,0.001")) -> Optional[Measurement]:  # 1 mH
+                        sim_return: Measurement = Measurement(primary=1.0e-3, primary_unit="H", secondary=0.001, secondary_unit="", function="L", frequency="1000", raw="sim,1e-3,0.001")) -> Measurement:  # 1 mH
         return self._safe_read("read_inductance", frequency, settle_s, sim_return, mode=mode)
 
     def read_resistance(self, frequency: int = 1000,
                         settle_s: float = 0.3,
-                        sim_return: Measurement = Measurement(primary=1.0e3, primary_unit="Ω", secondary=0.0, secondary_unit="", function="R", frequency="1000", raw="sim,1e3,0.0")) -> Optional[Measurement]:  # 1 kΩ
+                        sim_return: Measurement = Measurement(primary=1.0e3, primary_unit="Ω", secondary=0.0, secondary_unit="", function="R", frequency="1000", raw="sim,1e3,0.0")) -> Measurement:  # 1 kΩ
         return self._safe_read("read_resistance", frequency, settle_s, sim_return)
 
     def read_impedance(self, frequency: int = 1000,
                        settle_s: float = 0.3,
-                       sim_return: Measurement = Measurement(primary=1.0e3, primary_unit="Ω", secondary=0.0, secondary_unit="", function="Z", frequency="1000", raw="sim,1e3,0.0")) -> Optional[Measurement]:  # 1 kΩ
+                       sim_return: Measurement = Measurement(primary=1.0e3, primary_unit="Ω", secondary=0.0, secondary_unit="", function="Z", frequency="1000", raw="sim,1e3,0.0")) -> Measurement:  # 1 kΩ
         return self._safe_read("read_impedance", frequency, settle_s, sim_return)
 
-    def read(self, sim_return: Measurement = Measurement(primary=1.5e-9, primary_unit="F", secondary=0.001, secondary_unit="", function="C", frequency="1000", raw="sim,1.5e-9,0.001")) -> Optional[Measurement]:
+    def read(self, sim_return: Measurement = Measurement(primary=1.5e-9, primary_unit="F", secondary=0.001, secondary_unit="", function="C", frequency="1000", raw="sim,1.5e-9,0.001")) -> Measurement:
         """Re-read at the current function + frequency. Convenience for
         operator-button 'Read once' style buttons that don't need to
         change settings. In sim, returns ``sim_return``."""
         if self.simulation:
             return sim_return
-        if self._driver is None or not self._driver.is_connected():
-            return None
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             return self._driver.read()
         except Exception as ex:
-            self._fail("read", ex)
-            return None
+            raise self._fail("read", ex) from ex

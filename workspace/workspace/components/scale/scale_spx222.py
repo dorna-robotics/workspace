@@ -41,7 +41,7 @@ from dorna2 import Solid
 from workspace.components.factory import register
 from workspace.components.scale.spx222_station import SPX222Station
 from workspace.components.scale.spx222_driver import Reading
-from workspace.devices import AutoRecover, attach_device
+from workspace.devices import attach_device
 
 
 log = logging.getLogger(__name__)
@@ -131,13 +131,6 @@ class ScaleSpx222:
         # no device claimed, no panel row; the component still works.
         self._attachment = None
         if self._ip:
-            def _make_recover() -> AutoRecover:
-                return AutoRecover(
-                    recover_fn=self.scale.recover,
-                    set_status=self.scale._set_state,
-                    log_label=self.scale.id,
-                )
-
             try:
                 self._attachment = attach_device(
                     self.scale,
@@ -145,7 +138,6 @@ class ScaleSpx222:
                     sim=self._simulation_mode,
                     critical=self._critical,
                     meta={"ip": self._ip, "port": self._port},
-                    recover_factory=_make_recover,
                 )
             except Exception:
                 log.exception("ScaleSpx222[%s]: attach_device failed", self.name)
@@ -166,10 +158,8 @@ class ScaleSpx222:
         return "real"
 
     # ── Atomic weighing API (component-level — recipes call these) ─────
-    # Sim-agnostic by construction. Returns ``Reading`` / float on
-    # success, ``None`` when disconnected and not in sim. Never raises on
-    # transient failures — the station transitions state to ``down`` so
-    # AutoRecover takes over.
+    # Sim-agnostic by construction. Returns ``Reading`` / float; a
+    # balance that is down raises ``DeviceDown`` (device-guide §5).
 
     def is_connected(self) -> bool:
         return self.scale.is_connected()
@@ -180,16 +170,16 @@ class ScaleSpx222:
     # weigh_stable, a ``float`` for weight. Real mode ignores it.
 
     def weigh(self, sim_return=Reading(status="stable", weight=12.345, unit="g", raw="sim")):
-        """Instantaneous reading (``Reading`` or None)."""
+        """Instantaneous reading (``Reading``)."""
         return self.scale.weigh(sim_return=sim_return)
 
     def weigh_stable(self, timeout: float = 10.0,
                      sim_return=Reading(status="stable", weight=12.345, unit="g", raw="sim")):
-        """Block for a settled reading (``Reading`` or None)."""
+        """Block for a settled reading (``Reading``)."""
         return self.scale.weigh_stable(timeout=timeout, sim_return=sim_return)
 
     def weight(self, stable: bool = True, timeout: float = 10.0, sim_return: float = 12.345):
-        """Weight in grams (float or None). ``stable=True`` waits for a
+        """Weight in grams (float). ``stable=True`` waits for a
         settled reading (``weigh_stable``); ``stable=False`` takes an
         instantaneous one (``weigh``). In sim, returns ``sim_return``."""
         return self.scale.weight(stable=stable, timeout=timeout, sim_return=sim_return)
@@ -198,8 +188,7 @@ class ScaleSpx222:
 
     def weigh_once(self):
         """Operator button — one settled weigh; returns a printable str."""
-        r = self.scale.weigh_stable()
-        return None if r is None else str(r)
+        return str(self.scale.weigh_stable())
 
     def zero(self):
         """Operator button — zero the balance (MT-SICS Z). Never automatic:
@@ -207,7 +196,7 @@ class ScaleSpx222:
         return self.scale.zero()
 
     def reconnect(self):
-        """Re-run the connection sequence (AutoRecover's path)."""
+        """Re-run the connection sequence (what Recover runs)."""
         return self.scale.recover()
 
     def release_scale(self):
@@ -217,8 +206,7 @@ class ScaleSpx222:
     def simulation(self, on: bool = True):
         """Live sim/real flip — mirrors ``Core.simulation`` /
         ``MultiMeterBk879b.simulation`` (device-guide §16 parity rule).
-        Flips the authored intent, republishes ``info.sim``, and
-        suspends/re-arms AutoRecover. The TCP connection stays open."""
+        Flips the authored intent, republishes ``info.sim``. The TCP connection stays open."""
         new_sim = bool(on)
         if new_sim == self._simulation_mode:
             return

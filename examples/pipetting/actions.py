@@ -1,14 +1,18 @@
-"""pipetting example — Start → Transfer(t) × N → Park.
+"""pipetting example — Start → [PickTip → Aspirate → Dispense → EjectTip] × N → Park.
 
 Each transfer t:
-  1. pick fresh tip from tip_rack[A{t+1}]
-  2. immerse pipette into source tube (A1)        + aspirate
-  3. retract
-  4. immerse pipette into destination tube (A{t+2}) + dispense
-  5. retract
-  6. eject tip into waste bin
+  PickTip    fresh tip from tip_rack[A{t+1}]
+  Aspirate   into the source tube (A1), draw, out
+  Dispense   into the destination tube (A{t+2}), push out, out
+  EjectTip   the used tip into the waste bin
 
 Source is fixed (A1). Destinations walk A2, A3, A4, A5.
+
+Each is its own action, so a pipettor that refuses (``return False``) or
+goes down (``DeviceDown``: the run pauses) has only that step done again:
+the tip that is on stays on, no second one is picked onto it
+(project-guide §8). The tip comes out of the tube in a ``finally``, so
+neither way leaves it there.
 """
 
 from __future__ import annotations
@@ -18,7 +22,13 @@ from workspace.bt import Action, predicate
 
 started     = predicate("started")
 parked      = predicate("parked")
-transferred = predicate("transferred")
+tip_on      = predicate("tip_on")        # this transfer's tip is on the pipettor
+drawn       = predicate("drawn")         # the liquid is in the tip
+dispensed   = predicate("dispensed")     # the liquid is in its tube
+transferred = predicate("transferred")   # and the used tip in the waste
+
+# One pipettor, one tip: taken by PickTip, given back by EjectTip.
+tip_free    = predicate("tip_free", capacity=True)
 
 
 # Component names — actions look up slot lists on these at runtime
@@ -27,9 +37,7 @@ transferred = predicate("transferred")
 FALCON_RACK    = "rack_falcon"
 TIP_RACK       = "rack_tip"
 
-# Pipetting parameters
-IMMERSE_DIST  = 20    # mm below the tube top
-VOL_UL         = 400   # microliters
+VOL_UL = 400   # microliters
 
 
 def setup(**kwargs):
@@ -57,12 +65,13 @@ def setup(**kwargs):
 
 
 def _progress_pct(action) -> int:
-    """Monotonic progress: count completed transfers + 1 for current."""
+    """Monotonic progress over the four steps of every transfer."""
     transfers = action._ctx_all_objects().get("transfer", [])
-    total = len(transfers) or 1
+    total = (len(transfers) or 1) * 4
     ctx_state = getattr(action.ctx, "state", None) or {}
     facts = ctx_state.get("facts") or set()
-    done = sum(1 for t in transfers if (transferred.name, t) in facts) + 1
+    done = sum((f.name, t) in facts for t in transfers
+               for f in (tip_on, drawn, dispensed, transferred)) + 1
     return int(done / total * 100)
 
 
@@ -76,7 +85,7 @@ class Start(Action):
         return ~started()
 
     def eff(self):
-        return {"started": (+started(),)}
+        return {"started": (+started(), +tip_free())}
 
     def execute(self):
         rt  = self.ctx.runtime
@@ -105,72 +114,101 @@ class Start(Action):
         return "started"
 
 
-class Transfer(Action):
-    """One pipette transfer: pick tip → aspirate from source → dispense in dest → eject tip."""
+class _Step(Action):
+    """One step of a transfer, with the pipettor in hand."""
+    params   = ["transfer"]
+    resource = "robot"
+    tool     = "gripper"
+    IMMERSE_MM = 20     # below the tube top
+    RETRACT_MM = 50     # back out
 
-    params    = ["transfer"]
-    duration  = 25
-    resource  = "robot"
-    tool      = "gripper"
-    RETRACT_MM = 50
+    def slot(self, rack, i):
+        """Slot ``i`` of a rack, read from its component."""
+        return self.ctx.workspace.components[rack].slot["body"][i]
+
+    def dip(self, anchor, pump_call):
+        """Into the tube, the pump call, and out again whatever it did."""
+        site = self.ctx.recipes["falcon_pipette"]
+        site.above(anchor=anchor)
+        site.immerse(dist=self.IMMERSE_MM, anchor=anchor)
+        try:
+            return pump_call(vol=VOL_UL)
+        finally:                       # also when the pipettor goes down
+            site.retract(dist=self.RETRACT_MM, anchor=anchor)
+
+    def say(self, transfer, text, level="info"):
+        self.ctx.runtime.step(f"transfer {transfer + 1}: {text}", level=level)
+        self.ctx.runtime.step(_progress_pct(self), level="progress")
+
+
+class PickTip(_Step):
+    """A fresh tip onto the pipettor: the next free slot of the tip rack."""
+    duration = 6
 
     def pre(self, transfer):
-        return started() & ~transferred(transfer)
+        return started() & tip_free() & ~tip_on(transfer)
 
     def eff(self, transfer):
-        return {"transferred": (+transferred(transfer),)}
+        return {"tip_on": (+tip_on(transfer), -tip_free())}
 
     def execute(self, transfer):
-        rt  = self.ctx.runtime
-        rcp = self.ctx.recipes
+        slot = self.slot(TIP_RACK, transfer)
+        self.say(transfer, f"tip {slot}")
+        self.ctx.recipes["tip_rack"].pick_tip(slot)
+        return "tip_on"
 
-        # Read slot lists from the components — source is the
-        # falcon rack's first slot (A1); destination walks the rest.
-        # Tip per transfer is the next free slot on the tip rack.
-        falcon_slots = self.ctx.workspace.components[FALCON_RACK].slot["body"]
-        tip_slots    = self.ctx.workspace.components[TIP_RACK].slot["body"]
-        source_anchor = falcon_slots[0]
-        dest_anchor   = falcon_slots[transfer + 1]
-        tip_anchor    = tip_slots[transfer]
 
-        rt.step(f"transfer {transfer + 1}: tip {tip_anchor}, {source_anchor} → {dest_anchor}")
-        rt.step(_progress_pct(self), level="progress")
+class Aspirate(_Step):
+    """Draw from the source tube, the rack's first slot."""
+    duration = 7
 
-        # Pump ops follow declarative retry (project-guide §8): each
-        # returns False when the pump refused or is unreachable — we
-        # return False, no effects apply, and the planner re-selects
-        # this transfer. The pipettor device's bus state (critical)
-        # pauses the run for the operator meanwhile. The needle ALWAYS
-        # retracts before a failure returns — never leave it immersed.
+    def pre(self, transfer):
+        return tip_on(transfer) & ~drawn(transfer)
 
-        # 1. Pick a fresh tip onto the pipettor (verified by the tip sensor).
-        if not rcp["tip_rack"].pick_tip(tip_anchor):
-            rt.step(f"transfer {transfer + 1}: no tip detected — check the pipettor, then Resume")
+    def eff(self, transfer):
+        return {"drawn": (+drawn(transfer),)}
+
+    def execute(self, transfer):
+        slot = self.slot(FALCON_RACK, 0)
+        self.say(transfer, f"{VOL_UL} uL from {slot}")
+        if not self.dip(slot, self.ctx.recipes["falcon_pipette"].aspirate):
+            self.say(transfer, "the pipettor refused to aspirate", level="warning")
             return False
+        return "drawn"
 
-        # 2. Aspirate from the source tube.
-        rcp["falcon_pipette"].above(anchor=source_anchor)
-        rcp["falcon_pipette"].immerse(dist=IMMERSE_DIST, anchor=source_anchor)
-        ok = rcp["falcon_pipette"].aspirate(vol=VOL_UL)
-        rcp["falcon_pipette"].retract(dist=self.RETRACT_MM, anchor=source_anchor)
-        if not ok:
-            rt.step(f"transfer {transfer + 1}: pump unavailable — reconnect it, then Resume")
+
+class Dispense(_Step):
+    """Push out into the destination tube; they walk the rest of the rack."""
+    duration = 7
+
+    def pre(self, transfer):
+        return drawn(transfer) & ~dispensed(transfer)
+
+    def eff(self, transfer):
+        return {"dispensed": (+dispensed(transfer),)}
+
+    def execute(self, transfer):
+        slot = self.slot(FALCON_RACK, transfer + 1)
+        self.say(transfer, f"{VOL_UL} uL into {slot}")
+        if not self.dip(slot, self.ctx.recipes["falcon_pipette"].dispense):
+            self.say(transfer, "the pipettor refused to dispense", level="warning")
             return False
+        return "dispensed"
 
-        # 3. Dispense into the destination tube.
-        rcp["falcon_pipette"].above(anchor=dest_anchor)
-        rcp["falcon_pipette"].immerse(dist=IMMERSE_DIST, anchor=dest_anchor)
-        ok = rcp["falcon_pipette"].dispense(vol=VOL_UL)
-        rcp["falcon_pipette"].retract(dist=self.RETRACT_MM, anchor=dest_anchor)
-        if not ok:
-            rt.step(f"transfer {transfer + 1}: pump unavailable — reconnect it, then Resume")
-            return False
 
-        # 4. Drop the used tip into the waste bin (verified tip-gone).
-        if not rcp["waste_bin"].eject_tip():
-            rt.step(f"transfer {transfer + 1}: tip still on — check the pipettor, then Resume")
-            return False
+class EjectTip(_Step):
+    """The used tip into the waste bin."""
+    duration = 5
 
+    def pre(self, transfer):
+        return dispensed(transfer) & ~transferred(transfer)
+
+    def eff(self, transfer):
+        return {"transferred": (+transferred(transfer), +tip_free())}
+
+    def execute(self, transfer):
+        self.say(transfer, "tip into the waste")
+        self.ctx.recipes["waste_bin"].eject_tip()
         return "transferred"
 
 
@@ -211,4 +249,4 @@ class OperatorPark(Park):
 
 # The route — the order an item meets the actions (workspace.bt.protocol).
 # Being listed here is what makes an action part of the run.
-ROUTE = [Start, Transfer, Park]
+ROUTE = [Start, PickTip, Aspirate, Dispense, EjectTip, Park]

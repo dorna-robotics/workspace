@@ -107,9 +107,10 @@ class DosingSite(DipSite):
         why the two never share a name).
 
         Sim-agnostic: the component branches internally (canned True in
-        sim). Returns False when the pump refused or is unreachable —
-        the BT action should ``return False`` and let the planner
-        re-select (declarative retry, project-guide §8)."""
+        sim). Returns False when the pump refused: the BT action should
+        ``return False`` and let the planner re-select (project-guide
+        §8). A pump that is down raises ``DeviceDown``: bring the tool
+        out of the vessel, then ``raise`` (device-guide §5)."""
         pipette = self.core.current_tool()
         if pipette is None:
             raise RecipeError("no pipette attached to the robot")

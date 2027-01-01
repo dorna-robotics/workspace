@@ -34,8 +34,8 @@ class Scale(Recipe):
 
         ``stable=True`` waits for a settled reading (MT-SICS S); the
         component / station are sim-agnostic, so this returns the sim
-        value in sim and the real balance reading otherwise. Returns
-        ``None`` when the scale is disconnected and not in sim.
+        value in sim and the real balance reading otherwise. A
+        scale that is down raises ``DeviceDown`` (device-guide §5).
 
         ``sim_return`` (device-guide §17) — its default IS the canned sim
         weight (grams), inline in the signature (the real weight() returns

@@ -45,7 +45,7 @@ class _ProbeOps:
     def read(self, settle: bool = None, n: int = None, tolerance: float = None,
              max_readings: int = None,
              sim_return=Reading(status="ok", ph=7.000, raw="sim"), on_reading=None):
-        """A reading (``Reading`` or None). ``settle`` unset → the probe's
+        """A reading (``Reading``). ``settle`` unset → the probe's
         ``settle`` setting: block until ``n`` consecutive readings agree
         within ``tolerance``, giving up after ``max_readings`` (each unset
         → scene yaml ``settle_n`` / ``settle_tolerance`` /
@@ -63,13 +63,13 @@ class _ProbeOps:
     def ph(self, settle: bool = None, sim_return: float = 7.000):
         """The pH value (float or None) — ``read`` with the same settle
         rule. ``None`` means "no valid reading": a BT action should
-        ``return False`` on it and let the planner re-select after
-        recover (declarative retry, project-guide §8)."""
+        ``return False`` on it and let the planner re-select it
+        (project-guide §8). A probe that is down raises ``DeviceDown``."""
         r = self.read(settle=settle, sim_return=Reading(status="ok", ph=sim_return, raw="sim"))
-        return None if r is None or not r.ok else r.ph
+        return r.ph if r.ok else None
 
     def slope(self, sim_return=Slope(acid_percent=99.5, base_percent=99.2, offset_mv=0.0, raw="sim")):
-        """Probe health vs an ideal electrode (``Slope`` or None)."""
+        """Probe health vs an ideal electrode (``Slope``)."""
         return self._probe().slope(sim_return=sim_return)
 
     def last_calibration(self):
@@ -84,8 +84,7 @@ class _ProbeOps:
         high (~10) in either order. It settles first, harder than a
         reading (the probe's ``cal_settle_*``), and calibrates on that still
         reading; ``last_calibration()`` says what it was and whether it
-        settled. Returns True/False, never raises, so a BT action can
-        ``return False``::
+        settled. Returns True/False (the chip refused)::
 
             rcp["buffer_7"].immerse()
             rcp["buffer_7"].calibrate(7.00)

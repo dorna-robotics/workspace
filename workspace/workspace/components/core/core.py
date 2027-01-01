@@ -22,7 +22,7 @@ from workspace.components.calibration import Calibration
 from workspace.components.core.robot_station import RobotStation
 from workspace.journal import (Journal, ROBOT_LOG_BYTES, ROBOT_ERRORS_BYTES,
                                FUSION_LOG_BYTES, RUN_ROBOT_BYTES)
-from workspace.devices import AutoRecover, attach_device
+from workspace.devices import attach_device
 
 
 import threading
@@ -261,8 +261,7 @@ class Core:
         # whether or not we're driving real hardware. Empty IP / sim mode
         # just skip the connect, so the kinematic side keeps working.
         # In real mode RobotStation also implements the Device protocol,
-        # so the robot shows up in the Devices panel alongside the camera
-        # and self-heals connection drops via AutoRecover.
+        # so the robot shows up in the Devices panel alongside the camera.
         # Authored simulation intent. Failures must NOT flip this — the
         # operator either authored sim mode or didn't, and an unreachable
         # robot is a fault to surface (red dot + auto-pause), not a
@@ -272,9 +271,7 @@ class Core:
         # the real connect — device-guide §16: bus state reflects
         # hardware reachability regardless of sim. The flag is used
         # by ``set_simulation`` for runtime toggle and by Core for api
-        # routing; AutoRecover is suspended in sim via the
-        # attachment's ``set_sim`` so a fake/unreachable IP in sim
-        # shows red dot + SIM pill without retry storms.
+        # routing; a fake/unreachable IP in sim shows red dot + SIM pill.
         # Wire journal: commands sent and not answered yet, by cid
         # (robot_journal → robot_result).
         self._wire_open = {}
@@ -292,17 +289,10 @@ class Core:
         # Always attach the robot to the device bus when an IP exists,
         # regardless of sim mode and regardless of whether the initial
         # connect succeeded. ``attach_device`` publishes the robot's
-        # info+state retained, and only wires AutoRecover in real mode.
+        # info+state retained.
         # Sim → green dot + SIM badge. Real + unreachable → red dot,
-        # AutoRecover retries, runtime auto-pauses.
+        # runtime auto-pauses, until Recover.
         if self.robot_ip:
-            def _make_recover() -> AutoRecover:
-                return AutoRecover(
-                    recover_fn=self.dorna.recover,
-                    set_status=self.dorna._set_state,
-                    log_label=f"dorna:{self.robot_ip}",
-                )
-
             try:
                 self._robot_attachment = attach_device(
                     self.dorna,
@@ -311,12 +301,6 @@ class Core:
                     critical=True,
                     meta={"ip": self.robot_ip, "model": prm.get("model", "dorna_ta"),
                           "j5_infinite": self.j5_infinite},
-                    recover_factory=_make_recover,
-                    # AutoRecover ONLY on the robot's own link-lost
-                    # events (TCP drop / host unreachable): an alarm is
-                    # also down, but a reconnect cannot clear it — it
-                    # stays down until the operator's Disable Alarm.
-                    reports_link_loss=True,
                 )
             except Exception:
                 # Adapter / recovery wiring must NOT take down Core —
@@ -869,7 +853,7 @@ class Core:
         hard-stop homing stalls the motor into the stop, so the alarm (and
         any comms hiccup while the controller is in the fault) is part of
         the procedure; without the window the device layer flags the robot
-        down and AutoRecover reconnects mid-homing. The 1 s settles are
+        down and pauses the run mid-homing. The 1 s settles are
         ``rt.delay`` — pause-aware on the workflow, straight through for an
         operator call."""
         api = self.robot_api
@@ -972,8 +956,7 @@ class Core:
              TCP stays open; bus state keeps reflecting
              reachability.
           3. Bus attachment — ``set_sim`` republishes ``info.sim``
-             so the panel SIM pill flips live and AutoRecover
-             suspends or re-arms.
+             so the panel SIM pill flips live.
         """
         if self._simulation_mode == bool(on):
             return  # idempotent
@@ -992,7 +975,7 @@ class Core:
         self.dorna.set_simulation(self._simulation_mode)
 
         # Republish the bus sim flag. set_sim on the attachment is
-        # idempotent + suspends/re-arms AutoRecover.
+        # idempotent.
         if self._robot_attachment is not None:
             self._robot_attachment.set_sim(self._simulation_mode)
 
@@ -3071,7 +3054,7 @@ class Core:
 
 
     def stop(self):
-        # robot — close the bus attachment first (stops AutoRecover and
+        # robot — close the bus attachment first (it
         # publishes online: false via the clean-shutdown path), then
         # close the underlying dorna client.
         if self._robot_attachment is not None:

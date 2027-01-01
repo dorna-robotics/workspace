@@ -37,6 +37,8 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from workspace.devices import DeviceDown
+
 
 class VisionClientImportError(RuntimeError):
     """Raised when ``dorna_vision_client`` isn't importable in real mode.
@@ -71,7 +73,7 @@ class VisionServerUnreachableError(RuntimeError):
 
 class VisionStation:
     """One camera's session on its vision server. Authored sim stays
-    sim; failures put the server down and return None.
+    sim; failures put the server down and raise ``DeviceDown``.
 
     Args:
         server: The camera's ``VisionServerStation`` (the vision_server
@@ -359,15 +361,17 @@ class VisionStation:
 
     def _call(self, what: str, thunk):
         """Every call the workflow depends on goes through here: a
-        failure puts the SERVER down with what failed, then raises for
-        the caller to turn into its own result. Never retried — Recover
-        on the server card is the one way back."""
+        failure puts the SERVER down with what failed, and raises
+        ``DeviceDown``. Never retried — Recover on the server card is the
+        one way back."""
+        if self.server.state != "ok":
+            raise DeviceDown(self.server)
         try:
             return thunk()
         except Exception as ex:
             self.server.fault(f"{self.label} ({self.serial_number}): {what}: "
                               f"{type(ex).__name__}: {ex}")
-            raise
+            raise DeviceDown(self.server) from ex
 
     @property
     def detections(self) -> list:
@@ -412,27 +416,21 @@ class VisionStation:
         """One frame from this station's camera as JPEG bytes — no
         detection runs. Collect one per pose, then
         ``detect(name, data=[frame_1, frame_2, ...])`` judges them as the
-        views of one part (vlm). ``None`` in simulation, and when the
-        grab failed (the server is then down)."""
+        views of one part (vlm). ``None`` in simulation."""
         if self.simulation:
             return None
-        try:
-            return self._call("frame", lambda: self._client.camera_get_img(
-                self.serial_number, type="color_img", quality=quality))[0]
-        except Exception:
-            return None
+        return self._call("frame", lambda: self._client.camera_get_img(
+            self.serial_number, type="color_img", quality=quality))[0]
 
     def capture(self, name: str, data: Any = None, camera_in_world: Any = None,
                 focus: Any = None) -> dict:
         """Capture a fresh atomic snapshot (camera frames + robot joints)
         for ``name`` and cache it on the server.
 
-        Returns the server's reply dict. Use ``ok`` to branch:
+        Returns the server's reply dict::
 
-            reply = vision.capture("cap_check")
-            if reply["ok"]:
-                result = vision.detect("cap_check", use_last=True)
-            # not ok: the server is down with reply["msg"]
+            vision.capture("cap_check")
+            result = vision.detect("cap_check", use_last=True)
 
         ``data`` passes through to ``Detection.get_camera_data``:
           * ``None``  — live camera (default).
@@ -448,18 +446,16 @@ class VisionStation:
         "sim": True}`` so callers can skip the capture/run split branch.
         A failed capture — the call raised, or the server answered
         ``ok: False`` (the camera did not grab) — puts the server down
-        and returns ``{"ok": False, "msg": ...}``; never raises.
+        and raises ``DeviceDown``.
         """
         if self.simulation:
             return {"name": name, "ok": True, "ts": None, "has_joint": False, "sim": True}
-        try:
-            snap = self._call(f"capture {name}", lambda: self._client.detection_capture(
-                name, data=data, camera_in_world=camera_in_world, focus=focus))
-        except Exception as ex:
-            return {"name": name, "ok": False, "msg": f"{type(ex).__name__}: {ex}"}
+        snap = self._call(f"capture {name}", lambda: self._client.detection_capture(
+            name, data=data, camera_in_world=camera_in_world, focus=focus))
         if not snap.get("ok"):
             self.server.fault(f"{self.label} ({self.serial_number}): capture {name}: "
                               f"{snap.get('msg', 'capture failed')}")
+            raise DeviceDown(self.server)
         return snap
 
     def get_img(self, name: str, kind: str = "img", quality: int = 85,
@@ -497,9 +493,9 @@ class VisionStation:
         **kwargs: Any,
     ) -> Any:
         """Run the named detection: its result list, ``[]`` when it found
-        nothing, or **None when the read failed** — the server is then
-        down with what failed (project-guide §8: the read action returns
-        False; after Recover and Resume the planner selects it again).
+        nothing. A read that failed raises ``DeviceDown`` — the server is
+        then down with what failed (project-guide §8: after Recover and
+        Resume the planner selects the read again).
 
         ``sim_return`` (device-guide §17) — what simulation returns,
         shaped exactly like a real result (a list). Real mode never
@@ -520,25 +516,17 @@ class VisionStation:
         if isinstance(data, (list, tuple)):
             # several images of ONE part (vlm) — judged as given, no capture,
             # no camera pose: the caller collected them (frame())
-            try:
-                return self._call(f"detect {name}", lambda: self._client.detection_run(
-                    name, data=list(data), **kwargs))
-            except Exception:
-                return None
+            return self._call(f"detect {name}", lambda: self._client.detection_run(
+                name, data=list(data), **kwargs))
 
         if not use_last:
             # ``focus`` rides the capture (it must land BEFORE the grab; on
             # use_last the frame already exists, so it is ignored there).
-            snap = self.capture(name, data=data, camera_in_world=camera_in_world, focus=focus)
-            if not snap.get("ok"):
-                return None
+            self.capture(name, data=data, camera_in_world=camera_in_world, focus=focus)
             use_last = True   # run on the just-captured frame
 
-        try:
-            return self._call(f"detect {name}", lambda: self._client.detection_run(
-                name, use_last=use_last, **kwargs))
-        except Exception:
-            return None
+        return self._call(f"detect {name}", lambda: self._client.detection_run(
+            name, use_last=use_last, **kwargs))
 
     # ── Lifecycle ──────────────────────────────────────────────────────
 

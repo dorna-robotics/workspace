@@ -7,8 +7,7 @@ and ``VisionStation``:
 * One class, sim flag baked in at construction.
 * Implements the **Device protocol** (``id``, ``state``, ``msg``,
   ``on_state_change``, ``recover``, ``release``) so
-  ``workspace.devices.attach_device`` can publish bus state and wire
-  AutoRecover for the real path.
+  ``workspace.devices.attach_device`` can publish bus state.
 * Exposes a **unified printing API** (``is_connected``, ``print_label``,
   ``dry_run_spin``, ``wait_ready``) so the component / recipes never
   branch on the sim flag.
@@ -35,6 +34,7 @@ import logging
 from typing import Callable, Optional
 
 from workspace.components.printer.cab_driver import Cab, CodeType
+from workspace.devices import DeviceDown
 
 
 log = logging.getLogger(__name__)
@@ -147,8 +147,8 @@ class CabStation:
         self.simulation = bool(sim)
 
     # ── Unified printing API ───────────────────────────────────────────
-    # Real path delegates to the driver, transitioning state to "down" on
-    # failure so the bus + AutoRecover learn about it.
+    # Real path delegates to the driver, a failure is down, and
+    # DeviceDown.
     #
     # ``sim_return`` (device-guide §17) — explicit sim injection. Its
     # default IS the canned sim value, written right in the signature and
@@ -175,24 +175,25 @@ class CabStation:
     ) -> bool:
         """Print ``data`` encoded as ``code_type`` (``code128`` /
         ``qrcode`` / ``datamatrix``). ``verify=True`` blocks until the
-        printer confirms the job id finished. Returns True on success,
-        False when the job failed or the printer is disconnected and not
-        in sim. In sim, returns ``sim_return``."""
+        printer confirms the job id finished. Returns True; a job
+        that failed is down, and DeviceDown with the printer's reason. In
+        sim, returns ``sim_return``."""
         if self.simulation:
             return sim_return
-        if self._driver is None:
-            return False
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             ok = self._driver.print_one(
                 CodeType(code_type), data, autorun=autorun, verify=verify,
             )
-            if not ok:
-                r = self._driver.last_result
-                self._set_state("down", r.message if r else "print failed")
-            return ok
         except Exception as ex:
             self._set_state("down", f"print failed: {type(ex).__name__}: {ex}")
-            return False
+            raise DeviceDown(self) from ex
+        if not ok:
+            r = self._driver.last_result
+            self._set_state("down", r.message if r else "print failed")
+            raise DeviceDown(self)
+        return True
 
     def dry_run_spin(self, count: int = 1, sim_return: bool = True) -> bool:
         """Cycle the print head ``count`` times without printing — feeds
@@ -200,17 +201,18 @@ class CabStation:
         burning stock. In sim, returns ``sim_return``."""
         if self.simulation:
             return sim_return
-        if self._driver is None:
-            return False
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             ok = self._driver.dry_run_spin(count=count)
-            if not ok:
-                r = self._driver.last_result
-                self._set_state("down", r.message if r else "dry run failed")
-            return ok
         except Exception as ex:
             self._set_state("down", f"dry run failed: {type(ex).__name__}: {ex}")
-            return False
+            raise DeviceDown(self) from ex
+        if not ok:
+            r = self._driver.last_result
+            self._set_state("down", r.message if r else "dry run failed")
+            raise DeviceDown(self)
+        return True
 
     def wait_ready(self, timeout_s: Optional[float] = None,
                    sim_return: bool = True) -> bool:
@@ -218,13 +220,14 @@ class CabStation:
         sim, returns ``sim_return``."""
         if self.simulation:
             return sim_return
-        if self._driver is None:
-            return False
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             ok = self._driver.wait_ready(timeout_s=timeout_s)
-            if not ok:
-                self._set_state("down", "not ready")
-            return ok
         except Exception as ex:
             self._set_state("down", f"ready check failed: {type(ex).__name__}: {ex}")
-            return False
+            raise DeviceDown(self) from ex
+        if not ok:
+            self._set_state("down", "not ready")
+            raise DeviceDown(self)
+        return True

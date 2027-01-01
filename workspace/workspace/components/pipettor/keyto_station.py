@@ -7,8 +7,7 @@ Mirrors the ``BK879BStation`` pattern (see
 * One class, sim flag baked in at construction.
 * Implements the **Device protocol** (``id``, ``state``, ``msg``,
   ``on_state_change``, ``recover``, ``release``) so
-  ``workspace.devices.attach_device`` can publish bus state and wire
-  AutoRecover for the real path.
+  ``workspace.devices.attach_device`` can publish bus state.
 * Exposes a **unified pump API** (``is_connected``, ``initialize``,
   ``aspirate``, ``dispense``, ``eject_tip``, ``has_tip``) so the
   component and recipes never branch on the sim flag.
@@ -27,6 +26,7 @@ import os
 from typing import Callable, Optional
 
 from workspace.components.pipettor.keyto_driver import Keyto
+from workspace.devices import DeviceDown
 
 
 log = logging.getLogger(__name__)
@@ -144,10 +144,8 @@ class KeytoStation:
     # ``sim_return`` (device-guide §17) — explicit sim injection. Its
     # default matches the real return type (the driver ops return a
     # bool), inline in each signature. In sim the method returns
-    # ``sim_return`` verbatim; real mode ignores it. Real path returns
-    # ``None`` when the pump is disconnected and not in sim, and
-    # transitions state to "down" on op failures so the bus +
-    # AutoRecover learn about it.
+    # ``sim_return`` verbatim; real mode ignores it. A failed op is
+    # down, and DeviceDown.
 
     def is_connected(self) -> bool:
         if self.simulation:
@@ -157,29 +155,29 @@ class KeytoStation:
     def _safe_op(self, fn_name: str, sim_return, *args, **kw):
         if self.simulation:
             return sim_return
-        if self._driver is None or not self._driver.is_connected():
-            return None
+        if self.state != "ok":
+            raise DeviceDown(self)
         try:
             return getattr(self._driver, fn_name)(*args, **kw)
         except Exception as ex:
             self._set_state("down", f"{fn_name} failed: {type(ex).__name__}: {ex}")
-            return None
+            raise DeviceDown(self) from ex
 
-    def initialize(self, speed: int = 16000, sim_return: bool = True) -> Optional[bool]:
+    def initialize(self, speed: int = 16000, sim_return: bool = True) -> bool:
         """Home the plunger (no tip eject)."""
         return self._safe_op("initialize", sim_return, speed)
 
-    def aspirate(self, volume_ul: float, speed: int = 200, sim_return: bool = True) -> Optional[bool]:
+    def aspirate(self, volume_ul: float, speed: int = 200, sim_return: bool = True) -> bool:
         return self._safe_op("aspirate", sim_return, volume_ul, speed)
 
     def dispense(self, volume_ul: float, speed: int = 500, blowout: bool = False,
-                 sim_return: bool = True) -> Optional[bool]:
+                 sim_return: bool = True) -> bool:
         return self._safe_op("dispense", sim_return, volume_ul, speed, blowout)
 
-    def eject_tip(self, speed: int = 64000, sim_return: bool = True) -> Optional[bool]:
+    def eject_tip(self, speed: int = 64000, sim_return: bool = True) -> bool:
         """Home + eject the mounted tip."""
         return self._safe_op("eject_tip", sim_return, speed)
 
-    def has_tip(self, sim_return: bool = True) -> Optional[bool]:
+    def has_tip(self, sim_return: bool = True) -> bool:
         """Tip-presence sensor read."""
         return self._safe_op("has_tip", sim_return)

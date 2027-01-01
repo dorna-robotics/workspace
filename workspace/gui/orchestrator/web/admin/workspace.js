@@ -1996,7 +1996,7 @@ function _dispatchMuxMessage(env) {
       }
       // Critical-down operator paging on the edge into a NEW outage —
       // the bus's own rule (api.js downEdge), so the alarm rings once
-      // per outage, not once per AutoRecover retry.
+      // per outage, not once per failed Recover.
       if (downEdge(_devicesSettled, d)) {
         feedback.alarm();
         _alarmNotify(`${d.id}: ${(d.msg || "down").trim()}`);
@@ -2108,7 +2108,7 @@ function _deviceVisual(d) {
 }
 const _deviceIsSim = d => d.sim === true || d.claim === "sim";
 // An OUTAGE: the bus last SETTLED this device as down (downEdge keeps it;
-// "recovering" never settles), so AutoRecover's retries do not end it —
+// "recovering" never settles), so a failed Recover does not end it —
 // only an ok does. One rule for the Devices tab's Recover bar and the
 // device message (_syncDeviceMessages). ``why`` and ``online`` are what
 // both say: the reason, and whether Recover can reach the publisher.
@@ -2232,8 +2232,7 @@ function _dvHeadHtml(c) {
     <div class="meta">${pills}<span class="id">${escHtml(ids ? `${ids} · ${c.name}` : c.name)}</span>${(c.devices || []).map(_simSwitch).join("")}</div></div>`;
 }
 
-// The Recover bar: shown for the whole outage (_deviceOutage) — through
-// AutoRecover's retries too — or while a declared device has not
+// The Recover bar: shown for the whole outage (_deviceOutage), or while a declared device has not
 // reported at all.
 function _dvAlertHtml(c) {
   const ids = c.devices || [];
@@ -2524,8 +2523,8 @@ function _pendingListHtml(what) {
 // hardware is not driving anything — is ONE owned message, "dev:<id>":
 // "<name> is down", why it went down, and Recover. An error for a
 // critical device (it pauses the run), a warning otherwise. Posted on
-// the edge into the outage and kept through AutoRecover's retries (the
-// card is never rebuilt for a retry); re-posted only when what it says
+// the edge into the outage and kept through a failed Recover (the
+// card is never rebuilt for it); re-posted only when what it says
 // changes (name, critical, online). When the device is ok again the
 // same message becomes "<name> is back" for a moment — in place, so a
 // flapping device never stacks up messages; it says so for every outage

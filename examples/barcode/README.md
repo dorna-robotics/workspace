@@ -23,11 +23,10 @@ objects dim, so windowed planning auto-engages (`plan_window`).
 Two platform patterns are demonstrated (see `docs/project-guide.md` §8):
 
 - **Declarative retry on `Scan`.** The scan is its own read-only action.
-  It asserts `scanned(tube)` only on a valid read; on a failed read it
-  returns `False`, the leaf fails, and the planner re-selects `Scan`
-  after the reader recovers — without redoing the present/place motions
-  (the tube stays presented). If the reader is `critical` + real, its bus
-  `down` also pauses the runtime until reconnect.
+  No barcode in view: it returns `False` and the planner selects `Scan`
+  again, without redoing the present/place motions. A reader that is down
+  raises `DeviceDown`: the run pauses, and after Recover and Resume only
+  `Scan` runs again.
 - **Single-occupancy `hand_empty`.** Consumed on `Pick`, restored on
   `Place`, so the planner can't batch all the picks before any place.
 

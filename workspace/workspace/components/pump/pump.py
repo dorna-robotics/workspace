@@ -94,7 +94,7 @@ from dorna2 import Solid
 from workspace.components.work import pure
 from workspace.components.factory import register
 from workspace.components.pump.pump_station import PumpStation
-from workspace.devices import AutoRecover, attach_device
+from workspace.devices import attach_device
 
 log = logging.getLogger(__name__)
 
@@ -268,7 +268,7 @@ class Pump:
         # path gets the explicit call.
         if self._port:
             self.pump.recover()
-        else:
+        elif self._simulation_mode:
             self.pump.initialize()
 
         # Bus attachment — gated on ``port``, same rule as Core's ip.
@@ -282,9 +282,6 @@ class Pump:
                           "address": prm["address"],
                           "syringe_volume_ul": self._syringe_ul,
                           "max_stroke_ul": self._max_stroke_ul, "ports": self.ports()},
-                    recover_factory=lambda: AutoRecover(
-                        recover_fn=self.pump.recover, set_status=self.pump._set_state,
-                        log_label=self.pump.id),
                 )
             except Exception:
                 # Adapter wiring must NOT take down the component.
@@ -584,7 +581,7 @@ class Pump:
         p = self._resolve(port)
         held = self.pump.position_steps()
         if held is None:
-            self.pump.last_error = (-1, "aspirate: pump unreachable")
+            self.pump.last_error = (-1, "aspirate: plunger position unknown")
             return False
         n = self._ul_to_steps(volume_ul)
         if not self._stroke("aspirate", held + n, p, speed, sim_return):
@@ -603,7 +600,7 @@ class Pump:
         p = self._resolve(port)
         held = self.pump.position_steps()
         if held is None:
-            self.pump.last_error = (-1, "dispense: pump unreachable")
+            self.pump.last_error = (-1, "dispense: plunger position unknown")
             return False
         n = self._ul_to_steps(volume_ul)
         if n > held:
@@ -734,7 +731,7 @@ class Pump:
         while left > 0:
             held = self.pump.position_steps()
             if held is None:
-                self.pump.last_error = (-1, "aspirate_line: pump unreachable")
+                self.pump.last_error = (-1, "aspirate_line: plunger position unknown")
                 return False
             room = self._limit_steps() - held
             if room <= 0:
@@ -777,7 +774,7 @@ class Pump:
         while left > 0:
             held = self.pump.position_steps()
             if held is None:
-                self.pump.last_error = (-1, "dispense_line: pump unreachable")
+                self.pump.last_error = (-1, "dispense_line: plunger position unknown")
                 return False
             if held <= 0:
                 # Barrel empty: refill from the return port.
@@ -810,7 +807,7 @@ class Pump:
         return self.pump.status(sim_return=sim_return)
 
     def volume(self) -> Optional[float]:
-        """µL currently in the barrel (``None`` when unreachable)."""
+        """µL currently in the barrel (``None`` when the pump refused to say)."""
         steps = self.pump.position_steps()
         return None if steps is None else round(self._steps_to_ul(steps), 3)
 
@@ -900,8 +897,8 @@ class Pump:
 
     def simulation(self, on: bool = True):
         """Live sim/real flip — device-guide §16 parity rule. Flips the
-        authored intent, republishes ``info.sim`` for the SIM pill, and
-        suspends/re-arms AutoRecover. The serial connection stays open;
+        authored intent, republishes ``info.sim`` for the SIM pill. The serial
+        connection stays open;
         bus state keeps reflecting hardware truth."""
         new = bool(on)
         if new == self._simulation_mode:

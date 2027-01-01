@@ -46,9 +46,9 @@ class Pump(Recipe):
     # ── Pass-throughs to the component's atomic ops ───────────────────
     # ``port`` is a number or a name from the scene's ``valve_ports``
     # map; omitted, it resolves the single declared outlet. Moves
-    # return True/False — a BT action should ``return False`` on False
-    # and let the planner re-select after recovery (declarative retry,
-    # project-guide §8). ``sim_return`` (device-guide §17) injects a
+    # return True/False (refused) — a BT action should ``return False`` on
+    # False and let the planner re-select (project-guide §8); a pump that
+    # is down raises ``DeviceDown``. ``sim_return`` (device-guide §17) injects a
     # specific sim outcome; real mode ignores it.
 
     def is_connected(self):
@@ -88,7 +88,7 @@ class Pump(Recipe):
 
     def aspirate(self, volume_ul: float, port=None, speed=None, sim_return: bool = True):
         """Draw ``volume_ul`` in through ``port``. Refuses (False) when
-        the barrel would overflow or the pump is unreachable."""
+        the barrel would overflow or the pump refused."""
         return self.component.aspirate(volume_ul, port=port, speed=speed,
                                        sim_return=sim_return)
 
@@ -147,7 +147,7 @@ class Pump(Recipe):
         return self.component.line_volume(port)
 
     def volume(self):
-        """µL currently held (float, or None when unreachable)."""
+        """µL currently held (float, or None when the pump refused to say)."""
         return self.component.volume()
 
     def material_in_barrel(self):

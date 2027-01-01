@@ -313,8 +313,6 @@ class Inspection:
             return "simulation - no photo, nothing fitted"
         self.vision.add_detection("cam_fit", **self.cam_fit_preset())
         r = self.detect("cam_fit", camera_in_world=self.lens_pose())
-        if r is None:
-            return "FAIL - the vision server did not answer (its card says why)"
         if not r:
             return "FAIL - the cam_fit detection's image shows which gate"
         g = {x["gate"]: x["value"] for x in r[0]["gates"]}
@@ -325,7 +323,7 @@ class Inspection:
         """No-arg ``detect`` for the Operator Actions UI — runs the
         default detection (the last one registered, or "default"). In
         sim this returns the canned ``sim_return``; against a real vision
-        server the detection result, or None when it failed. A camera with
+        server the detection result. A camera with
         no detection registered says so and leaves the server alone (a
         run on a missing detection would put the server down). Inherited
         by every inspection component (module, horizontal, …)."""

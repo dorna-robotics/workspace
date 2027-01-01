@@ -116,28 +116,18 @@ class ReadMeter(Action):
 
         # Sim-agnostic call. Component routes to BK879BDriver or the
         # sim stub based on its constructor flag — the action stays
-        # clean.
+        # clean. A meter that is down raises DeviceDown: read_done is not
+        # asserted, the run pauses, and after Recover and Resume this
+        # sample is read again (project-guide §8).
         m = rcp["meter"].read_capacitance(**self.READ_PRM)
 
-        if m is None:
-            # Meter is critical=true, so a real disconnect auto-pauses
-            # the runtime. This branch logs the miss for operator
-            # visibility; ``rt.step`` is observability-only (does not
-            # block), so the pause is observed on the NEXT pause-aware
-            # call — usually the next iteration's ``rt.sleep``. See
-            # docs/project-guide.md §9.
-            rt.step(
-                f"sample {sample}: read returned None (meter disconnected)",
-                level="warning",
-            )
-        else:
-            rt.step(
-                f"sample {sample}: C = {m.primary:.4g} {m.primary_unit} "
-                f"@ {m.frequency} Hz",
-                level="success",
-            )
+        rt.step(
+            f"sample {sample}: C = {m.primary:.4g} {m.primary_unit} "
+            f"@ {m.frequency} Hz",
+            level="success",
+        )
 
-        return f"read sample {sample}"
+        return "read_done"
 
 
 class Park(Action):

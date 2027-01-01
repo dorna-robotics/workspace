@@ -2,28 +2,24 @@
 
 Mirrors the VisionStation pattern: pure composition, no modification of
 dorna2. Exposes ``id`` / ``state`` / ``msg`` / ``on_state_change`` /
-``on_state_down`` / ``on_connection_lost`` / ``recover`` / ``release``
-so :class:`workspace.devices.MQTTDeviceAdapter` and
-:class:`workspace.devices.AutoRecover` can publish health to the device
-bus and self-heal connection drops.
+``on_state_down`` / ``recover`` / ``release`` so
+:class:`workspace.devices.MQTTDeviceAdapter` can publish health to the
+device bus. Nothing reconnects by itself: that is Recover
+(device-guide §5).
 
 Two failure modes are detected and surfaced as ``state="down"`` on the
 device bus:
 
   * **Connection lost.** A wrapped Dorna call raises ``ConnectionError``
-    or ``OSError`` (TCP drop, host unreachable). The exception still
-    propagates to the caller; the bus state goes red so the operator
-    notices. Also fires ``on_connection_lost``, which the device
-    attachment wires to ``AutoRecover.trigger``
-    (``attach_device(reports_link_loss=True)``) to retry reconnection.
+    or ``OSError`` (TCP drop, host unreachable). The caller gets
+    ``DeviceDown``; the bus state goes red so the operator notices.
 
   * **Robot alarm.** A motion command returns a negative numeric value
     (e.g. ``-44``, ``-600``) — robot reports a fault (limit hit, IK
     failure, E-stop, etc.). State goes ``down`` with
     ``msg="robot alarm (err0=…) …"`` — the detail is the controller's
-    alarm broadcast (``on_alarm``). ``on_connection_lost`` is **NOT**
-    fired because reconnecting won't clear an alarm — the operator
-    clears it (Disable Alarm, Operator Controls).
+    alarm broadcast (``on_alarm``). Reconnecting won't clear an alarm — the
+    operator clears it (Disable Alarm, Operator Controls).
 
 State auto-clears back to ``"ok"`` only on a **successful numeric
 return ≥ 0** — i.e. a motion command (jmove/lmove/cmove) that the
@@ -44,14 +40,14 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import socket
 import threading
-import time
 from contextlib import contextmanager
 from typing import Any, Callable, Optional
 
 from dorna2 import Dorna
 
-from workspace.devices import HEARTBEAT_INTERVAL_S
+from workspace.devices import DeviceDown
 
 
 log = logging.getLogger(__name__)
@@ -117,23 +113,12 @@ class RobotStation:
         # observe any down transition (alarm OR connection issue).
         self._on_down_listeners: list[Callable[[], None]] = []
 
-        # Connection-lost-specific callback: fired ONLY when a wrapped
-        # call raises ConnectionError / OSError (TCP drop, host
-        # unreachable). Distinguished from generic on_state_down so the
-        # service layer can wire AutoRecover.trigger() here without
-        # accidentally retrying a robot alarm — alarms aren't fixed by
-        # reconnecting; the operator must clear them on the robot
-        # itself. Camera devices use on_hardware_available for the
-        # equivalent intent.
-        self._on_connection_lost_listeners: list[Callable[[], None]] = []
-
         # Expected-alarm window depth (see ``expect_alarms``). While > 0
         # the wrapper suppresses fault handling: hard-stop homing WORKS
         # by stalling the motor into the stop, so the resulting alarm —
         # and any transient comms hiccup while the controller is in the
-        # fault — is part of the procedure, not a device failure. Firing
-        # AutoRecover mid-homing closes + reconnects the client and
-        # kills the homing routine.
+        # fault — is part of the procedure, not a device failure. Flagging
+        # the robot down mid-homing would pause the run in it.
         self._expected_alarm_depth = 0
 
         # The controller's alarm BROADCAST — {"cmd":"alarm","alarm":1,
@@ -164,12 +149,10 @@ class RobotStation:
         # workspace startup. ALWAYS attempted regardless of sim
         # (device-guide §16: bus state reflects hardware reachability,
         # sim only suppresses auto-pause via the attachment).
-        # AutoRecover (wired by Core) retries on connection-lost
-        # edges; in sim mode AutoRecover is suspended so a failed
-        # connect just sits red without retry storms.
+        # A failed connect sits red until Recover.
         if self.ip:
             try:
-                if self._client.connect(self.ip, timeout=self.connect_timeout):
+                if self._connect():
                     self._set_state("ok", "")
                     print(f"✅ {self.label} connected @ {self.ip}")
                 else:
@@ -190,15 +173,6 @@ class RobotStation:
         General-purpose hook. callback signature: ``callback() -> None``."""
         with self._listeners_lock:
             self._on_down_listeners.append(callback)
-
-    def on_connection_lost(self, callback: Callable[[], None]) -> None:
-        """Fired ONLY when a wrapped call raises ConnectionError /
-        OSError (TCP drop, host unreachable). Use this — not
-        ``on_state_down`` — to trigger AutoRecover, since alarms are
-        also state-down events but reconnecting won't fix them.
-        callback signature: ``callback() -> None``."""
-        with self._listeners_lock:
-            self._on_connection_lost_listeners.append(callback)
 
     def on_alarm(self, callback: Callable[[dict], None]) -> None:
         """Fired once per controller alarm broadcast, on the station's
@@ -262,17 +236,14 @@ class RobotStation:
         EXPECTED — hard-stop homing being the canonical case: the axis
         homes by stalling the motor into a hard stop, the stall trips a
         robot alarm, and the controller may hiccup comms while in the
-        fault. Without this window the wrapper flags the device down /
-        fires connection-lost, AutoRecover closes + reconnects the client
-        mid-procedure, and the homing never finishes.
+        fault. Without this window the wrapper flags the device down
+        and the run pauses mid-procedure.
 
         Inside the window: negative returns and comms exceptions still
         propagate to the caller unchanged, but the device state is NOT
-        flipped and AutoRecover is NOT triggered. On exit the station
-        re-syncs with reality: reachable + no alarm → ok; reachable +
-        alarm → down (normal semantics resume); unreachable → down +
-        connection-lost fires, so a genuine mid-window drop is recovered
-        AFTER the procedure instead of during it. Nestable.
+        flipped. On exit the station re-syncs with reality: reachable +
+        no alarm → ok; reachable + alarm → down (normal semantics
+        resume); unreachable → down. Nestable.
         """
         with self._listeners_lock:
             self._expected_alarm_depth += 1
@@ -285,25 +256,21 @@ class RobotStation:
             if not inner:
                 alarm_code = self._read_alarm_state()
                 if alarm_code is None:
-                    # Unreachable (or get_alarm gone): deferred recovery.
+                    # Unreachable (or get_alarm gone).
                     self._set_state("down", f"connection lost after {reason or 'expected-alarm window'}")
-                    self._fire_connection_lost()
                 elif alarm_code:
                     self._set_state("down", self._alarm_text())
                 else:
                     self._set_state("ok", "")
 
     def recover(self) -> bool:
-        """Re-establish the LINK to the controller. Called by AutoRecover
-        (auto, on connection-lost only) and by the operator clicking
-        Recover (manual).
+        """Re-establish the LINK to the controller. Called by
+        the Recover button.
 
         ALWAYS performs the real reconnect regardless of sim
         (device-guide §16: bus state reflects hardware reachability).
-        In sim mode, AutoRecover is suspended via
-        ``attachment.set_sim`` so this fires only on direct invocation
-        — the operator can poke the real link from sim to see if it'd
-        be reachable.
+        The operator can poke the real link from sim to see if it'd be
+        reachable.
 
         Strategy: close (best-effort), reconnect, then **ask the
         controller for its alarm state** (``get_alarm()``) — the answer
@@ -312,12 +279,10 @@ class RobotStation:
           * answered, no alarm → ``state="ok"``;
           * answered, alarm    → ``state="down"``, "robot alarm (err…)…"
             — the link is back; the alarm is the operator's to clear
-            (Disable Alarm). A reconnect cannot clear it, so retrying
-            would only flap the panel between "recovering" and the alarm.
+            (Disable Alarm). A reconnect cannot clear it.
 
-        Returns True when the link is back (either answer) — AutoRecover's
-        loop ends there. False only when the controller is still
-        unreachable or silent: the loop retries.
+        Returns True when the link is back (either answer). False only
+        when the controller is still unreachable or silent.
         """
         self._set_state("recovering", "reconnecting")
         try:
@@ -327,7 +292,7 @@ class RobotStation:
                 pass
             self._fw = None
             self._err_warned = False
-            ok = self._client.connect(self.ip, timeout=self.connect_timeout)
+            ok = self._connect()
             if not ok:
                 self._set_state("down", "connect failed")
                 return False
@@ -375,35 +340,23 @@ class RobotStation:
 
     # ── Internal: state + delegation ─────────────────────────────────────
 
-    # ── Idle-link heartbeat (devices.DeviceAttachment, opt-in by ping) ──
-    # Every motion exercises the robot's link, so a connection that
-    # fails WHILE THE ARM IS IDLE — a 300 s shake, a rest — is the gap:
-    # nothing talks to the controller until the next action, which then
-    # fails. ping() is called by the attachment's heartbeat thread every
-    # HEARTBEAT_INTERVAL_S while the state is "ok" (never in sim, never
-    # while down — that is AutoRecover's), and answers on three levels:
-    #   1. the client says the link is closed    → down, no I/O;
-    #   2. the controller spoke within the interval → alive, no I/O
-    #      (a busy robot pays nothing — its own traffic is the pulse);
-    #   3. a silent link is PROBED with one alarm query, IDLE_PROBE_S to
-    #      answer: a reply is alive; silence — a cable pulled, a
-    #      controller off, where TCP says nothing for minutes — is down.
-    # False is returned only after the state is "down", so the bus pauses
-    # the run (ok → down edge) and the heartbeat nudges AutoRecover.
-    IDLE_PROBE_S = 1.0
+    # ── The link ────────────────────────────────────────────────────────
+    # A command waits for its answer without a time limit, and TCP by itself
+    # says nothing for minutes when the other end vanishes (a cable pulled,
+    # the controller off). So the socket is told to give up after
+    # LINK_TIMEOUT_S without a sign of life: the command that waits, or the
+    # next one, then fails with ConnectionError, and the robot goes down
+    # like any other device (device-guide §5).
+    LINK_TIMEOUT_S = 6
 
-    def ping(self) -> bool:
-        c = self._client
-        if not c.connected():
-            self._set_state("down", "connection lost (link closed while idle)")
+    def _connect(self) -> bool:
+        if not self._client.connect(self.ip, timeout=self.connect_timeout):
             return False
-        if time.time() - c.last_recv() < HEARTBEAT_INTERVAL_S:
-            return True
-        if self._expected_alarm_depth > 0:
-            return True                  # a procedure owns the link's faults
-        if self._read_alarm_state(timeout=self.IDLE_PROBE_S) is None:
-            self._set_state("down", "connection lost (no reply from the controller)")
-            return False
+        sock = self._client.writer.get_extra_info("socket")
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 3)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 1)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, self.LINK_TIMEOUT_S * 1000)
         return True
 
     def _read_alarm_state(self, timeout: Optional[float] = None) -> Any:
@@ -428,22 +381,6 @@ class RobotStation:
         # dorna2 answers False (not 0) when the controller never replied
         # within the timeout: that is silence, not "no alarm".
         return None if code is False else code
-
-    def _fire_connection_lost(self) -> None:
-        """Notify on_connection_lost listeners. Called by the wrapper
-        only when a Dorna call raises a network-level exception, so
-        AutoRecover loops fire only for genuine reconnect work — not
-        for alarms (which need physical operator clearance instead)."""
-        with self._listeners_lock:
-            cbs = list(self._on_connection_lost_listeners)
-        for cb in cbs:
-            try:
-                cb()
-            except Exception:
-                log.exception(
-                    "RobotStation[%s]: connection-lost listener raised",
-                    self.label,
-                )
 
     def _set_state(self, new_state: str, msg: str = "") -> None:
         """Update state and fire listeners. No-op if both state and msg
@@ -674,11 +611,11 @@ class RobotStation:
             except (ConnectionError, OSError) as ex:
                 # Inside an expect_alarms window (hard-stop homing), a
                 # comms hiccup is part of the fault the procedure causes:
-                # propagate to the caller but defer state + AutoRecover
-                # to the window's exit re-sync.
+                # propagate to the caller but defer the state to the
+                # window's exit re-sync.
                 if station._expected_alarm_depth <= 0:
                     station._set_state("down", f"connection lost: {ex}")
-                    station._fire_connection_lost()
+                    raise DeviceDown(station) from ex
                 raise
 
             # A negative numeric return doesn't always mean "device

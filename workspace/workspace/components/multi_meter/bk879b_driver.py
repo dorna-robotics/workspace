@@ -66,7 +66,7 @@ class BK879B:
         self._secondary: Optional[str] = None   # what the meter said is selected
         # ONE conversation on the port at a time. The driver is reached from
         # more than one thread — the workflow's reads, the operator panel's
-        # read_* / reconnect / go_local, AutoRecover — and the meter answers
+        # read_* / reconnect / go_local — and the meter answers
         # in order: two callers interleaving would each read the other's
         # reply. Held for every exchange (_send / _query) and for a whole
         # read_* (its setters, the settle, the fetch). Re-entrant: a read_*

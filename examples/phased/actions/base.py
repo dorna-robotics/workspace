@@ -156,9 +156,6 @@ class WeighBase(PassAction):
         rt, rcp = self.ctx.runtime, self.ctx.recipes
         rt.step(progress_pct(self), level="progress")
         grams = rcp["scale"].weight(sim_return=10.0 + tube + 0.1 * self.PASS)
-        if grams is None:
-            rt.step(f"{self.tag(tube)}weight unavailable — will retry after recover")
-            return False
         rt.step(f"{self.tag(tube)}weight = {grams} g")
         rt.record(item_id(tube), **{f"weight_{self.PASS}_g": grams})
         return "weighed"

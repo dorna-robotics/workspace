@@ -1,7 +1,7 @@
 """Device integration — workspace-side glue plus producer infrastructure.
 
-The producer-side primitives (``MQTTDeviceAdapter``, ``AutoRecover``,
-``Device`` protocol, etc.) live in the standalone ``dorna_devices``
+The producer-side primitives (``MQTTDeviceAdapter``, ``Device``
+protocol, etc.) live in the standalone ``dorna_devices``
 package so device services (vision Pi, future printer / syringe Pis)
 can install them without dragging in the full workspace orchestrator.
 This module re-exports those names for back-compat — existing code
@@ -21,8 +21,8 @@ What stays workspace-internal (still defined here, not in
   * ``DeviceComponent`` / ``component_device_ids`` /
     ``component_device_claim`` — recipe component contract.
   * ``attach_device`` / ``attach_sim_stub`` / ``DeviceAttachment`` —
-    workspace-side wiring helpers that combine the adapter, recovery,
-    and conflict detection into a single canonical attach point.
+    workspace-side wiring helpers that combine the adapter and the
+    conflict detection into a single canonical attach point.
 
 See ``docs/device-guide.md`` for the integration playbook.
 """
@@ -32,7 +32,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 from workspace.devices.orchestrator import (
     DeviceEntry,
@@ -50,14 +50,12 @@ from dorna_devices import (
     DevicePublisherConflict,
     detect_publisher_conflict,
     make_publisher_id,
-    AutoRecover,
 )
 
 __all__ = [
     "MQTTOrchestrator",
     "DeviceEntry",
     "MQTTDeviceAdapter",
-    "AutoRecover",
     "DeviceComponent",
     "component_device_ids",
     "component_device_claim",
@@ -65,6 +63,7 @@ __all__ = [
     "attach_sim_stub",
     "DeviceAttachment",
     "DevicePublisherConflict",
+    "DeviceDown",
     "DeviceIdInUse",
     "attached_device_ids",
     "make_publisher_id",
@@ -104,12 +103,6 @@ class _StubDevice:
 
     def release(self) -> None:
         return None
-
-
-# Seconds between idle liveness checks. Only devices that opt in (by
-# implementing ``ping()``) are polled, and only while genuinely idle —
-# see DeviceAttachment's heartbeat docstring.
-HEARTBEAT_INTERVAL_S = 5.0
 
 
 class DeviceIdInUse(RuntimeError):
@@ -162,200 +155,47 @@ def attached_device_ids() -> list[str]:
         return sorted(d for d, a in _ATTACHED.items() if not a.closed)
 
 
+class DeviceDown(ConnectionError):
+    """A device was asked to work and it is not ``ok``: its link is lost,
+    or it does not answer. Raised by every device's operations (device-
+    guide §5), so it is never mistaken for a result: a reading that is no
+    good (no barcode in view, a pH that did not settle) is returned.
+
+    A station sets its state first, then raises: ``raise DeviceDown(self)``.
+    Uncaught, it pauses the run and names the device."""
+
+    def __init__(self, device):
+        self.device = device
+        super().__init__(f"{device.id} is {device.state} ({device.msg})")
+
+
 class DeviceAttachment:
-    """Handle returned by :func:`attach_device`.
+    """Handle returned by :func:`attach_device`: the device's MQTT adapter
+    and its claim on the device id.
 
-    Owns the MQTT adapter (always present), the AutoRecover loop
-    (present only when ``sim=False``) and the idle heartbeat (only for
-    devices that implement ``ping()``). Closing the handle cleans all
-    three up, mirroring what a service teardown needs.
-
-    The ``set_sim`` method handles the operator-toggled-mid-run case:
-    flipping a real device into sim suspends AutoRecover + heartbeat and
-    republishes info with ``sim=true``; flipping back re-arms both.
-
-    **What starts AutoRecover** — a reconnect, so only a lost link:
-
-      * a failed heartbeat ``ping()`` (the device reached for its link
-        and heard nothing);
-      * ``reports_link_loss=True``: the device's own link-lost events
-        (``on_connection_lost``), wired here once to whichever
-        AutoRecover is current. Every other ``down`` — a robot alarm —
-        is NOT a link fault: it stays down, steady, until the operator
-        clears it;
-      * ``reports_link_loss=False``: the device cannot tell a lost link
-        from any other failed operation, so the heartbeat restarts the
-        loop while it sits ``down``.
-
-    **The heartbeat** exists because a request/response device (serial
-    meter, TCP balance, pH circuit) is only *touched* when an action
-    reads it: unplug one between reads and the panel keeps showing the
-    last known state — green — until something happens to talk to it.
-    The robot doesn't have this problem because motion traffic exercises
-    its link constantly.
-
-    The contract keeps it cheap enough to be invisible:
-
-      * **Opt-in.** No ``ping()`` on the device object → no thread, no
-        behaviour change. Existing devices are untouched.
-      * **Idle-only.** ``ping()`` is expected to no-op (return True)
-        when the device has seen real traffic within the interval, so a
-        busy device pays NOTHING — the run's own reads are the
-        heartbeat. Only a genuinely idle link gets a probe.
-      * **Never collides.** ``ping()`` must take the device's I/O lock
-        non-blockingly and report alive if the lock is held: a probe
-        must never interleave with a real read on the same port.
-      * **Off in sim**, off while the device is not ``ok`` (a down
-        device is AutoRecover's business, not the heartbeat's).
-
-    On a failed probe the device transitions itself to ``down`` (the
-    same path any failed op takes) and the heartbeat nudges
-    ``AutoRecover`` — so a serial device now comes back by itself after
-    a replug instead of waiting for an operator's Recover press.
+    Nothing here reconnects a device. A lost link is found by the operation
+    that uses it, which sets the device ``down``; it comes back when
+    ``recover()`` is called — the Recover button (device-guide §5).
     """
 
-    def __init__(
-        self,
-        adapter: MQTTDeviceAdapter,
-        recover: Optional[AutoRecover],
-        recover_factory: Optional[Callable[[], AutoRecover]] = None,
-        device: Any = None,
-        heartbeat_interval: float = HEARTBEAT_INTERVAL_S,
-        reports_link_loss: bool = False,
-    ):
+    def __init__(self, adapter: MQTTDeviceAdapter):
         self.adapter = adapter
-        self.recover = recover
-        self._recover_factory = recover_factory
-        self._device = device
-        self._reports_link_loss = bool(reports_link_loss)
-        if self._reports_link_loss:
-            # ONE listener for the attachment's life, calling whichever
-            # AutoRecover is current — set_sim replaces the loop, never
-            # the listener (a listener per loop would leave stopped loops
-            # that a later link loss restarts). attach_device checked the
-            # device has on_connection_lost before publishing anything.
-            device.on_connection_lost(self._on_link_lost)
         self.closed = False
         self.device_id: Optional[str] = None     # set by attach_device's claim
-        self._hb_interval = float(heartbeat_interval)
-        self._hb_stop = threading.Event()
-        self._hb_thread: Optional[threading.Thread] = None
-        if not self.adapter.sim:
-            try:
-                self._start_heartbeat()
-            except Exception:
-                # Never let an optional liveness probe abort the
-                # attachment: the adapter has already published by now,
-                # and a raised __init__ would strand a device on the bus
-                # with no recovery wiring at all.
-                log.exception("DeviceAttachment: heartbeat start failed")
-
-    # ── Idle heartbeat ────────────────────────────────────────────────
-
-    def _start_heartbeat(self) -> None:
-        dev = self._device
-        if dev is None or not callable(getattr(dev, "ping", None)):
-            return                      # device didn't opt in
-        if self._hb_thread is not None and self._hb_thread.is_alive():
-            return
-        self._hb_stop.clear()
-        # Name from the DEVICE, not the adapter: the adapter keeps its
-        # id private (``_device_id``) and reaching for a public one
-        # raised inside __init__ — which aborted the whole attachment
-        # after the adapter had already published, leaving a device
-        # visible on the bus with no heartbeat and no AutoRecover.
-        self._hb_thread = threading.Thread(
-            target=self._heartbeat_loop,
-            name=f"heartbeat-{self._label()}",
-            daemon=True,
-        )
-        self._hb_thread.start()
-
-    def _label(self) -> str:
-        return str(getattr(self._device, "id", None)
-                   or getattr(self.adapter, "_device_id", "device"))
-
-    def _stop_heartbeat(self) -> None:
-        self._hb_stop.set()
-        self._hb_thread = None
-
-    def _on_link_lost(self) -> None:
-        """The device reported its link lost: reconnect (no loop in sim
-        or after close)."""
-        rec = self.recover
-        if rec is not None and not self.closed:
-            rec.trigger()
-
-    def _heartbeat_loop(self) -> None:
-        dev = self._device
-        while not self._hb_stop.wait(self._hb_interval):
-            try:
-                if self.adapter.sim:
-                    continue
-                state = getattr(dev, "state", None)
-                if state == "ok":
-                    # ping() reports False only when it actually reached
-                    # the hardware and got silence; it also set the
-                    # device's own state to down on the way out.
-                    if dev.ping() is False and self.recover is not None:
-                        self.recover.trigger()
-                elif state == "down" and self.recover is not None and not self._reports_link_loss:
-                    # This device cannot say its link is lost: any failed
-                    # operation left it down with no recovery hook —
-                    # nudge the loop. A device that reports its link
-                    # losses already started the loop for each one; any
-                    # other down (an alarm) is the operator's.
-                    self.recover.trigger()
-            except Exception:
-                log.exception("DeviceAttachment[%s]: heartbeat raised", self._label())
 
     @property
     def sim(self) -> bool:
         return self.adapter.sim
 
     def set_sim(self, sim: bool) -> None:
-        """Toggle sim mode. Republishes info; suspends/arms AutoRecover.
-
-        Going real→sim: stops the AutoRecover loop (no real device to
-        recover). Going sim→real: spins up a new AutoRecover via the
-        factory passed to ``attach_device``. If no factory was given
-        (caller didn't author the device with recovery), the loop just
-        stays absent — same as ``attach_device(..., sim=True)``.
-        """
-        new_sim = bool(sim)
-        if new_sim == self.adapter.sim:
-            return
-        self.adapter.set_sim(new_sim)
-        if new_sim:
-            # Suspend recovery + heartbeat — sim has nothing to poll.
-            self._stop_heartbeat()
-            if self.recover is not None:
-                try:
-                    self.recover.stop()
-                except Exception:
-                    log.exception("DeviceAttachment: recover.stop() raised")
-                self.recover = None
-        else:
-            # Re-arm recovery if the caller authored a factory.
-            if self.recover is None and self._recover_factory is not None:
-                try:
-                    self.recover = self._recover_factory()
-                except Exception:
-                    log.exception("DeviceAttachment: recover_factory raised")
-                    self.recover = None
-            self._start_heartbeat()
+        """Toggle sim mode: republishes the info."""
+        if bool(sim) != self.adapter.sim:
+            self.adapter.set_sim(bool(sim))
 
     def close(self) -> None:
-        """Stop the heartbeat, AutoRecover and the adapter. Safe twice."""
+        """Release the id and stop the adapter. Safe twice."""
         self.closed = True
         _release_device_id(self)
-        self._stop_heartbeat()
-        if self.recover is not None:
-            try:
-                self.recover.stop()
-            except Exception:
-                pass
-            self.recover = None
         try:
             self.adapter.close()
         except Exception:
@@ -369,12 +209,10 @@ def attach_device(
     sim: bool,
     critical: bool = True,
     meta: Optional[dict[str, Any]] = None,
-    recover_factory: Optional[Callable[[], AutoRecover]] = None,
     broker_host: Optional[str] = None,
     broker_port: Optional[int] = None,
     detect_conflict: bool = True,
     conflict_timeout_s: float = 0.75,
-    reports_link_loss: bool = False,
 ) -> DeviceAttachment:
     """Canonical wiring entry point for a workspace-side device.
 
@@ -392,11 +230,6 @@ def attach_device(
       * The MQTT adapter is wired regardless of ``sim`` (sim devices
         still publish — they're the rightful owner of their id and
         carry ``sim=true`` in info).
-      * AutoRecover is wired only when ``sim=False``. Sim has no
-        recovery semantics. The caller passes a ``recover_factory``
-        (a no-arg callable returning a configured AutoRecover) so
-        ``set_sim(False)`` can re-arm recovery without leaking the
-        adapter's lifecycle into the caller.
       * ``critical`` is published as authored. Sim devices simply
         never publish ``state=down``, so a critical sim device is a
         no-op.
@@ -409,9 +242,6 @@ def attach_device(
         critical: Whether a non-sim, non-reachable transition pauses
             the runtime. Published as-is.
         meta: Free-form info-payload dict (model, IP, USB port, …).
-        recover_factory: Optional zero-arg callable returning a
-            configured ``AutoRecover``. Called in real mode and on
-            ``set_sim(False)``.
         broker_host / broker_port: MQTT broker overrides.
         detect_conflict: Run the publisher-conflict check before
             attaching. Defaults True; disable only for tests where you
@@ -420,17 +250,9 @@ def attach_device(
         conflict_timeout_s: How long to wait for retained payloads
             during the conflict check. 0.75s is empirically sufficient
             for a local broker and bounds the worst-case startup hit.
-        reports_link_loss: True when the device fires
-            ``on_connection_lost`` on every lost link (the robot): the
-            attachment wires it to AutoRecover, and a ``down`` by itself
-            (an alarm) never restarts the loop. False (a device that
-            cannot tell a lost link from a failed operation): the
-            heartbeat restarts the loop while the device is down.
-            See :class:`DeviceAttachment` "What starts AutoRecover".
 
     Returns:
-        A :class:`DeviceAttachment` owning the adapter and (when
-        non-sim) the AutoRecover loop.
+        A :class:`DeviceAttachment` owning the adapter.
 
     Raises:
         DevicePublisherConflict: Another live publisher already owns
@@ -445,9 +267,6 @@ def attach_device(
     device_id = str(device_id)
     if ":" not in device_id:
         device_id = f"{kind}:{device_id}"
-    if reports_link_loss and not callable(getattr(device, "on_connection_lost", None)):
-        raise TypeError(f"attach_device({device_id}): reports_link_loss=True needs "
-                        "the device's on_connection_lost(callback)")
     our_publisher_id = make_publisher_id(device_id)
 
     env_disable = os.environ.get("DEVICE_BUS_DETECT_CONFLICT", "1").strip().lower() in {
@@ -473,20 +292,7 @@ def attach_device(
         broker_host=broker_host,
         broker_port=broker_port,
     )
-    recover: Optional[AutoRecover] = None
-    if not sim and recover_factory is not None:
-        try:
-            recover = recover_factory()
-        except Exception:
-            log.exception("attach_device[%s]: recover_factory raised", kind)
-            recover = None
-    attachment = DeviceAttachment(
-        adapter=adapter,
-        recover=recover,
-        recover_factory=recover_factory,
-        device=device,
-        reports_link_loss=reports_link_loss,
-    )
+    attachment = DeviceAttachment(adapter)
     _claim_device_id(device_id, kind, attachment)
     return attachment
 
@@ -534,7 +340,6 @@ def attach_sim_stub(
         sim=True,
         critical=critical,
         meta=meta,
-        recover_factory=None,
         broker_host=broker_host,
         broker_port=broker_port,
     )

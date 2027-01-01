@@ -5,7 +5,7 @@ addresses, say) carries several devices on ONE tty. Every frame reaches
 every device; each answers only to its own address. Two drivers each
 opening the tty themselves "work" while commands happen one at a time
 from a notebook, and corrupt each other the moment two threads talk —
-an AutoRecover ping to pump 1 landing inside a command to pump 0 on a
+a Recover of pump 1 landing inside a command to pump 0 on a
 half-duplex line garbles both replies.
 
 So the platform opens a port ONCE. Drivers ``acquire`` the line by port

@@ -18,9 +18,11 @@ Both calls land on the same pump component — the sole owner of the
 device id — so the bus shows ONE row, one sim pill, one recovery path.
 
 Declarative retry (project-guide §8): each dose asserts its fact only
-when the pump reports success. A pump that goes down mid-run fails the
-leaf, the effect is never applied, and the planner re-selects that dose
-after recovery — the arm never repeats motion it already did.
+when the pump reports success. A pump that refuses returns False; one
+that goes down raises ``DeviceDown`` and the run pauses. Either way the
+fact is not asserted and the planner selects that dose again. What is in
+a vial or extended comes out in a ``finally``, so neither way leaves it
+there.
 
 The pump is sim by default: volume bookkeeping runs in memory, so a sim
 run exercises the same barrel accounting the real drive does.
@@ -137,7 +139,7 @@ class Prime(Action):
         # needle is parked in the tool rack. Cycle count comes from
         # the tube volumes declared in the scene.
         if rcp["pump"].prime(to_port="flush") is False:
-            rt.step("prime failed — will retry after recover")
+            rt.step("the pump refused to prime (its card says why)", level="warning")
             return False
         return "primed"
 
@@ -169,7 +171,7 @@ class NeedleDose(Action):
         # valve_ports), then push out through the needle's own port —
         # the link binds port 3, so the call site never repeats it.
         if rcp["pump"].aspirate(ul, port="reservoir") is False:
-            rt.step(f"vial {vial + 1}: aspirate failed — retry after recover")
+            rt.step(f"vial {vial + 1}: the pump refused to aspirate (its card says why)", level="warning")
             return False
         # Straight dive with clearance, like the pH probe into the same
         # vials: an approach corridor around a 157 mm needle inside a
@@ -180,12 +182,13 @@ class NeedleDose(Action):
         # hover-stop + pure-vertical lmove below is the right entry.)
         rcp["vials"].above(anchor=slot, padding=self.HOVER_MM)
         rcp["vials"].immerse(dist=self.DIP_MM, anchor=slot)
-        ok = rcp["vials"].dispense(ul)
-        rcp["vials"].retract(dist=self.RETRACT_MM, anchor=slot)
+        try:
+            ok = rcp["vials"].dispense(ul)
+        finally:                       # also when the pump goes down
+            rcp["vials"].retract(dist=self.RETRACT_MM, anchor=slot)
         if ok is False:
-            # Pump refused / offline: no fact, so the planner re-selects
-            # this dose once the device is back (declarative retry).
-            rt.step(f"vial {vial + 1}: needle dose failed — retry after recover")
+            # Refused: no fact, so the planner selects this dose again.
+            rt.step(f"vial {vial + 1}: the pump refused to dispense (its card says why)", level="warning")
             return False
         return "needle_dosed"
 
@@ -214,10 +217,12 @@ class Flush(Action):
         rt, rcp = self.ctx.runtime, self.ctx.recipes
         rt.step("flushing the barrel through the fixed nozzle")
         rcp["arm"].down()
-        ok = rcp["arm"].dispense(volume_ul=rcp["pump"].volume())
-        rcp["arm"].up()
+        try:
+            ok = rcp["arm"].dispense(volume_ul=rcp["pump"].volume())
+        finally:                       # also when the pump goes down
+            rcp["arm"].up()
         if ok is False:
-            rt.step("flush failed — will retry after recover")
+            rt.step("the pump refused to flush (its card says why)", level="warning")
             return False
         rt.step(f"barrel now holds {rcp['pump'].volume():g} uL")
         return "flushed"

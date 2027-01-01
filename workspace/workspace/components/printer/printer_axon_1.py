@@ -45,7 +45,7 @@ from dorna2 import pose as dorna_pose
 from workspace.components.factory import register
 from workspace.components.printer.printer import Printer
 from workspace.components.printer.cab_station import CabStation
-from workspace.devices import AutoRecover, attach_device
+from workspace.devices import attach_device
 from workspace.components.work import pure
 
 
@@ -126,13 +126,6 @@ class PrinterAxon1(Printer):
         # works (sim printing, 3D body, pick/place geometry).
         self._attachment = None
         if self._ip:
-            def _make_recover() -> AutoRecover:
-                return AutoRecover(
-                    recover_fn=self.printer.recover,
-                    set_status=self.printer._set_state,
-                    log_label=self.printer.id,
-                )
-
             try:
                 self._attachment = attach_device(
                     self.printer,
@@ -140,7 +133,6 @@ class PrinterAxon1(Printer):
                     sim=self._simulation_mode,
                     critical=self._critical,
                     meta={"ip": self._ip, "port": self._port},
-                    recover_factory=_make_recover,
                 )
             except Exception:
                 log.exception("PrinterAxon1[%s]: attach_device failed", self.name)
@@ -161,9 +153,8 @@ class PrinterAxon1(Printer):
         return "real"
 
     # ── Atomic printing API (component-level — recipes call these) ─────
-    # Sim-agnostic by construction. Returns ``bool``. Never raises on
-    # transient failures — the station transitions state to ``down`` so
-    # AutoRecover takes over.
+    # Sim-agnostic by construction. Returns True; a printer that is
+    # down, or a job that failed, raises ``DeviceDown`` (device-guide §5).
     #
     # ``sim_return`` (device-guide §17) — explicit sim injection, passed
     # straight to the station. Its default IS the canned sim value, in
@@ -216,16 +207,17 @@ class PrinterAxon1(Printer):
 
     def print_test(self):
         """Operator button — print one test label; returns a printable str."""
-        ok = self.printer.print_label("TEST")
+        self.printer.print_label("TEST")
         r = self.printer.last_result()
-        return f"{'printed' if ok else 'failed'}{f' — {r.message}' if r else ''}"
+        return f"printed{f' — {r.message}' if r else ''}"
 
     def spin_once(self):
         """Operator button — feed one blank label (no printing)."""
-        return "spun" if self.printer.dry_run_spin(count=1) else "failed"
+        self.printer.dry_run_spin(count=1)
+        return "spun"
 
     def reconnect(self):
-        """Re-run the connection sequence (AutoRecover's path)."""
+        """Re-run the connection sequence (what Recover runs)."""
         return self.printer.recover()
 
     def release_printer(self):
@@ -235,8 +227,7 @@ class PrinterAxon1(Printer):
     def simulation(self, on: bool = True):
         """Live sim/real flip — mirrors ``Core.simulation`` /
         ``ScaleSpx222.simulation`` (device-guide §16 parity rule).
-        Flips the authored intent, republishes ``info.sim``, and
-        suspends/re-arms AutoRecover."""
+        Flips the authored intent, republishes ``info.sim``."""
         new_sim = bool(on)
         if new_sim == self._simulation_mode:
             return

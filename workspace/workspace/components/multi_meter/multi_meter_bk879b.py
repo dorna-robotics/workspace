@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import logging
 from copy import deepcopy
-from typing import Optional
 
 from mergedeep import merge
 from dorna2 import Solid
@@ -37,7 +36,7 @@ from dorna2 import Solid
 from workspace.components.factory import register
 from workspace.components.multi_meter.bk879b_station import BK879BStation
 from workspace.components.multi_meter.bk879b_driver import Measurement
-from workspace.devices import AutoRecover, attach_device
+from workspace.devices import attach_device
 
 
 log = logging.getLogger(__name__)
@@ -110,9 +109,8 @@ class MultiMeterBk879b:
         # sim — device-guide §16: bus state reflects the publisher's
         # truth (hardware reachability), sim only controls whether
         # recipes use canned data and whether auto-pause is gated.
-        # In sim mode, AutoRecover is suspended via
-        # ``attachment.set_sim``, so a failed connect just sits red
-        # without retry storms. Failure does NOT raise.
+        # A failed connect does NOT raise: the device is down until
+        # Recover.
         if self._port:
             self.meter.recover()
 
@@ -126,13 +124,6 @@ class MultiMeterBk879b:
         self._attachment = None
 
         if self._port:
-            def _make_recover() -> AutoRecover:
-                return AutoRecover(
-                    recover_fn=self.meter.recover,
-                    set_status=self.meter._set_state,
-                    log_label=self.meter.id,
-                )
-
             try:
                 self._attachment = attach_device(
                     self.meter,
@@ -140,7 +131,6 @@ class MultiMeterBk879b:
                     sim=self._simulation_mode,
                     critical=self._critical,
                     meta={"port": self._port},
-                    recover_factory=_make_recover,
                 )
             except Exception:
                 # Adapter wiring must NOT take down the component —
@@ -172,10 +162,8 @@ class MultiMeterBk879b:
 
     # ── Atomic measurement API (component-level — recipes call these) ──
     # These are sim-agnostic by construction: the station handles the
-    # branch internally. Returns ``Measurement`` on success, ``None``
-    # when the meter is disconnected and not in sim. Never raises on
-    # transient failures — the station transitions state to ``down``
-    # so AutoRecover takes over.
+    # branch internally. Returns a ``Measurement``; a meter that is
+    # down raises ``DeviceDown`` (device-guide §5).
 
     def is_connected(self) -> bool:
         return self.meter.is_connected()
@@ -221,8 +209,8 @@ class MultiMeterBk879b:
     # + log (no per-method *_once wrapper needed; device-guide §17).
 
     def reconnect(self):
-        """Re-run the connection sequence (same code path AutoRecover
-        uses). Returns True on success, False otherwise. Surfaces as
+        """Re-run the connection sequence (what Recover
+        runs). Returns True on success, False otherwise. Surfaces as
         a clean toast in the GUI either way."""
         return self.meter.recover()
 
@@ -238,8 +226,7 @@ class MultiMeterBk879b:
         every workspace-owned device component to expose this.
 
         Sim is orthogonal to the connection: this method flips the
-        authored intent, republishes ``info.sim`` for the panel, and
-        suspends/re-arms AutoRecover via the attachment. The serial
+        authored intent, republishes ``info.sim`` for the panel. The serial
         connection (if open) stays open across the flip — bus state
         keeps reflecting hardware reachability either way.
         """

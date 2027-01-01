@@ -57,7 +57,7 @@ class DeviceEntry:
     # The last SETTLED state. "recovering" is a phase of the outage
     # that began with the previous "down", not a state of its own, so
     # a down edge is judged against this — never against "recovering".
-    # Else every AutoRecover retry (recovering → down, seconds apart)
+    # Else every failed Recover (recovering → down)
     # was a new outage: a pause, a log line and the operator's alarm
     # each time, for as long as the device stayed down (bna, 2026-09-24).
     # The admin GUI applies the same rule to its alarm (api.js downEdge).
@@ -333,36 +333,13 @@ class MQTTOrchestrator:
         #       the robot is already unreachable. Without (b) the
         #       operator could click Start while a critical device is
         #       down and the workflow would crash on its first call.
-        # Two pause-skip gates, both honoured:
-        #   * ``bus.sim`` — the publisher self-flags as sim. No real
-        #     failure mode possible. (Used by the robot when Core is
-        #     in sim mode — Core IS the publisher.)
-        #   * ``claim == "sim"`` — the project declares it's using this
-        #     device in sim mode regardless of what the bus says. (Used
-        #     for cameras: the daemon publishes truth on the bus, but
-        #     this project doesn't care because it uses canned values.)
+        # Which devices count: _pauses.
         is_initial_down = is_first_state and new_state == "down"
         is_transition_to_down = (not is_first_state) and new_state == "down" and old_settled != "down"
-        claim = None
-        if self.claim_resolver is not None:
-            try:
-                claim = self.claim_resolver(device_id)
-            except Exception:
-                log.exception("MQTTOrchestrator: claim_resolver raised for %s",
-                              device_id)
-                claim = None
-        project_claims_sim = claim == "sim"
-        # "foreign" — the project doesn't declare this device at all
-        # (stale retained topics from dead sessions, other projects on
-        # a shared broker). Never pause for someone else's corpse.
-        is_foreign = claim == "foreign"
         if (
             self.runtime is not None
-            and critical
-            and not sim
-            and not project_claims_sim
-            and not is_foreign
             and (is_initial_down or is_transition_to_down)
+            and self._pauses(device_id, critical, sim)
         ):
             try:
                 if self.runtime.killed:
@@ -371,13 +348,33 @@ class MQTTOrchestrator:
                           f"killed ({self.runtime.kill_reason}), no pause")
                 else:
                     print(f"[devices] auto-pause: critical device {device_id} is down "
-                          f"(claim={claim!r}, bus sim={sim}, initial={is_initial_down})")
+                          f"(initial={is_initial_down})")
                     self.runtime.pause()
             except Exception:
                 log.exception("MQTTOrchestrator: runtime.pause() failed for %s",
                               device_id)
 
         self._notify(snapshot)
+
+    def _pauses(self, device_id: str, critical: bool, sim: bool) -> bool:
+        """Is this a device whose outage stops the run? Critical, and none
+        of these:
+          * ``sim`` on the bus — the publisher flags itself as sim (the
+            robot when Core is in sim mode: Core IS the publisher);
+          * claim ``"sim"`` — the project uses it in sim mode whatever the
+            bus says (cameras: the daemon publishes the truth, this
+            project uses canned values);
+          * claim ``"foreign"`` — the project does not declare it (stale
+            retained topics, other projects on a shared broker)."""
+        if not critical or sim:
+            return False
+        if self.claim_resolver is None:
+            return True
+        try:
+            return self.claim_resolver(device_id) not in ("sim", "foreign")
+        except Exception:
+            log.exception("MQTTOrchestrator: claim_resolver raised for %s", device_id)
+            return True
 
     def _handle_reply(self, payload: dict[str, Any]) -> None:
         req_id = payload.get("req_id")
